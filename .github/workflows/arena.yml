@@ -1,0 +1,156 @@
+name: Arena CI and delivery
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arena-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_TEST_DEBUG: "0"
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - run: npm test -- --maxWorkers=2 --testTimeout=60000
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: frontend
+          path: |
+            frontend/dist/index.html
+            frontend/dist/assets/*.js
+            frontend/dist/assets/*.css
+          if-no-files-found: error
+          retention-days: 1
+
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-ci-only
+          POSTGRES_DB: arena_test
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d arena_test"
+          --health-interval 3s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update && rustup default stable
+      - run: cargo test --locked -p arena-core -p arena-config -p arena-devices -p arena-storage -p arena-cli
+      - run: cargo test --locked -p arena-runtime --lib
+      - name: Test PostgreSQL persistence on an empty database
+        env:
+          ARENA_TEST_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} user=postgres password=disposable-ci-only dbname=arena_test
+        run: cargo test --locked -p arena-runtime --test postgres_device_models -- --ignored
+      - run: cargo build --locked --release -p arena-runtime -p arena-cli --bins
+      - run: target/release/arena validate --config configs/platform.json
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: backend
+          path: |
+            target/release/arena
+            target/release/arena-runtime
+          if-no-files-found: error
+          retention-days: 1
+
+  resources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s deploy/resources
+      - run: python3 -m compileall -q deploy tools/package_compose.py tools/resource_store.py
+      - run: docker compose config -q && docker compose -f deploy/resources/compose.yaml config -q
+
+  deliver:
+    needs: [frontend, backend, resources]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: frontend
+          path: bundle/frontend/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: backend
+          path: bundle/bin
+      - name: Package only the public application components
+        run: |
+          set -eu
+          chmod +x bundle/bin/arena bundle/bin/arena-runtime
+          test -s bundle/frontend/dist/index.html
+          test -d bundle/frontend/dist/assets
+          mkdir -p bundle/deploy/resources
+          cp deploy/resources/{catalog.json,client.py,bootstrap.py,README.md} bundle/deploy/resources/
+          cp doc/ci.md bundle/README.md
+          echo "$GITHUB_SHA" > bundle/REVISION
+          tar -C bundle -czf arena-linux-x86_64.tar.gz .
+          sha256sum arena-linux-x86_64.tar.gz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: arena-linux-x86_64
+          path: |
+            arena-linux-x86_64.tar.gz
+            SHA256SUMS
+          retention-days: 14
+          if-no-files-found: error
+
+  release:
+    needs: deliver
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: arena-linux-x86_64
+      - name: Publish a verified version tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" arena-linux-x86_64.tar.gz SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --notes "Arena 应用组件包。完整仿真还需 Webots、模型、原生控制器和数据库。"
