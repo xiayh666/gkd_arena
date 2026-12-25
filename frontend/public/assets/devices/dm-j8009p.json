@@ -1,0 +1,30 @@
+{
+  "source_sha256": "eeeebc4ced0099692182c2eab3d58b5e9db068609cb13658d7227cff554a965c",
+  "glb_sha256": "c8c5041e17c7e96396514b4344eb6f8c1523b413e7b6082c0607ac21481a412d",
+  "triangles": 175818,
+  "cad_faces": 2245,
+  "omitted_faces": 0,
+  "omitted_shells": [],
+  "source_shells": 7,
+  "materials": 8,
+  "bounds_m": [
+    [
+      -0.048960260910406915,
+      0.0,
+      -0.049
+    ],
+    [
+      0.048960260910406915,
+      0.061700000000000636,
+      0.049
+    ]
+  ],
+  "key": "dm-j8009p",
+  "model": "/assets/devices/dm-j8009p.glb",
+  "source_page": "https://www.mdmbot.com/index.php?c=show&id=105",
+  "source_repository": "https://github.com/dmBots/DM-J8009P-2EC",
+  "source_commit": "589306f9e3f98039df535f8de89cda1e450b4ba6",
+  "cad_url": "https://raw.githubusercontent.com/dmBots/DM-J8009P-2EC/589306f9e3f98039df535f8de89cda1e450b4ba6/models/3d/DM-J8009P-2EC-3D-20261212.stp",
+  "manual_url": "https://raw.githubusercontent.com/dmBots/DM-J8009P-2EC/589306f9e3f98039df535f8de89cda1e450b4ba6/manual/DM-J8009P-2EC%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.3%202026-09-10.pdf",
+  "material_profile_sha256": "cdedcfab2e99b7f0c3555b1749702c24ab2d11eecdb0b7f89b86539062fc7171"
+}

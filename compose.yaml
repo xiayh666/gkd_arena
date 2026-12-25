@@ -1,0 +1,88 @@
+name: arena-portable
+services:
+  db:
+    image: postgres:16-alpine
+    network_mode: none
+    environment:
+      POSTGRES_USER: arena
+      POSTGRES_DB: arena
+      POSTGRES_HOST_AUTH_METHOD: trust
+    command: ["postgres", "-c", "listen_addresses="]
+    volumes:
+      - data:/var/lib/postgresql/data
+      - socket:/var/run/postgresql
+      - ./deploy/portable/catalog.sql.gz:/docker-entrypoint-initdb.d/10-catalog.sql.gz:ro
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(cat /proc/1/comm)\" = postgres && psql -U arena -d arena -Atc 'select count(*) from arena_catalog.project' | grep -Eq '^[0-9]'"]
+      interval: 3s
+      retries: 30
+  arena:
+    build: ./deploy/simulation
+    init: true
+    entrypoint: ["/usr/bin/python3", "-B", "/arena/deploy/resources/bootstrap.py"]
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      # Required for nested PID namespaces to mount a fresh procfs.
+      - systempaths=unconfined
+      - seccomp=./deploy/simulation/seccomp.json
+    shm_size: "512m"
+    stop_grace_period: 45s
+    platform: linux/amd64
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ARENA_DATABASE_URL: host=/var/run/postgresql user=arena dbname=arena
+      ARENA_WEB_DIST: /arena/web
+    volumes:
+      - socket:/var/run/postgresql:ro
+      - ./deploy/portable/arena-runtime:/arena/arena-runtime:ro
+      - ./deploy/native:/arena/deploy/native:ro
+      - ./deploy/resources:/arena/deploy/resources:ro
+      - ./assets:/arena/assets:ro
+      - ./assets/robots:/arena/assets/robots:rw
+      - ./frontend/dist:/arena/web:ro
+      - ./frontend/dist/assets/robots:/arena/web/assets/robots:rw
+      - state:/state
+    ports:
+      - "127.0.0.1:${ARENA_PORT:-17900}:8080"
+  resources:
+    build: ./deploy/simulation
+    entrypoint: ["/usr/bin/python3", "-B", "/arena/deploy/resources/client.py"]
+    network_mode: service:arena
+    depends_on:
+      arena:
+        condition: service_started
+        restart: true
+    user: "${ARENA_RESOURCE_UID:-1000}:${ARENA_RESOURCE_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ARENA_RESOURCE_URL: ${ARENA_RESOURCE_URL:-}
+    volumes:
+      - ./deploy/resources:/arena/deploy/resources:ro
+      - ./deploy/native/platform.json:/arena/deploy/native/platform.json:ro
+      - ./assets:/arena/assets
+      - ./frontend/dist/assets:/arena/frontend/dist/assets
+      - ./frontend/dist/experiments:/arena/frontend/dist/experiments
+  web:
+    image: nginx:1.27-alpine
+    network_mode: service:arena
+    depends_on:
+      arena:
+        condition: service_started
+        restart: true
+    volumes:
+      - ./frontend/dist:/arena/web:ro
+      - ./deploy/portable/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/resources"]
+      interval: 3s
+      retries: 30
+volumes:
+  socket:
+  data:
+  state:

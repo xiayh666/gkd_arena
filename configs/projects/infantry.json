@@ -1,0 +1,15 @@
+{
+  "config_version": 1,
+  "id": "infantry",
+  "active_scene": "ordinary",
+  "scenes": {
+    "ordinary": "../scenes/infantry-ordinary.json"
+  },
+  "robots": {
+    "infantry": {
+      "library": "infantry-local",
+      "robot": "infantry",
+      "version": "1.0.3"
+    }
+  }
+}

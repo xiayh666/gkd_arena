@@ -1,0 +1,8 @@
+{
+  "config_version": 1,
+  "id": "debug",
+  "robots": [
+    {"id": "robot-a", "definition": "../robots/fixture.json", "translation_m": [0, 0, 0]},
+    {"id": "robot-b", "definition": "../robots/fixture.json", "translation_m": [1, 0, 0]}
+  ]
+}

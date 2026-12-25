@@ -1,0 +1,22 @@
+{
+  "source_sha256": "7a04a933153f064acd7d9dfe3d19b3f65f72f30bbea9a920e0c724476b033299",
+  "glb_sha256": "a25d651b15165da3da6d897fbb008d7a62ab582c0092dea235c3c251f2518490",
+  "triangles": 44419,
+  "cad_faces": 1459,
+  "omitted_faces": 0,
+  "omitted_shells": [],
+  "source_shells": 2,
+  "materials": 4,
+  "bounds_m": [
+    [
+      -0.037961736528569955,
+      -0.0015,
+      -0.038
+    ],
+    [
+      0.037961736528569955,
+      0.035,
+      0.038
+    ]
+  ]
+}

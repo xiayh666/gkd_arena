@@ -1,0 +1,15 @@
+{
+  "config_version": 1,
+  "id": "ordinary",
+  "active_scene": "dual-axis",
+  "scenes": {
+    "dual-axis": "../scenes/dual-axis.json"
+  },
+  "robots": {
+    "rig": {
+      "library": "examples",
+      "robot": "axis-rig",
+      "version": "1.0.0"
+    }
+  }
+}

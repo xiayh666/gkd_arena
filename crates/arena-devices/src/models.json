@@ -1,0 +1,35 @@
+[
+  {
+    "name": "DJI_M3508", "protocol": "dji_grouped", "command_mode": "torque",
+    "command_limit": 16384.0, "reduction": 19.0, "torque_nm_at_limit": 6.0,
+    "parameter_source": "prototype software profile; development torque mapping, not hardware calibration",
+    "parameters": {"command_ids": [512, 511], "feedback_base": 512, "max_id": 8, "encoder_counts": 8192, "temperature": 25}
+  },
+  {
+    "name": "DJI_M2006", "protocol": "dji_grouped", "command_mode": "torque",
+    "command_limit": 10000.0, "reduction": 36.0, "torque_nm_at_limit": 0.5,
+    "parameter_source": "prototype software profile; development torque mapping, not hardware calibration",
+    "parameters": {"command_ids": [512, 511], "feedback_base": 512, "max_id": 8, "encoder_counts": 8192, "temperature": 25}
+  },
+  {
+    "name": "DJI_GM6020", "protocol": "dji_grouped", "command_mode": "torque",
+    "command_limit": 30000.0, "reduction": 1.0, "torque_nm_at_limit": 1.5,
+    "parameter_source": "prototype software profile; development torque mapping, not hardware calibration",
+    "parameters": {"command_ids": [511, 767], "feedback_base": 516, "max_id": 7, "encoder_counts": 8192, "temperature": 25}
+  },
+  {
+    "name": "J6006", "protocol": "float_velocity", "command_mode": "velocity",
+    "command_limit": 45.0, "reduction": 1.0, "torque_nm_at_limit": null,
+    "parameter_source": "prototype codec compatibility; not hardware calibration",
+    "parameters": {"max_id": 15, "position_range_rad": 12.5, "velocity_range_rad_s": 45.0, "torque_range_nm": 20.0, "temperature": 25}
+  },
+  {
+    "name": "M9025", "protocol": "a0_current", "command_mode": "torque",
+    "command_limit": 32767.0, "reduction": 1.0, "torque_nm_at_limit": 3.0,
+    "parameter_source": "prototype software profile; development torque mapping, not hardware calibration",
+    "parameters": {"address_base": 320, "max_id": 32, "temperature": 25}
+  },
+  {"name": "DM_J4310", "protocol": "float_velocity", "command_mode": "velocity", "command_limit": 2.0, "reduction": 1.0, "torque_nm_at_limit": null, "parameter_source": "Damiao speed-mode CAN layout (0x200+ID); development speed cap 2 rad/s and assumed feedback ranges, not hardware calibration; see assets/robots/assembly27/README.md", "parameters": {"command_base": 512, "max_id": 15, "position_range_rad": 12.5, "velocity_range_rad_s": 30.0, "torque_range_nm": 10, "temperature": 25}},
+  {"name": "DM_J8009P", "protocol": "float_velocity", "command_mode": "velocity", "command_limit": 2.0, "reduction": 1.0, "torque_nm_at_limit": null, "parameter_source": "Damiao speed-mode CAN layout (0x200+ID); development speed cap 2 rad/s and assumed feedback ranges, not hardware calibration; see assets/robots/assembly27/README.md", "parameters": {"command_base": 512, "max_id": 15, "position_range_rad": 12.5, "velocity_range_rad_s": 30.0, "torque_range_nm": 54, "temperature": 25}},
+  {"name": "DM_J4340", "protocol": "float_velocity", "command_mode": "velocity", "command_limit": 2.0, "reduction": 1.0, "torque_nm_at_limit": null, "parameter_source": "Damiao speed-mode CAN layout (0x200+ID); development speed cap 2 rad/s and assumed feedback ranges, not hardware calibration; see assets/robots/assembly27/README.md", "parameters": {"command_base": 512, "max_id": 15, "position_range_rad": 12.5, "velocity_range_rad_s": 30.0, "torque_range_nm": 27, "temperature": 25}}
+]

@@ -1,0 +1,22 @@
+{
+  "config_version": 1,
+  "manager_bind": "127.0.0.1:17900",
+  "webots": {
+    "executable": "/usr/bin/webots",
+    "controller": "../target/debug/arena-webots",
+    "headless": false,
+    "startup_timeout_ms": 120000
+  },
+  "require_database": true,
+  "catalog": {
+    "project": "infantry",
+    "robots": {
+      "infantry-local/infantry:1.0.3": "robots/infantry.json",
+      "assembly27-local/heavy:1.0.6": "robots/assembly27-1.0.6.json",
+      "assembly27-local/heavy:1.0.7": "robots/assembly27.json"
+    },
+    "worlds": {
+      "ordinary": "../assets/simulation/infantry/1.0.2/worlds/ordinary.wbt"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+// Live isolated Webots/native pipeline only. No canned maps or browser API writes.
+import {firefox,expect} from '@playwright/test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const origin=process.env.ARENA_DENOISE_ORIGIN,out=process.env.ARENA_DENOISE_OUTPUT;
+const robot=process.env.ARENA_DENOISE_ROBOT||'sentry',project=process.env.ARENA_DENOISE_PROJECT||'navigation-denoise';
+if(!origin||!out)throw Error('Set isolated ARENA_DENOISE_ORIGIN and output path');
+await fs.mkdir(out,{recursive:true});
+const browser=await firefox.launch({headless:true,firefoxUserPrefs:{'webgl.force-enabled':true}});
+const report={passed:false,errors:[],source:'real live Webots/MID360 → native Point-LIO → frozen D2 model; no API fixtures'};
+try{
+ const page=await browser.newPage({viewport:{width:1920,height:1080},reducedMotion:'reduce'});page.setDefaultTimeout(60000);page.on('pageerror',error=>report.errors.push(error.message));
+ await page.route('**/api/v1/**',async route=>{assert.equal(route.request().method(),'GET','Browser must not start programs or control robots');await route.continue();});
+ const received=[];page.on('response',async response=>{if(response.url().endsWith('/robots/'+encodeURIComponent(robot)+'/navigation')&&response.ok()){try{received.push(await response.json());if(received.length>30)received.shift();}catch{}}});
+ await page.goto(origin+'/projects/'+encodeURIComponent(project));
+ await page.getByRole('tab',{name:'导航视图',exact:true}).click();
+ await page.getByRole('button',{name:'降噪对照',exact:true}).click();
+ await page.waitForTimeout(1500);
+ if(process.env.ARENA_DENOISE_READY)await fs.writeFile(process.env.ARENA_DENOISE_READY,'ready');
+ await expect(page.getByText('模型在线',{exact:true})).toBeVisible({timeout:90000});
+ const canvas=page.getByLabel('导航原始与降噪对照');await expect(canvas).toBeVisible();
+ const pixels=()=>canvas.evaluate(canvas=>{const {width,height}=canvas,values=canvas.getContext('2d').getImageData(0,0,width,height).data,result=[{black:0,white:0,removed:0},{black:0,white:0,removed:0}];for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=(y*width+x)*4,r=values[i],g=values[i+1],b=values[i+2],part=result[x<width/2?0:1];if(r===28&&g===28&&b===28)part.black++;if(r===255&&g===255&&b===255)part.white++;if(r===182&&g===93&&b===13)part.removed++;}return result;});
+ await expect.poll(async()=>{const pair=await pixels();return pair[0].black>50&&pair[0].white>1000&&pair[1].white>1000;},{timeout:15000}).toBe(true);
+ const firstText=await page.getByText(/对照帧 #/).textContent();
+ await expect.poll(()=>page.getByText(/对照帧 #/).textContent(),{timeout:15000}).not.toBe(firstText);
+ const before=await pixels();
+ await canvas.hover();await page.mouse.wheel(0,-350);await page.waitForTimeout(200);const zoomed=await pixels();
+ assert(zoomed[0].black>before[0].black,'raw raster must zoom');
+ if(before[1].black>0)assert(zoomed[1].black>before[1].black,'denoised raster must use same zoom');
+ await canvas.dblclick();await page.waitForTimeout(150);
+ const label=await page.getByText(/对照帧 #/).textContent();const sequence=Number(label.match(/#(\d+)/)[1]);
+ const view=received.findLast(value=>value.snapshot?.denoise?.result?.sequence===sequence);assert(view,'screen must correspond to a real API result');const pair=view.snapshot.denoise.result;
+ assert.equal(pair.raw_grid.resolution,.05);assert.equal(pair.model_resolution,.1);
+ assert.equal(pair.raw_hit_cells,pair.raw_grid.data.filter(value=>value===100).length);
+ assert.equal(pair.removed_cells,pair.raw_grid.data.filter((value,index)=>value===100&&pair.grid.data[index]===-1).length);
+ assert(pair.raw_grid.data.every((value,index)=>value===pair.grid.data[index]||value===100&&pair.grid.data[index]===-1));
+ await expect(page.getByText(/模型 D2/)).toContainText(pair.model_sha256.slice(0,8));
+ await fs.writeFile(out+'/visible-snapshot.json',JSON.stringify(view));
+ await page.screenshot({path:out+'/comparison.png'});
+ await page.getByLabel('标记撤销格').uncheck();await expect.poll(async()=>(await pixels())[1].removed).toBe(0);
+ await page.getByLabel('标记撤销格').check();
+ await page.getByRole('button',{name:'去噪',exact:true}).click();await expect(page.getByLabel('模型去噪栅格')).toBeVisible();
+ await page.screenshot({path:out+'/denoised.png'});
+ assert.deepEqual(report.errors,[]);
+ Object.assign(report,{passed:true,sequence,raw_hit_cells:pair.raw_hit_cells,removed_cells:pair.removed_cells,kept_hit_cells:pair.kept_hit_cells,evidence_points:pair.evidence_points,timings_ms:pair.timings_ms,model_sha256:pair.model_sha256,liveSequenceAdvanced:true,sameFramePair:true,synchronizedZoom:true,removedOverlayToggle:true,comparison:out+'/comparison.png',denoised:out+'/denoised.png'});
+ console.log(JSON.stringify(report,null,2));
+}finally{await browser.close();await fs.writeFile(out+'/report.json',JSON.stringify(report,null,2)+'\n');}

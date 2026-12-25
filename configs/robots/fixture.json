@@ -1,0 +1,48 @@
+{
+  "config_version": 1,
+  "id": "fixture",
+  "model": {
+    "prototype": "../../assets/robots/Fixture.proto"
+  },
+  "can_buses": [
+    "can0",
+    "can1"
+  ],
+  "serial_ports": [
+    "imu",
+    "referee"
+  ],
+  "programs": [
+    {
+      "id": "controller",
+      "command": [
+        "/usr/bin/python3",
+        "/opt/robot/fixtures/server.py"
+      ],
+      "critical": true,
+      "ready_file": "/work/server.ready"
+    },
+    {
+      "id": "observer",
+      "command": [
+        "/usr/bin/python3",
+        "/opt/robot/fixtures/observer.py"
+      ],
+      "depends_on": [
+        "controller"
+      ],
+      "ready_file": "/work/observer.ready",
+      "restart": {
+        "mode": "on_failure",
+        "max_retries": 2,
+        "backoff_ms": 200
+      }
+    }
+  ],
+  "read_only_mounts": [
+    {
+      "source": "../../assets/fixtures",
+      "target": "/opt/robot/fixtures"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+[package]
+name = "arena-config"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+arena-devices.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+arena-core.workspace = true

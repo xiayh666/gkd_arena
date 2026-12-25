@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "robot_version": "1.0.2",
+  "source_sha256": "044e02168fcb7b75c9dd9225c5d91aaa9e2f5c7babf982927e7a3679372003b9",
+  "appearance_triangles": 2075533,
+  "corrections": [
+    "Measured convex collision hulls replace enclosing articulation boxes/cylinders",
+    "Webots R2025a fallback cylinder collision axis is local Z, not Y"
+  ],
+  "reference": "https://github.com/cyberbotics/webots/blob/R2025a/docs/reference/cylinder.md"
+}

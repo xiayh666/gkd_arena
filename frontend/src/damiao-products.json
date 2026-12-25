@@ -1,0 +1,441 @@
+[
+  {
+    "key": "dm-j4310",
+    "name": "DM-J4310-2EC V1.1",
+    "manufacturer": "达妙科技 · DAMIAO",
+    "models": [
+      "DM_J4310"
+    ],
+    "model": "/assets/devices/dm-j4310.glb?appearance=1",
+    "photo": "/assets/devices/dm-j4310.jpg",
+    "source": "https://www.mdmbot.com/index.php?c=show&id=84",
+    "cad": "https://raw.githubusercontent.com/dmBots/DM-J4310-2EC/db4e8cbba5d106d036db08637e772f3655b5e3f9/models/3d/DM-J4310-2EC-3D-20261130.stp",
+    "manual": "https://raw.githubusercontent.com/dmBots/DM-J4310-2EC/db4e8cbba5d106d036db08637e772f3655b5e3f9/manual/DM-J4310-2EC%20V1.1%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.3%202026-09-14.pdf",
+    "manualVersion": "V1.3 · 2026-09-14",
+    "repository": "https://github.com/dmBots/DM-J4310-2EC",
+    "checkedAt": "2026-12-17",
+    "specifications": [
+      {
+        "title": "厂家性能规格",
+        "rows": [
+          {
+            "label": "硬件型号",
+            "value": "DM-J4310-2EC V1.1"
+          },
+          {
+            "label": "额定电压",
+            "value": "24 V / 48 V 两种规格"
+          },
+          {
+            "label": "额定相电流",
+            "value": "2.5 A"
+          },
+          {
+            "label": "峰值相电流",
+            "value": "7.5 A"
+          },
+          {
+            "label": "额定扭矩",
+            "value": "3 N·m"
+          },
+          {
+            "label": "峰值扭矩",
+            "value": "7 N·m"
+          },
+          {
+            "label": "额定转速",
+            "value": "120 rpm"
+          },
+          {
+            "label": "空载最高转速",
+            "value": "200 rpm（24 V） / 400 rpm（48 V）"
+          },
+          {
+            "label": "机械减速比",
+            "value": "10 : 1"
+          },
+          {
+            "label": "极对数",
+            "value": "14"
+          },
+          {
+            "label": "相电感",
+            "value": "340 μH"
+          },
+          {
+            "label": "相电阻",
+            "value": "0.65 Ω"
+          }
+        ]
+      },
+      {
+        "title": "结构与反馈",
+        "rows": [
+          {
+            "label": "外径",
+            "value": "57 mm"
+          },
+          {
+            "label": "机身高度",
+            "value": "46 mm"
+          },
+          {
+            "label": "重量",
+            "value": "约 306 g"
+          },
+          {
+            "label": "编码器",
+            "value": "14 位双磁编码器"
+          },
+          {
+            "label": "位置反馈",
+            "value": "输出轴单圈绝对位置"
+          },
+          {
+            "label": "型号系列",
+            "value": "标准款（非 P 系列）"
+          }
+        ]
+      },
+      {
+        "title": "通信与保护",
+        "rows": [
+          {
+            "label": "控制接口",
+            "value": "CAN · 1 Mbit/s"
+          },
+          {
+            "label": "调参接口",
+            "value": "UART · 921600 bit/s"
+          },
+          {
+            "label": "厂家控制模式",
+            "value": "MIT、位置速度、速度、力位混控"
+          },
+          {
+            "label": "温度保护",
+            "value": "驱动过温、电机过温"
+          },
+          {
+            "label": "电气保护",
+            "value": "过压、欠压、过流、通信丢失"
+          }
+        ]
+      }
+    ],
+    "documents": [
+      {
+        "label": "中文使用手册 · V1.3 · 2026-09-14",
+        "url": "https://raw.githubusercontent.com/dmBots/DM-J4310-2EC/db4e8cbba5d106d036db08637e772f3655b5e3f9/manual/DM-J4310-2EC%20V1.1%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.3%202026-09-14.pdf"
+      },
+      {
+        "label": "尺寸与安装图",
+        "url": "/assets/devices/dm-j4310-drawing.jpg"
+      },
+      {
+        "label": "官网原始参数表",
+        "url": "/assets/devices/dm-j4310-specifications.png"
+      },
+      {
+        "label": "性能曲线 · V1.1",
+        "url": "https://raw.githubusercontent.com/dmBots/DM-J4310-2EC/db4e8cbba5d106d036db08637e772f3655b5e3f9/test-data/performance-curves/V1.1/4310%20%E7%94%B5%E6%9C%BA%E6%80%A7%E8%83%BD%E6%9B%B2%E7%BA%BF%E5%9B%BE.png"
+      }
+    ],
+    "notes": [
+      "性能采用 V1.3 · 2026-09-14 中文手册。"
+    ]
+  },
+  {
+    "key": "dm-j4340",
+    "name": "DM-J4340-2EC",
+    "manufacturer": "达妙科技 · DAMIAO",
+    "models": [
+      "DM_J4340"
+    ],
+    "model": "/assets/devices/dm-j4340.glb?appearance=1",
+    "photo": "/assets/devices/dm-j4340.jpg",
+    "source": "https://www.mdmbot.com/index.php?c=show&id=100",
+    "cad": "https://raw.githubusercontent.com/dmBots/DM-J4340-2EC/506c762bc8746808de9fc704f720ff1512e98a4b/models/3d/DM-J4340-2EC-3D-20261130.stp",
+    "manual": "https://raw.githubusercontent.com/dmBots/DM-J4340-2EC/506c762bc8746808de9fc704f720ff1512e98a4b/manual/DM-J4340-2EC%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.1%202026-09-08.pdf",
+    "manualVersion": "V1.1 · 2026-09-08",
+    "repository": "https://github.com/dmBots/DM-J4340-2EC",
+    "checkedAt": "2026-12-17",
+    "specifications": [
+      {
+        "title": "厂家性能规格",
+        "rows": [
+          {
+            "label": "硬件型号",
+            "value": "DM-J4340-2EC"
+          },
+          {
+            "label": "额定电压",
+            "value": "24 V / 48 V 两种规格"
+          },
+          {
+            "label": "额定相电流",
+            "value": "3 A（24 V） / 2.5 A（48 V）"
+          },
+          {
+            "label": "峰值相电流",
+            "value": "8 A（24 V） / 9 A（48 V）"
+          },
+          {
+            "label": "额定扭矩",
+            "value": "9 N·m"
+          },
+          {
+            "label": "峰值扭矩",
+            "value": "27 N·m"
+          },
+          {
+            "label": "额定转速",
+            "value": "36 rpm"
+          },
+          {
+            "label": "空载最高转速",
+            "value": "52.5 rpm（24 V） / 100 rpm（48 V）"
+          },
+          {
+            "label": "机械减速比",
+            "value": "40 : 1"
+          },
+          {
+            "label": "极对数",
+            "value": "14"
+          },
+          {
+            "label": "相电感",
+            "value": "360 μH"
+          },
+          {
+            "label": "相电阻",
+            "value": "0.88 Ω"
+          }
+        ]
+      },
+      {
+        "title": "结构与反馈",
+        "rows": [
+          {
+            "label": "外径",
+            "value": "57 mm"
+          },
+          {
+            "label": "机身高度",
+            "value": "53.3 mm"
+          },
+          {
+            "label": "重量",
+            "value": "约 362 g"
+          },
+          {
+            "label": "编码器",
+            "value": "14 位双磁编码器"
+          },
+          {
+            "label": "位置反馈",
+            "value": "输出轴单圈绝对位置"
+          },
+          {
+            "label": "型号系列",
+            "value": "标准款（非 P 系列）"
+          }
+        ]
+      },
+      {
+        "title": "通信与保护",
+        "rows": [
+          {
+            "label": "控制接口",
+            "value": "CAN · 1 Mbit/s"
+          },
+          {
+            "label": "调参接口",
+            "value": "UART · 921600 bit/s"
+          },
+          {
+            "label": "厂家控制模式",
+            "value": "MIT、位置速度、速度、力位混控"
+          },
+          {
+            "label": "温度保护",
+            "value": "驱动过温、电机过温"
+          },
+          {
+            "label": "电气保护",
+            "value": "过压、欠压、过流、通信丢失"
+          }
+        ]
+      }
+    ],
+    "documents": [
+      {
+        "label": "中文使用手册 · V1.1 · 2026-09-08",
+        "url": "https://raw.githubusercontent.com/dmBots/DM-J4340-2EC/506c762bc8746808de9fc704f720ff1512e98a4b/manual/DM-J4340-2EC%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.1%202026-09-08.pdf"
+      },
+      {
+        "label": "尺寸与安装图",
+        "url": "/assets/devices/dm-j4340-drawing.png"
+      },
+      {
+        "label": "官网原始参数表",
+        "url": "/assets/devices/dm-j4340-specifications.png"
+      },
+      {
+        "label": "性能曲线 · 24 V / 36 rpm",
+        "url": "https://raw.githubusercontent.com/dmBots/DM-J4340-2EC/506c762bc8746808de9fc704f720ff1512e98a4b/test-data/performance-curves/V1.0/24V%2036RPM%204340%E7%94%B5%E6%9C%BA%E6%80%A7%E8%83%BD%E6%9B%B2%E7%BA%BF%E5%9B%BE.png"
+      },
+      {
+        "label": "性能曲线 · 48 V / 36 rpm",
+        "url": "https://raw.githubusercontent.com/dmBots/DM-J4340-2EC/506c762bc8746808de9fc704f720ff1512e98a4b/test-data/performance-curves/V1.0/48V%2036RPM%204340%E7%94%B5%E6%9C%BA%E6%80%A7%E8%83%BD%E6%9B%B2%E7%BA%BF%E5%9B%BE.png"
+      }
+    ],
+    "notes": [
+      "性能采用 V1.1 · 2026-09-08 中文手册。"
+    ]
+  },
+  {
+    "key": "dm-j8009p",
+    "name": "DM-J8009P-2EC",
+    "manufacturer": "达妙科技 · DAMIAO",
+    "models": [
+      "DM_J8009P"
+    ],
+    "model": "/assets/devices/dm-j8009p.glb?appearance=1",
+    "photo": "/assets/devices/dm-j8009p.png",
+    "source": "https://www.mdmbot.com/index.php?c=show&id=105",
+    "cad": "https://raw.githubusercontent.com/dmBots/DM-J8009P-2EC/589306f9e3f98039df535f8de89cda1e450b4ba6/models/3d/DM-J8009P-2EC-3D-20261212.stp",
+    "manual": "https://raw.githubusercontent.com/dmBots/DM-J8009P-2EC/589306f9e3f98039df535f8de89cda1e450b4ba6/manual/DM-J8009P-2EC%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.3%202026-09-10.pdf",
+    "manualVersion": "V1.3 · 2026-09-10",
+    "repository": "https://github.com/dmBots/DM-J8009P-2EC",
+    "checkedAt": "2026-12-17",
+    "specifications": [
+      {
+        "title": "厂家性能规格",
+        "rows": [
+          {
+            "label": "硬件型号",
+            "value": "DM-J8009P-2EC"
+          },
+          {
+            "label": "额定电压",
+            "value": "24 V（支持 24–48 V）"
+          },
+          {
+            "label": "额定相电流",
+            "value": "20 A"
+          },
+          {
+            "label": "峰值相电流",
+            "value": "40 A"
+          },
+          {
+            "label": "额定扭矩",
+            "value": "20 N·m"
+          },
+          {
+            "label": "峰值扭矩",
+            "value": "40 N·m"
+          },
+          {
+            "label": "额定转速",
+            "value": "100 rpm（24 V） / 200 rpm（48 V）"
+          },
+          {
+            "label": "空载最高转速",
+            "value": "168 rpm（24 V） / 335 rpm（48 V）"
+          },
+          {
+            "label": "机械减速比",
+            "value": "9 : 1"
+          },
+          {
+            "label": "极对数",
+            "value": "21"
+          },
+          {
+            "label": "相电感",
+            "value": "80 μH"
+          },
+          {
+            "label": "相电阻",
+            "value": "0.145 Ω"
+          }
+        ]
+      },
+      {
+        "title": "结构与反馈",
+        "rows": [
+          {
+            "label": "外径",
+            "value": "98 mm"
+          },
+          {
+            "label": "机身高度",
+            "value": "61.7 mm"
+          },
+          {
+            "label": "重量",
+            "value": "约 963 g"
+          },
+          {
+            "label": "编码器",
+            "value": "14 位双磁编码器"
+          },
+          {
+            "label": "位置反馈",
+            "value": "输出轴单圈绝对位置"
+          },
+          {
+            "label": "输出轴承",
+            "value": "交叉滚子轴承"
+          }
+        ]
+      },
+      {
+        "title": "通信与保护",
+        "rows": [
+          {
+            "label": "控制接口",
+            "value": "CAN · 1 Mbit/s"
+          },
+          {
+            "label": "调参接口",
+            "value": "UART · 921600 bit/s"
+          },
+          {
+            "label": "厂家控制模式",
+            "value": "MIT、位置速度、速度、力位混控"
+          },
+          {
+            "label": "温度保护",
+            "value": "驱动过温、电机过温"
+          },
+          {
+            "label": "电气保护",
+            "value": "过压、欠压、过流、通信丢失"
+          }
+        ]
+      }
+    ],
+    "documents": [
+      {
+        "label": "中文使用手册 · V1.3 · 2026-09-10",
+        "url": "https://raw.githubusercontent.com/dmBots/DM-J8009P-2EC/589306f9e3f98039df535f8de89cda1e450b4ba6/manual/DM-J8009P-2EC%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.3%202026-09-10.pdf"
+      },
+      {
+        "label": "尺寸与安装图",
+        "url": "/assets/devices/dm-j8009p-drawing.png"
+      },
+      {
+        "label": "官网原始参数表",
+        "url": "/assets/devices/dm-j8009p-specifications.png"
+      }
+    ],
+    "notes": [
+      "性能采用 V1.3 · 2026-09-10 中文手册。",
+      "官网旧参数图转速为 160/320 rpm；此处空载转速采用新版手册的 168/335 rpm。"
+    ]
+  }
+]

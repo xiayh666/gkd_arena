@@ -1,0 +1,22 @@
+# Arena Infantry sentry snapshot cc93d2cf5eeb6b08, root-mounted inverted MID-360.
+# Never reuse point_lio_sim.yaml: that file describes the old standalone Webots robot.
+point_lio:
+  ros__parameters:
+    use_sim_time: true
+    observation_filter:
+      lidar_mount:
+        # The estimator pose is the IMU, not the laser optical origin.
+        # Optical z=.37, internal IMU offset [.011,.02329,-.04412], Rx(pi).
+        # Wheel contact: radius .0812 minus centre z .081175552 = .000024448.
+        translation: [0.011, -0.02329, 0.414144448]
+        quaternion: [1.0, 0.0, 0.0, 0.0]
+      # Obstacle projection excludes floor returns; this is not a support classifier.
+      ground_height: 0.05
+      ceiling_height: 2.5
+    terrain:
+      enabled: true
+      max_range: 20.0
+      # Retain the inherited example footprint; only this IMU mount is derived from PROTO.
+      robot_parameters_are_examples: true
+      robot:
+        imu_height: 0.414144448

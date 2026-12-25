@@ -1,0 +1,152 @@
+/.runtime/
+/target/
+/.worktrees/
+__pycache__/
+
+/frontend/node_modules/
+/frontend/dist/
+/frontend/*.tsbuildinfo
+
+# Advisory writer locks for robot model variants.
+*.variants.lock
+
+# Local PostgreSQL credentials (never part of course exports).
+/.local/database/
+
+# Local CAD conversion environment.
+/.local/device-cad/
+
+# Local launcher logs and advisory lock.
+/.local/launcher/
+
+# Local reports, office profiles, caches and dependency artifacts.
+/.local/
+/node_modules/
+
+# Rebuildable model previews and obstacle point-cloud payloads.
+/frontend/public/assets/robots/variant-*.glb
+/frontend/public/assets/robots/variant-*-edges.bin
+/frontend/public/assets/robots/variant-*-edges.json
+/frontend/public/experiments/obstacles-*/cloud.bin
+/frontend/public/experiments/obstacles-*/patches.bin
+
+# Generated course-report deliveries; keep their sources and build scripts.
+/doc/course-report/*.docx
+/doc/course-report/*.pdf
+/doc/course-report/*.zip
+
+# Assembly27 generated geometry; rebuild with tools/robots/import_assembly27.py.
+/assets/robots/assembly27/model/*.stl
+/assets/robots/assembly27/model/*-indexed-*.obj
+/assets/robots/assembly27/model/*-display-*.obj
+/frontend/public/assets/robots/assembly27.glb
+/frontend/public/assets/robots/assembly27.webp
+
+/frontend/public/assets/robots/assembly27-edges.bin
+/frontend/public/assets/robots/assembly27-edges.json
+
+# Damiao product meshes are rebuilt from tools/devices/damiao-sources.json.
+/frontend/public/assets/devices/dm-j4310.glb
+/frontend/public/assets/devices/dm-j4340.glb
+/frontend/public/assets/devices/dm-j8009p.glb
+
+# Versioned heavy geometry is generated locally from the pinned STL.
+/assets/robots/assembly27/*/model/*.stl
+/assets/robots/assembly27/*/model/*-display-*.obj
+/frontend/public/assets/robots/heavy-*.glb
+/frontend/public/assets/robots/heavy-*-edges.bin
+/frontend/public/assets/robots/heavy-*-edges.json
+/frontend/public/assets/robots/heavy-*.webp
+# Local heavy STEP intake; regenerate from the source recorded in the report.
+/assets/robots/assembly27/step-new/
+/frontend/public/heavy-step-review.html
+/assets/robots/assembly27/step-verified/
+/assets/robots/assembly27/1.0.6/model/body-*-display.obj
+/assets/robots/assembly27/1.0.6/model/body-*-collision.obj
+/assets/robots/assembly27/1.0.6/model/link-*-collision.obj
+/assets/robots/assembly27/1.0.7/model/*.obj
+
+# Local portable export payload. Rebuild with deploy/portable/export.py.
+/deploy/portable/arena-runtime
+/deploy/portable/catalog.sql.gz
+
+# Controllers are distributed privately. Keep only the Arena simulation contract.
+/controllers/heavy/*
+!/controllers/heavy/configs/
+/controllers/heavy/configs/*
+!/controllers/heavy/configs/simulation-detachable.json
+/GKD.RoboCtrl/
+/gkd-roboctrl/
+/RoboCtrl/
+gkd-roboctrl
+gkd-heavyctrl
+/deploy/native/*
+!/deploy/native/package.py
+
+# Private deployment inputs, machine-local overrides and handoff archives.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.dump
+*.sql.gz
+*.backup
+*.tar.gz
+*.tar.zst
+*.7z
+*.rar
+*.zip
+*.pyc
+.vscode/
+.idea/
+.DS_Store
+*.log
+
+# Superseded Heavy import outputs. The current robot is 1.0.7.
+/assets/robots/assembly27/1.0.3/
+/assets/robots/assembly27/1.0.4/
+/assets/robots/assembly27/1.0.5/
+/assets/robots/assembly27/model/
+/assets/robots/assembly27/model.json
+/assets/robots/assembly27/webots-*.json
+
+# The collaboration checkout restores generated meshes from the editor bundle.
+/frontend/public/assets/robots/infantry*.glb
+/frontend/public/assets/robots/infantry*-edges.bin
+/frontend/public/assets/robots/infantry*-edges.json
+/assets/simulation/infantry/1.0.2/**/*.stl
+/assets/simulation/infantry/1.0.2/**/*.obj
+
+# Full Webots container payload. The image build context contains only runtime dependencies.
+/deploy/simulation/runtime.tar.gz*
+
+# Local robot model imports
+/assets/robots/uploads/
+/frontend/public/assets/robots/imported-webots-*
+
+# Local resource distribution and partial downloads
+/.resource-store/
+*.arena-part
+*.arena-backup-*
+
+# Public source checkout
+/frontend/node_modules
+/controllers/
+*.glb
+*.stl
+*.STL
+*.obj
+*.bin
+*.STEP
+*.stp
+*.npz
+*.pt
+*.SLDASM
+*.SLDPRT
+*.sql.gz
+*.sqlite*
+*.db
+*.env

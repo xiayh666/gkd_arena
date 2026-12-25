@@ -1,0 +1,48 @@
+// Runs only against the dedicated /tmp fixture created for variant verification.
+import {chromium,expect} from '@playwright/test';
+import {readFile,writeFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const root=(await readFile('/tmp/arena-variants-verify-path','utf8')).trim();
+assert(root.startsWith('/tmp/arena-variants-verify-'));
+const backend='http://127.0.0.1:17902';
+const api=async path=>{const r=await fetch(backend+'/api/v1/'+path);assert(r.ok,await r.clone().text());return r.json();};
+const key='definitions/infantry:1.0.3/variants';
+assert(['configured','stopped'].includes((await api('status')).scene.phase));
+const original=await readFile(root+'/model/Infantry.proto','utf8');
+const initialCount=(await api(key)).length;const name='编辑验收'+Date.now();const variantNow=async()=>(await api(key)).find(v=>v.spec.name===name);
+const browser=await chromium.launch({channel:'chromium',headless:true,args:['--enable-unsafe-swiftshader']});
+const errors=[],requests=[];const report={passed:false,errors};
+try{
+ const page=await browser.newPage({viewport:{width:1600,height:1000}});
+ page.on('pageerror',e=>errors.push(e.message));
+ await page.route('**/api/v1/**',async route=>{const path=new URL(route.request().url()).pathname;requests.push(path);const response=await route.fetch({url:backend+path,timeout:60000});await route.fulfill({response});});
+ await page.goto('http://127.0.0.1:15173/robots/infantry%3A1.0.3');
+ await expect(page.getByLabel('PROTO')).toBeVisible();
+ await page.getByLabel('PROTO').click({button:'right'});
+ await page.getByRole('menuitem',{name:'复制为新 PROTO'}).click();
+ await page.getByLabel('PROTO 名称').fill(name);await page.getByLabel('PROTO 名称').press('Enter');
+ await expect.poll(async()=>(await api(key)).length,{timeout:60000}).toBe(initialCount+1);
+ await page.keyboard.press('Escape');
+ await page.getByRole('tab',{name:'外观',exact:true}).click();
+ await page.getByRole('treeitem',{name:'外观 chassis',exact:true}).click();
+ await page.getByLabel('颜色',{exact:true}).fill('#a00020');
+ await expect.poll(async()=>(await variantNow())?.spec.colors.chassis,{timeout:60000}).toBe('#a00020');
+ await page.getByRole('tab',{name:'组件',exact:true}).click();
+ await page.getByRole('treeitem',{name:'电机 left_front_motor',exact:true}).click();
+ await page.getByLabel('电机型号',{exact:true}).click();await page.getByRole('option',{name:'DJI_M2006',exact:true}).click();
+ await expect.poll(async()=>(await variantNow())?.spec.motors.left_front_motor,{timeout:60000}).toBe('DJI_M2006');
+ const variant=await variantNow();
+ await page.waitForSelector('canvas[data-ready="true"][data-model-revision="'+variant.revision+'"]',{timeout:120000});
+ assert.equal(await readFile(root+'/model/Infantry.proto','utf8'),original);
+ assert.equal((await api(key))[0].spec.motors.left_front_motor,'DJI_M3508');
+ assert.notEqual(variant.prototype,'Infantry.proto');
+ const text=await readFile(root+'/model/'+variant.prototype,'utf8');assert(text.includes('baseColor 0.6274509803921569 0 0.12549019607843137'));
+ const response=await fetch('http://127.0.0.1:15173'+variant.visual.url);assert(response.ok);const buffer=Buffer.from(await response.arrayBuffer());const gltf=JSON.parse(buffer.subarray(20,20+buffer.readUInt32LE(12)).toString());
+ const colored=gltf.materials.filter(m=>m.name.startsWith('CHASSIS_'));assert(colored.length>0);assert(colored.every(m=>m.pbrMetallicRoughness.baseColorFactor[0]===160/255&&m.pbrMetallicRoughness.baseColorFactor[2]===32/255));
+ await page.screenshot({path:root+'/robot-editor.png'});
+ await page.reload();await page.getByLabel('PROTO').click();await page.getByRole('button',{name,exact:true}).click();await page.keyboard.press('Escape');
+ await page.getByRole('treeitem',{name:'电机 left_front_motor',exact:true}).click();await expect(page.getByLabel('电机型号',{exact:true})).toHaveText('DJI_M2006');
+ const templates=(await api('project')).templates;const selected=templates.find(t=>t.variant_id===variant.id&&t.is_current);assert(selected);assert.equal(selected.model_revision,variant.revision);
+ report.passed=true;report.variant=variant;report.template=selected;report.live_pose_requests=requests.filter(p=>p.endsWith('/scene/state')).length;assert.equal(report.live_pose_requests,0);assert.deepEqual(errors,[]);
+ console.log(JSON.stringify(report,null,2));
+}finally{for(const page of browser.contexts().flatMap(c=>c.pages())){await page.screenshot({path:root+'/last-browser.png'}).catch(()=>{});await writeFile(root+'/last-browser.html',await page.content()).catch(()=>{});}await browser.close();await writeFile(root+'/browser-verification.json',JSON.stringify(report,null,2));}

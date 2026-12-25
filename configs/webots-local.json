@@ -1,0 +1,13 @@
+{
+  "config_version": 1,
+  "manager_bind": "127.0.0.1:17900",
+  "project": "projects/ordinary.json",
+  "libraries": {
+    "examples": "libraries/examples.json"
+  },
+  "webots": {
+    "executable": "/usr/bin/webots",
+    "controller": "../target/debug/arena-webots",
+    "headless": false
+  }
+}

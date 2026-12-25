@@ -1,0 +1,14 @@
+{
+  "config_version": 1,
+  "manager_bind": "127.0.0.1:17901",
+  "project": "projects/heavy.json",
+  "libraries": {
+    "assembly27-local": "libraries/assembly27-local.json"
+  },
+  "webots": {
+    "executable": "/usr/bin/webots",
+    "controller": "../target/debug/arena-webots",
+    "headless": false,
+    "startup_timeout_ms": 120000
+  }
+}

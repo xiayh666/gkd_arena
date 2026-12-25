@@ -1,0 +1,176 @@
+{
+  "source": "2026-12-21 left arm can0 register replies and bench.py 3 inspect, operator transcript",
+  "measured_left_feedback": [
+    17,
+    19,
+    21,
+    23
+  ],
+  "provisional_right_feedback": [
+    18,
+    20,
+    22,
+    24
+  ],
+  "elbow_inspect": {
+    "id": 3,
+    "mode_at_capture": 1,
+    "timeout_ticks": 2000,
+    "limits": [
+      12.5,
+      30.0,
+      10.0
+    ],
+    "status": 0,
+    "encoder_rad": -3.13783,
+    "joint_rad": null,
+    "velocity_rad_s": -0.007,
+    "torque_nm": -0.017,
+    "mos_c": 20,
+    "coil_c": 19
+  },
+  "calibration": {},
+  "positive_key_observations": {
+    "1": {
+      "key": "D",
+      "view": "+Z",
+      "rotation": "cw"
+    },
+    "2": {
+      "key": "D",
+      "view": "-X",
+      "rotation": "ccw"
+    },
+    "3": {
+      "key": "D",
+      "view": "-X",
+      "rotation": "ccw"
+    },
+    "4": {
+      "key": "D",
+      "view": "-X",
+      "rotation": "cw"
+    }
+  },
+  "positive_key_source": "2026-12-21 operator, top and robot left side",
+  "local_encoder_ranges": {
+    "3": {
+      "id": 3,
+      "start_rad": -3.1351567864499885,
+      "via_rad": -4.17658503089952,
+      "end_rad": -7.924963759822995,
+      "sweep_rad": -4.789806973373006,
+      "unwrapped_rad": [
+        -3.1351567864499885,
+        -4.176585030899519,
+        -7.924963759822994
+      ],
+      "position_range_rad": 12.5
+    },
+    "2": {
+      "id": 2,
+      "start_rad": 0.04630638818732825,
+      "via_rad": -3.0030124165459373,
+      "end_rad": -3.0127914053556837,
+      "sweep_rad": -3.059097793543012,
+      "unwrapped_rad": [
+        0.04630638818732825,
+        -3.0030124165459373,
+        -3.0127914053556837
+      ],
+      "position_range_rad": 18.849000930786133
+    },
+    "4": {
+      "id": 4,
+      "start_rad": -3.0865850933631127,
+      "via_rad": -4.273357071297714,
+      "end_rad": -7.302703283514684,
+      "sweep_rad": -4.216118190151571,
+      "unwrapped_rad": [
+        -3.0865850933631127,
+        -4.273357071297713,
+        -7.302703283514683
+      ],
+      "position_range_rad": 18.850000381469727
+    },
+    "1": {
+      "id": 1,
+      "start_rad": -0.2542534523537046,
+      "via_rad": -0.1161593041886011,
+      "end_rad": 0.09708552681773064,
+      "sweep_rad": 0.35133897917143525,
+      "unwrapped_rad": [
+        -0.2542534523537046,
+        -0.1161593041886011,
+        0.09708552681773064
+      ],
+      "position_range_rad": 12.5
+    }
+  },
+  "left_probe": {
+    "1": {
+      "mode": 3,
+      "timeout_ticks": 2000,
+      "limits": [
+        12.5,
+        30,
+        10
+      ]
+    },
+    "2": {
+      "mode": 3,
+      "timeout_ticks": 2000,
+      "limits": [
+        18.849000930786133,
+        45,
+        54
+      ]
+    },
+    "3": {
+      "mode": 3,
+      "timeout_ticks": 2000,
+      "limits": [
+        12.5,
+        30,
+        10
+      ]
+    },
+    "4": {
+      "mode": 3,
+      "timeout_ticks": 2000,
+      "limits": [
+        18.850000381469727,
+        45,
+        10
+      ]
+    }
+  },
+  "fold_reference": {
+    "source": "Two oblique photos and sequential startup readings, approximate folded pose. Wrist angle unresolved.",
+    "encoder_rad": {
+      "1": -0.139048,
+      "2": -3.043279,
+      "3": -3.095865,
+      "4": 0.103835
+    },
+    "estimated_joint_rad": {
+      "1": 0,
+      "2": 0,
+      "3": 0
+    }
+  },
+  "gravity_rest": {
+    "2": {
+      "encoder": -3.0513321259588015,
+      "angle": 0.0
+    },
+    "3": {
+      "encoder": -3.0783169298847937,
+      "angle": 0.0
+    },
+    "4": {
+      "encoder": -6.188554192118877,
+      "angle": 0.6632251157578453
+    }
+  }
+}

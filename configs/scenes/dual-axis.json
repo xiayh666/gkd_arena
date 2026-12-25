@@ -1,0 +1,41 @@
+{
+  "config_version": 1,
+  "id": "dual-axis",
+  "world": "../../tools/stage3/assets/empty.wbt",
+  "robots": [
+    {
+      "id": "a",
+      "robot": "rig",
+      "translation_m": [
+        -1,
+        0,
+        0
+      ],
+      "programs": [
+        "control"
+      ],
+      "program_environment": {
+        "control": {
+          "DIRECTION": "1"
+        }
+      }
+    },
+    {
+      "id": "b",
+      "robot": "rig",
+      "translation_m": [
+        1,
+        0,
+        0
+      ],
+      "programs": [
+        "control"
+      ],
+      "program_environment": {
+        "control": {
+          "DIRECTION": "-1"
+        }
+      }
+    }
+  ]
+}

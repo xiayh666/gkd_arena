@@ -1,0 +1,30 @@
+{
+  "source_sha256": "ee09816e3a784acfabc749866ba104fea9eb163479cc3d5cb003b25235a9597a",
+  "glb_sha256": "6e86333be136dc75dc3c415eebf073a67b6a80cf1c6895641b8384378567400a",
+  "triangles": 326836,
+  "cad_faces": 3926,
+  "omitted_faces": 0,
+  "omitted_shells": [],
+  "source_shells": 26,
+  "materials": 27,
+  "bounds_m": [
+    [
+      -0.02850000000055274,
+      -0.0005,
+      -0.0285
+    ],
+    [
+      0.0285,
+      0.04550000000083533,
+      0.028500000000552753
+    ]
+  ],
+  "key": "dm-j4310",
+  "model": "/assets/devices/dm-j4310.glb",
+  "source_page": "https://www.mdmbot.com/index.php?c=show&id=84",
+  "source_repository": "https://github.com/dmBots/DM-J4310-2EC",
+  "source_commit": "db4e8cbba5d106d036db08637e772f3655b5e3f9",
+  "cad_url": "https://raw.githubusercontent.com/dmBots/DM-J4310-2EC/db4e8cbba5d106d036db08637e772f3655b5e3f9/models/3d/DM-J4310-2EC-3D-20261130.stp",
+  "manual_url": "https://raw.githubusercontent.com/dmBots/DM-J4310-2EC/db4e8cbba5d106d036db08637e772f3655b5e3f9/manual/DM-J4310-2EC%20V1.1%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.3%202026-09-14.pdf",
+  "material_profile_sha256": "88bfa6b81ca5894f7cbf70949cba685e6385d8d95b39e53498aa8934bb004872"
+}

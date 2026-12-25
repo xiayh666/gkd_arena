@@ -1,0 +1,10 @@
+{
+  "world_text": "#VRML_SIM R2025a utf8\nWorldInfo { basicTimeStep 2 coordinateSystem \"ENU\"\n contactProperties [ ContactProperties { material1 \"omni_wheel\" material2 \"ground\" coulombFriction [ 0 2 0 ] forceDependentSlip [ 10 0 ] bounce 0 softCFM 0.0001 bumpSound \"\" rollSound \"\" slideSound \"\" } ]\n}\nViewpoint { orientation -0.3057765192 0.1443034137 0.941104269 2.305669029 position 8.82 -10.71 10.08 }\nBackground { skyColor [ .16 .18 .21 ] }\nDirectionalLight { direction -.4 .3 -1 intensity 1 }\nDEF ARENA_FIELD Solid {\n name \"RMUL field\" contactMaterial \"ground\"\n children [ Shape {\n  appearance PBRAppearance { baseColor 0.52 0.55 0.58 roughness 1 metalness 0 }\n  geometry DEF ARENA_FIELD_MESH Mesh { url [ \"../assets/field/dd526f5a53200a0a8cb1/field.stl\" ] }\n } ]\n boundingObject Mesh { url [ \"../assets/field/dd526f5a53200a0a8cb1/field-collision.stl\" ] }\n}\n",
+  "mesh": "../assets/field/dd526f5a53200a0a8cb1/field.stl",
+  "mesh_fingerprint": "c1b0b1350896c9cf",
+  "url": "/assets/worlds/51718622746f91cb.stl",
+  "collision": {
+    "mesh": "../assets/field/dd526f5a53200a0a8cb1/field-collision.stl",
+    "mesh_fingerprint": "648a14f308a0e2f7"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "config_version": 1,
+  "id": "heavy",
+  "active_scene": "ordinary",
+  "scenes": {
+    "ordinary": "../scenes/heavy-ordinary.json"
+  },
+  "robots": {
+    "heavy": {
+      "library": "assembly27-local",
+      "robot": "heavy",
+      "version": "1.0.7"
+    }
+  }
+}

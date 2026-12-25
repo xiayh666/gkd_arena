@@ -1,0 +1,184 @@
+#VRML_SIM R2025a utf8
+# Geometry-derived joint prototype. Kinematics only; mass/inertia not calibrated.
+PROTO GkdInfantry [
+  field SFVec3f translation 0 0 0.005
+  field SFRotation rotation 0 0 1 0
+  field SFString name "infantry"
+  field SFString controller "infantry_joints"
+  field MFString controllerArgs []
+  field SFBool supervisor FALSE
+] {
+  Robot {
+    translation IS translation
+    rotation IS rotation
+    name IS name
+    controller IS controller
+    controllerArgs IS controllerArgs
+    supervisor IS supervisor
+    children [
+      DEF CHASSIS_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.58 0.61 0.65 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/chassis.stl" ] }
+    }
+DEF ARMOR_FRONT_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.88 0.18 0.16 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/armor_front.stl" ] }
+    }
+DEF ARMOR_LEFT_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.95 0.72 0.12 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/armor_left.stl" ] }
+    }
+DEF ARMOR_BACK_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.16 0.44 0.9 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/armor_back.stl" ] }
+    }
+DEF ARMOR_RIGHT_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.2 0.78 0.44 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/armor_right.stl" ] }
+    }
+      HingeJoint {
+      jointParameters HingeJointParameters { axis -0.7071067812 -0.7071067812 0 anchor 0.1948 0.1948 0.081175552  }
+      device [
+        RotationalMotor { name "wheel_fl" maxVelocity 25 maxTorque 5 sound ""  }
+        PositionSensor { name "wheel_fl_sensor" }
+      ]
+      endPoint DEF WHEEL_FL_LINK Solid {
+        translation 0.1948 0.1948 0.081175552
+        children [ DEF WHEEL_FL_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.22 0.24 0.27 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/wheel_fl.stl" ] }
+    } ]
+        name "wheel_fl_link"
+        
+      }
+    }
+HingeJoint {
+      jointParameters HingeJointParameters { axis -0.7071067812 0.7071067812 0 anchor 0.1948 -0.1948 0.081175552  }
+      device [
+        RotationalMotor { name "wheel_fr" maxVelocity 25 maxTorque 5 sound ""  }
+        PositionSensor { name "wheel_fr_sensor" }
+      ]
+      endPoint DEF WHEEL_FR_LINK Solid {
+        translation 0.1948 -0.1948 0.081175552
+        children [ DEF WHEEL_FR_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.22 0.24 0.27 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/wheel_fr.stl" ] }
+    } ]
+        name "wheel_fr_link"
+        
+      }
+    }
+HingeJoint {
+      jointParameters HingeJointParameters { axis 0.7071067812 -0.7071067812 0 anchor -0.1948 0.1948 0.081175552  }
+      device [
+        RotationalMotor { name "wheel_bl" maxVelocity 25 maxTorque 5 sound ""  }
+        PositionSensor { name "wheel_bl_sensor" }
+      ]
+      endPoint DEF WHEEL_BL_LINK Solid {
+        translation -0.1948 0.1948 0.081175552
+        children [ DEF WHEEL_BL_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.22 0.24 0.27 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/wheel_bl.stl" ] }
+    } ]
+        name "wheel_bl_link"
+        
+      }
+    }
+HingeJoint {
+      jointParameters HingeJointParameters { axis 0.7071067812 0.7071067812 0 anchor -0.1948 -0.1948 0.081175552  }
+      device [
+        RotationalMotor { name "wheel_br" maxVelocity 25 maxTorque 5 sound ""  }
+        PositionSensor { name "wheel_br_sensor" }
+      ]
+      endPoint DEF WHEEL_BR_LINK Solid {
+        translation -0.1948 -0.1948 0.081175552
+        children [ DEF WHEEL_BR_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.22 0.24 0.27 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/wheel_br.stl" ] }
+    } ]
+        name "wheel_br_link"
+        
+      }
+    }
+      HingeJoint {
+      jointParameters HingeJointParameters { axis 0 0 1 anchor 0 -0 0.098995552  }
+      device [
+        RotationalMotor { name "gimbal_yaw" maxVelocity 1.5 maxTorque 5 sound ""  }
+        PositionSensor { name "gimbal_yaw_sensor" }
+      ]
+      endPoint DEF GIMBAL_YAW_LINK Solid {
+        translation 0 -0 0.098995552
+        children [ DEF YAW_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.28 0.48 0.62 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/yaw.stl" ] }
+    }
+DEF PITCH_MOTOR_AUX_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.95 0.76 0.12 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/pitch_motor_aux.stl" ] }
+    }
+HingeJoint {
+      jointParameters HingeJointParameters { axis 0.2349989425 0.971995626 0 anchor 0.0001186192741 -2.834107965e-05 0.08154997253 minStop 0 maxStop 1.157235089736171 }
+      device [
+        RotationalMotor { name "gimbal_fold" maxVelocity 0.4 maxTorque 5 sound "" minPosition 0 maxPosition 1.157235089736171 }
+        PositionSensor { name "gimbal_fold_sensor" }
+      ]
+      endPoint DEF GIMBAL_FOLD_LINK Solid {
+        translation 0.0001186192741 -2.834107965e-05 0.08154997253
+        children [ DEF FOLD_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.28 0.48 0.62 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/fold.stl" ] }
+    }
+DEF PITCH_MOTOR_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.95 0.76 0.12 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/pitch_motor.stl" ] }
+    }HingeJoint {
+      jointParameters HingeJointParameters { axis -0.2349989425 -0.971995626 0 anchor 0.01514938073 -0.00366265892 0.08863302747 minStop -0.35 maxStop 1.7 }
+      device [
+        RotationalMotor { name "gimbal_pitch" maxVelocity 1 maxTorque 5 sound "" minPosition -0.35 maxPosition 1.7 }
+        PositionSensor { name "gimbal_pitch_sensor" }
+      ]
+      endPoint DEF GIMBAL_PITCH_LINK Solid {
+        translation 0.01514938073 -0.00366265892 0.08863302747
+        children [ DEF PITCH_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.80 0.45 0.24 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/pitch.stl" ] }
+    }
+DEF VISION_CAMERA_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.18 0.78 0.38 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/vision_camera.stl" ] }
+    }
+DEF DJI_VIDEO_TRANSMITTER_VISUAL Shape {
+      castShadows FALSE
+      appearance PBRAppearance { baseColor 0.65 0.3 0.88 roughness 0.65 metalness 0.15 }
+      geometry Mesh { url [ "../meshes/dji_video_transmitter.stl" ] }
+    } ]
+        name "gimbal_pitch_link"
+        
+      }
+    } ]
+        name "gimbal_fold_link"
+        
+      }
+    } ]
+        name "gimbal_yaw_link"
+        
+      }
+    }
+    ]
+  }
+}

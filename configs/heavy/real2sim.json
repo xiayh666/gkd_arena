@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "simulation_only": true,
+  "can_buses": [
+    "can1",
+    "can0",
+    "can2"
+  ],
+  "remote": "/dev/operator",
+  "ready_file": "/work/heavy.ready",
+  "telemetry": "/work/heavy-control.json",
+  "arms": [
+    {
+      "name": "arm_left_base",
+      "min_rad": -0.7504915784,
+      "max_rad": 0.5410520681,
+      "max_velocity_rad_s": 2.0,
+      "index": 0,
+      "feedback_id": 17,
+      "encoder_scale": -0.2720302795213628,
+      "encoder_offset_rad": -0.139048,
+      "position_range_rad": 12.5,
+      "velocity_range_rad_s": 30,
+      "plan_min_rad": -0.7473182524448447,
+      "plan_max_rad": 0.34747918744250744,
+      "measured_range_rad": [
+        -0.2542534523537046,
+        0.09708552681773064
+      ]
+    },
+    {
+      "name": "arm_left_shoulder",
+      "min_rad": 0.0,
+      "max_rad": 3.1415752003,
+      "max_velocity_rad_s": 2.0,
+      "index": 1,
+      "feedback_id": 19,
+      "encoder_scale": 1.0,
+      "encoder_offset_rad": -3.0513321259588015,
+      "position_range_rad": 18.849000930786133,
+      "velocity_range_rad_s": 45,
+      "plan_min_rad": 0.02379994434537722,
+      "plan_max_rad": 3.074952809422737,
+      "measured_range_rad": [
+        -3.0127914053556837,
+        0.04630638818732825
+      ],
+      "effective_range_rad": [
+        -3.0513321259588015,
+        0.04630638818732825
+      ]
+    },
+    {
+      "name": "arm_left_elbow",
+      "min_rad": 0.0,
+      "max_rad": 2.8797932658,
+      "max_velocity_rad_s": 2.0,
+      "index": 2,
+      "feedback_id": 21,
+      "encoder_scale": -1.0,
+      "encoder_offset_rad": -3.0783169298847937,
+      "position_range_rad": 12.5,
+      "velocity_range_rad_s": 30,
+      "plan_min_rad": 0.02379994434537722,
+      "plan_max_rad": 2.8559933214452666,
+      "measured_range_rad": [
+        -7.924963759822994,
+        -3.1351567864499885
+      ],
+      "effective_range_rad": [
+        -5.958110195684794,
+        -3.0783169298847937
+      ]
+    },
+    {
+      "name": "arm_right_base",
+      "min_rad": -0.8203047484,
+      "max_rad": 0.9424777961,
+      "max_velocity_rad_s": 0.5,
+      "index": 4,
+      "feedback_id": 18,
+      "encoder_scale": 1.0,
+      "encoder_offset_rad": 0.0,
+      "plan_min_rad": -0.8203047484,
+      "plan_max_rad": 0.9424777961
+    },
+    {
+      "name": "arm_right_shoulder",
+      "min_rad": 0.0,
+      "max_rad": 3.1415752003,
+      "max_velocity_rad_s": 0.5,
+      "index": 5,
+      "feedback_id": 20,
+      "encoder_scale": 1.0,
+      "encoder_offset_rad": 0.0,
+      "plan_min_rad": 0.0,
+      "plan_max_rad": 3.1415752003
+    },
+    {
+      "name": "arm_right_elbow",
+      "min_rad": 0.0,
+      "max_rad": 2.8797932658,
+      "max_velocity_rad_s": 0.5,
+      "index": 6,
+      "feedback_id": 22,
+      "encoder_scale": 1.0,
+      "encoder_offset_rad": 0.0,
+      "plan_min_rad": 0.0,
+      "plan_max_rad": 2.8797932658
+    },
+    {
+      "name": "arm_left_wrist",
+      "min_rad": -2.0943951024,
+      "max_rad": 0.6632251158,
+      "max_velocity_rad_s": 2.0,
+      "index": 3,
+      "feedback_id": 23,
+      "encoder_scale": -1.0,
+      "encoder_offset_rad": -5.525329076361032,
+      "position_range_rad": 18.850000381469727,
+      "velocity_range_rad_s": 45,
+      "plan_min_rad": -2.0705951580478184,
+      "plan_max_rad": 0.6425984973251849,
+      "measured_range_rad": [
+        -7.302703283514683,
+        -3.0865850933631127
+      ],
+      "effective_range_rad": [
+        -6.188554192161032,
+        -3.4309339739610323
+      ]
+    },
+    {
+      "name": "arm_right_wrist",
+      "min_rad": -2.0943951024,
+      "max_rad": 0.6632251158,
+      "max_velocity_rad_s": 0.5,
+      "index": 7,
+      "feedback_id": 24,
+      "encoder_scale": 1.0,
+      "encoder_offset_rad": 0.0,
+      "plan_min_rad": -2.0943951024,
+      "plan_max_rad": 0.6632251158
+    }
+  ],
+  "gimbal_enabled": [
+    false,
+    false
+  ],
+  "arm_torque_limits": [
+    10,
+    54,
+    10,
+    10,
+    10,
+    54,
+    10,
+    10
+  ],
+  "left_mit": [
+    [
+      20.0,
+      1.0,
+      0.0
+    ],
+    [
+      120.0,
+      4.0,
+      7.0
+    ],
+    [
+      65.0,
+      2.0,
+      3.0
+    ],
+    [
+      12.0,
+      0.6,
+      0.5
+    ]
+  ]
+}

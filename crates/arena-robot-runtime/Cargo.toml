@@ -1,0 +1,16 @@
+[package]
+name = "arena-robot-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+arena-devices.workspace = true
+tracing.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+libc.workspace = true
+arena-config.workspace = true
+arena-core.workspace = true
+tar = "0.4"

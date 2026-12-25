@@ -1,0 +1,329 @@
+{
+  "config_version": 1,
+  "operator_profile": "dual_arm",
+  "id": "heavy",
+  "version": "1.0.7",
+  "model": {
+    "prototype": "../../assets/robots/assembly27/1.0.7/model/Heavy.proto",
+    "diagnostic_position_device": "chassis_gps",
+    "wheel_contacts": [
+      {
+        "body_def": "WHEEL_FL_LINK",
+        "friction": [
+          0,
+          2
+        ],
+        "slip": [
+          10,
+          0
+        ],
+        "roller_angle_rad": -0.7853981633974483
+      },
+      {
+        "body_def": "WHEEL_FR_LINK",
+        "friction": [
+          0,
+          2
+        ],
+        "slip": [
+          10,
+          0
+        ],
+        "roller_angle_rad": 0.7853981633974483
+      },
+      {
+        "body_def": "WHEEL_BL_LINK",
+        "friction": [
+          0,
+          2
+        ],
+        "slip": [
+          10,
+          0
+        ],
+        "roller_angle_rad": 0.7853981633974483
+      },
+      {
+        "body_def": "WHEEL_BR_LINK",
+        "friction": [
+          0,
+          2
+        ],
+        "slip": [
+          10,
+          0
+        ],
+        "roller_angle_rad": -0.7853981633974483
+      }
+    ]
+  },
+  "can_buses": [
+    "can0",
+    "can1",
+    "can2"
+  ],
+  "serial_ports": [
+    "operator"
+  ],
+  "programs": [
+    {
+      "id": "observer",
+      "purpose": "other",
+      "command": [
+        "/usr/bin/python3",
+        "/opt/robot/observe_can.py",
+        "can1"
+      ],
+      "interfaces": [
+        "can1"
+      ],
+      "ready_file": "/work/observer.ready"
+    },
+    {
+      "id": "heavyctrl",
+      "purpose": "control",
+      "critical": true,
+      "execution": {
+        "kind": "native"
+      },
+      "interfaces": [
+        "can0",
+        "can1",
+        "can2",
+        "operator"
+      ],
+      "command": [
+        "/opt/robot/heavy/gkd-heavyctrl",
+        "--config",
+        "/opt/robot/heavy/config.json"
+      ],
+      "ready_file": "/work/heavy.ready",
+      "startup_timeout_ms": 15000
+    }
+  ],
+  "read_only_mounts": [
+    {
+      "source": "../../tools/robots/observe_can.py",
+      "target": "/opt/robot/observe_can.py"
+    },
+    {
+      "source": "../../.local/heavy-build/gkd-heavyctrl",
+      "target": "/opt/robot/heavy/gkd-heavyctrl"
+    },
+    {
+      "source": "../heavy/real2sim.json",
+      "target": "/opt/robot/heavy/config.json"
+    }
+  ],
+  "hardware": {
+    "devices": {
+      "schema_version": 1,
+      "joints": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_br",
+        "wheel_bl",
+        "arm_left_base",
+        "arm_left_shoulder",
+        "arm_left_elbow",
+        "arm_left_wrist",
+        "arm_right_base",
+        "arm_right_shoulder",
+        "arm_right_elbow",
+        "arm_right_wrist"
+      ],
+      "motors": [
+        {
+          "name": "wheel_fl_motor",
+          "model": "DJI_M3508",
+          "bus": "can1",
+          "id": 1,
+          "joint": "wheel_fl",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "wheel_fr_motor",
+          "model": "DJI_M3508",
+          "bus": "can1",
+          "id": 2,
+          "joint": "wheel_fr",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "wheel_bl_motor",
+          "model": "DJI_M3508",
+          "bus": "can1",
+          "id": 3,
+          "joint": "wheel_bl",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "wheel_br_motor",
+          "model": "DJI_M3508",
+          "bus": "can1",
+          "id": 4,
+          "joint": "wheel_br",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "arm_left_base_motor",
+          "model": "DM_J4310",
+          "bus": "can0",
+          "id": 1,
+          "joint": "arm_left_base",
+          "ratio": 0.2720302795213628,
+          "direction": -1,
+          "encoder_offset_rad": -0.139048,
+          "protocol_config": {
+            "master_id": 17,
+            "dm_queries": true,
+            "mit": true,
+            "timeout_ticks": 2000,
+            "velocity_range_rad_s": 30,
+            "position_range_rad": 12.5
+          }
+        },
+        {
+          "name": "arm_left_shoulder_motor",
+          "model": "DM_J8009P",
+          "bus": "can0",
+          "id": 2,
+          "joint": "arm_left_shoulder",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": -3.0513321259588015,
+          "protocol_config": {
+            "master_id": 19,
+            "dm_queries": true,
+            "mit": true,
+            "timeout_ticks": 2000,
+            "velocity_range_rad_s": 45,
+            "position_range_rad": 18.849000930786133
+          }
+        },
+        {
+          "name": "arm_left_elbow_motor",
+          "model": "DM_J4310",
+          "bus": "can0",
+          "id": 3,
+          "joint": "arm_left_elbow",
+          "ratio": 1.0,
+          "direction": -1,
+          "encoder_offset_rad": -3.0783169298847937,
+          "protocol_config": {
+            "master_id": 21,
+            "dm_queries": true,
+            "mit": true,
+            "timeout_ticks": 2000,
+            "velocity_range_rad_s": 30,
+            "position_range_rad": 12.5
+          }
+        },
+        {
+          "name": "arm_right_base_motor",
+          "model": "DM_J4310",
+          "bus": "can0",
+          "id": 5,
+          "joint": "arm_right_base",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0,
+          "protocol_config": {
+            "master_id": 18,
+            "dm_queries": true
+          }
+        },
+        {
+          "name": "arm_right_shoulder_motor",
+          "model": "DM_J8009P",
+          "bus": "can0",
+          "id": 6,
+          "joint": "arm_right_shoulder",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0,
+          "protocol_config": {
+            "master_id": 20,
+            "dm_queries": true
+          }
+        },
+        {
+          "name": "arm_right_elbow_motor",
+          "model": "DM_J4310",
+          "bus": "can0",
+          "id": 7,
+          "joint": "arm_right_elbow",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0,
+          "protocol_config": {
+            "master_id": 22,
+            "dm_queries": true
+          }
+        },
+        {
+          "name": "arm_left_wrist_motor",
+          "model": "DM_J4310",
+          "bus": "can0",
+          "id": 4,
+          "joint": "arm_left_wrist",
+          "ratio": 1.0,
+          "direction": -1,
+          "encoder_offset_rad": -5.525329076361032,
+          "protocol_config": {
+            "master_id": 23,
+            "dm_queries": true,
+            "mit": true,
+            "timeout_ticks": 2000,
+            "velocity_range_rad_s": 45,
+            "position_range_rad": 18.850000381469727
+          }
+        },
+        {
+          "name": "arm_right_wrist_motor",
+          "model": "DM_J4310",
+          "bus": "can0",
+          "id": 8,
+          "joint": "arm_right_wrist",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0,
+          "protocol_config": {
+            "master_id": 24,
+            "dm_queries": true
+          }
+        }
+      ],
+      "command_timeout_ms": 50,
+      "sample_timeout_ms": 50
+    },
+    "remotes": [
+      {
+        "name": "operator",
+        "serial_port": "operator"
+      }
+    ],
+    "electromagnets": [
+      {
+        "name": "arm_left_magnet",
+        "bus": "can0",
+        "command_id": 768,
+        "bit": 0
+      },
+      {
+        "name": "arm_right_magnet",
+        "bus": "can0",
+        "command_id": 768,
+        "bit": 1
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Heavy 新版模型核对</title>
+<style>body{margin:0;background:#eceff1;color:#182028;font:14px system-ui}header{position:absolute;top:18px;left:24px;z-index:1;display:flex;gap:24px;align-items:center}label{cursor:pointer}#info{position:absolute;bottom:18px;left:24px;color:#45515d}canvas{display:block}</style>
+<header><strong>HEAVY · 新版装配核对</strong><label><input type="checkbox" id="head"> 安装头部</label></header><div id="info">正在加载完整几何…</div>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);document.body.append(renderer.domElement);
+renderer.setClearColor(0xeceff1);renderer.outputColorSpace=THREE.SRGBColorSpace;
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(36,innerWidth/innerHeight,.001,100);
+scene.add(new THREE.HemisphereLight(0xffffff,0x626b73,3));const light=new THREE.DirectionalLight(0xffffff,4);light.position.set(-2,3,-2);scene.add(light);const fill=new THREE.DirectionalLight(0xffffff,2);fill.position.set(2,1,1);scene.add(fill);
+const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
+const gltf=await new GLTFLoader().loadAsync('/assets/robots/heavy-step-review.glb');scene.add(gltf.scene);
+const optional=[];gltf.scene.traverse(node=>{if(node.userData.base_installed===false)optional.push(node)});
+const box=new THREE.Box3().setFromObject(gltf.scene),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3()).length();camera.position.copy(center).add(new THREE.Vector3(1,.65,-1).normalize().multiplyScalar(size*1.55));controls.target.copy(center);controls.update();
+function apply(){const enabled=document.querySelector('#head').checked;for(const node of optional)node.visible=enabled;document.querySelector('#info').textContent=enabled?'完整装配 · 449 个实例':'默认无头 · 419 个实例';document.body.dataset.head=String(enabled)}
+document.querySelector('#head').addEventListener('change',apply);apply();document.body.dataset.ready='true';document.body.dataset.optional=String(optional.length);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,camera)});
+</script></html>

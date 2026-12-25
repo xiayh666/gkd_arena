@@ -1,0 +1,1 @@
+{"config_version":1,"id":"infantry-ordinary","world":"../../assets/simulation/infantry/1.0.2/worlds/ordinary.wbt","robots":[{"id":"infantry-1","robot":"infantry","translation_m":[-2,-2,0.02],"yaw_rad":0,"programs":["roboctrl"]}]}

@@ -1,0 +1,64 @@
+{
+  "config_version": 1,
+  "id": "axis-rig",
+  "version": "1.0.0",
+  "model": {
+    "prototype": "../../tools/stage3/assets/AxisRig.proto"
+  },
+  "can_buses": [
+    "can0"
+  ],
+  "serial_ports": [
+    "imu"
+  ],
+  "read_only_mounts": [
+    {
+      "source": "../../tools/stage3/assets",
+      "target": "/opt/robot/fixtures"
+    }
+  ],
+  "programs": [
+    {
+      "id": "control",
+      "command": [
+        "/usr/bin/python3",
+        "/opt/robot/fixtures/can_program.py"
+      ],
+      "critical": true,
+      "ready_file": "/work/ready"
+    }
+  ],
+  "hardware": {
+    "devices": {
+      "schema_version": 1,
+      "joints": [
+        "axis"
+      ],
+      "motors": [
+        {
+          "name": "axis",
+          "model": "DJI_GM6020",
+          "bus": "can0",
+          "id": 1,
+          "joint": "axis"
+        }
+      ],
+      "command_timeout_ms": 50,
+      "sample_timeout_ms": 50
+    },
+    "imus": [
+      {
+        "name": "gimbal",
+        "orientation_device": "gimbal_imu",
+        "gyro_device": "gimbal_gyro",
+        "serial_port": "imu"
+      }
+    ],
+    "remotes": [
+      {
+        "name": "pad",
+        "serial_port": "imu"
+      }
+    ]
+  }
+}

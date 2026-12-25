@@ -1,0 +1,9 @@
+name: arena-resource-store
+services:
+  store:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "${STORE_PORT:-8090}:80"
+    volumes:
+      - ${STORE_PATH:-../../.resource-store}:/usr/share/nginx/html:ro

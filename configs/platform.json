@@ -1,0 +1,5 @@
+{
+  "config_version": 1,
+  "manager_bind": "127.0.0.1:17900",
+  "scene": "scenes/debug.json"
+}

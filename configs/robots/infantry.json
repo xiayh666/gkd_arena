@@ -1,0 +1,260 @@
+{
+  "config_version": 1,
+  "operator_profile": "chassis_gimbal",
+  "id": "infantry",
+  "version": "1.0.3",
+  "model": {
+    "prototype": "../../assets/robots/infantry/model/Infantry.proto",
+    "diagnostic_position_device": "chassis_gps",
+    "wheel_contacts": [
+      {
+        "body_def": "WHEEL_FL_LINK",
+        "friction": [
+          0,
+          2
+        ],
+        "slip": [
+          10,
+          0
+        ]
+      },
+      {
+        "body_def": "WHEEL_FR_LINK",
+        "friction": [
+          0,
+          2
+        ],
+        "slip": [
+          10,
+          0
+        ]
+      },
+      {
+        "body_def": "WHEEL_BL_LINK",
+        "friction": [
+          0,
+          2
+        ],
+        "slip": [
+          10,
+          0
+        ]
+      },
+      {
+        "body_def": "WHEEL_BR_LINK",
+        "friction": [
+          0,
+          2
+        ],
+        "slip": [
+          10,
+          0
+        ]
+      }
+    ]
+  },
+  "can_buses": [
+    "can0",
+    "can1"
+  ],
+  "serial_ports": [
+    "serial1",
+    "referee"
+  ],
+  "programs": [
+    {
+      "id": "observer",
+      "purpose": "other",
+      "command": [
+        "/usr/bin/python3",
+        "/opt/robot/fixtures/telemetry.py"
+      ],
+      "ready_file": "/work/observer.ready"
+    },
+    {
+      "id": "roboctrl",
+      "purpose": "control",
+      "critical": true,
+      "depends_on": [
+        "observer"
+      ],
+      "interfaces": [
+        "can0",
+        "can1",
+        "serial1",
+        "referee"
+      ],
+      "command": [
+        "/usr/bin/stdbuf",
+        "-oL",
+        "-eL",
+        "/opt/robot/native/roboctrl",
+        "--config",
+        "/opt/robot/native/config.json",
+        "--log",
+        "info"
+      ]
+    }
+  ],
+  "read_only_mounts": [
+    {
+      "source": "../../tools/stage3/assets",
+      "target": "/opt/robot/fixtures"
+    },
+    {
+      "source": "../../.local/controllers/gkd-roboctrl",
+      "target": "/opt/robot/native/roboctrl"
+    },
+    {
+      "source": "../native/infantry.json",
+      "target": "/opt/robot/native/config.json"
+    }
+  ],
+  "hardware": {
+    "devices": {
+      "schema_version": 1,
+      "joints": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_bl",
+        "wheel_br",
+        "gimbal_yaw",
+        "gimbal_fold",
+        "gimbal_pitch",
+        "friction_left",
+        "friction_right",
+        "trigger"
+      ],
+      "motors": [
+        {
+          "name": "left_front_motor",
+          "model": "DJI_M3508",
+          "bus": "can1",
+          "id": 1,
+          "joint": "wheel_bl",
+          "ratio": 1.0,
+          "direction": -1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "right_front_motor",
+          "model": "DJI_M3508",
+          "bus": "can1",
+          "id": 2,
+          "joint": "wheel_fl",
+          "ratio": 1.0,
+          "direction": -1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "left_rear_motor",
+          "model": "DJI_M3508",
+          "bus": "can1",
+          "id": 4,
+          "joint": "wheel_br",
+          "ratio": 1.0,
+          "direction": -1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "right_rear_motor",
+          "model": "DJI_M3508",
+          "bus": "can1",
+          "id": 3,
+          "joint": "wheel_fr",
+          "ratio": 1.0,
+          "direction": -1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "gimbal_yaw_motor",
+          "model": "DJI_GM6020",
+          "bus": "can0",
+          "id": 1,
+          "joint": "gimbal_yaw",
+          "ratio": 1.0,
+          "direction": -1,
+          "encoder_offset_rad": 0.23721748013377716,
+          "calibration": {
+            "torque_nm_at_limit": 3.0,
+            "source": "development-response-tuning-not-GM6020-manufacturer-calibration"
+          }
+        },
+        {
+          "name": "gimbal_pitch_motor",
+          "model": "DJI_GM6020",
+          "bus": "can0",
+          "id": 2,
+          "joint": "gimbal_pitch",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0,
+          "calibration": {
+            "torque_nm_at_limit": 3,
+            "source": "preserve-previous-equivalent-pitch-stage-torque-after-separating-fold-motor"
+          }
+        },
+        {
+          "name": "gimbal_pitch_aux_motor",
+          "model": "DJI_GM6020",
+          "bus": "can0",
+          "id": 3,
+          "joint": "gimbal_fold",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0,
+          "calibration": {
+            "torque_nm_at_limit": 5,
+            "source": "development-fold-load-equivalence-not-manufacturer-calibration"
+          }
+        },
+        {
+          "name": "left_friction",
+          "model": "DJI_M3508",
+          "bus": "can0",
+          "id": 1,
+          "joint": "friction_left",
+          "ratio": 0.06666666666666667,
+          "direction": 1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "right_friction",
+          "model": "DJI_M3508",
+          "bus": "can0",
+          "id": 2,
+          "joint": "friction_right",
+          "ratio": 0.06666666666666667,
+          "direction": 1,
+          "encoder_offset_rad": 0.0
+        },
+        {
+          "name": "trigger",
+          "model": "DJI_M2006",
+          "bus": "can0",
+          "id": 3,
+          "joint": "trigger",
+          "ratio": 1.0,
+          "direction": 1,
+          "encoder_offset_rad": 0.0
+        }
+      ],
+      "command_timeout_ms": 50,
+      "sample_timeout_ms": 50
+    },
+    "imus": [
+      {
+        "name": "pitch",
+        "orientation_device": "gimbal_imu",
+        "gyro_device": "gimbal_gyro",
+        "serial_port": "serial1"
+      }
+    ],
+    "remotes": [
+      {
+        "name": "operator",
+        "serial_port": "serial1"
+      }
+    ]
+  }
+}

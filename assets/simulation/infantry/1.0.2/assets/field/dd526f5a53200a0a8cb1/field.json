@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "kind": "static-field",
+  "source": "/home/arena/gkd/gkd_arena/assets/fields/RMUL2027_3V3.STL",
+  "source_sha256": "e35be63ab14e19f7b397eddfb2fdb0b18b1acb3418f0be4dc1457c5ef7dc7394",
+  "triangles": 4946,
+  "source_units": "mm",
+  "cad_up_axis": "-Y",
+  "floor_coordinate_m": 0.42,
+  "basis": [
+    [
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ],
+    [
+      0.0,
+      -1.0,
+      0.0
+    ]
+  ],
+  "offset_m": [
+    6.3,
+    4.3,
+    -0.42
+  ],
+  "bounds_world_m": [
+    [
+      -6.3,
+      -4.3,
+      -0.10000000000000003
+    ],
+    [
+      6.3,
+      4.3,
+      0.42
+    ]
+  ],
+  "extent_world_m": [
+    12.6,
+    8.6,
+    0.52
+  ],
+  "mesh": "/tmp/arena-t3-import-20261127e/assets/field/dd526f5a53200a0a8cb1/field.stl",
+  "collision": "separate-local-thin-floor-flattened-mesh",
+  "collision_mesh": "field-collision.stl",
+  "collision_metadata": "field-collision.json"
+}

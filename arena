@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if [ "${1:-}" = "up" ]; then
+    shift
+    exec ./start.sh "$@"
+fi
+if [ "${1:-}" = "down" ]; then
+    shift
+    exec ./stop.sh "$@"
+fi
+exec cargo run --offline --quiet -p arena-cli -- "$@"

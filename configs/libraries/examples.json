@@ -1,0 +1,11 @@
+{
+  "config_version": 1,
+  "id": "examples",
+  "robots": [
+    {
+      "robot": "axis-rig",
+      "version": "1.0.0",
+      "definition": "../robots/axis-rig.json"
+    }
+  ]
+}

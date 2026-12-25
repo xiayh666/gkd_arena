@@ -1,0 +1,7 @@
+#VRML_SIM R2025a utf8
+# Configuration fixture only; no motors, sensors or verified physics.
+PROTO Fixture [] {
+  Robot {
+    children [ Shape { geometry Box { size 0.1 0.1 0.1 } } ]
+  }
+}

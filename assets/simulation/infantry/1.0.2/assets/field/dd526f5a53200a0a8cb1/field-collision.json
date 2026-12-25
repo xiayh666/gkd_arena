@@ -1,0 +1,71 @@
+{
+  "source_sha256": "3e6fe1371473eb1e5ff2d3bdfbe7cb1621d5207bc04df17982a07bf20c87ee66",
+  "collision_sha256": "f8e62853c3d8d12a2540b0ad36ea111f8f5588274e36e5c63c229a86d9d43849",
+  "input_triangles": 4946,
+  "output_triangles": 4564,
+  "removed_degenerate_triangles": 382,
+  "changed_vertex_occurrences": {
+    "center": 532,
+    "north_west": 428,
+    "south_east": 428,
+    "west_platform": 474,
+    "east_platform": 474
+  },
+  "regions": [
+    {
+      "name": "center",
+      "bounds_xy_m": [
+        -1.501,
+        1.501,
+        -1.501,
+        1.501
+      ],
+      "maximum_height_m": 0.0111,
+      "target_z_m": 0.0
+    },
+    {
+      "name": "north_west",
+      "bounds_xy_m": [
+        -6.001,
+        -3.499,
+        1.999,
+        4.001
+      ],
+      "maximum_height_m": 0.0031,
+      "target_z_m": 0.0
+    },
+    {
+      "name": "south_east",
+      "bounds_xy_m": [
+        3.499,
+        6.001,
+        -4.001,
+        -1.999
+      ],
+      "maximum_height_m": 0.0031,
+      "target_z_m": 0.0
+    },
+    {
+      "name": "west_platform",
+      "bounds_xy_m": [
+        -3.101,
+        -1.899,
+        0.199,
+        1.401
+      ],
+      "maximum_height_m": 0.2017,
+      "target_z_m": 0.2
+    },
+    {
+      "name": "east_platform",
+      "bounds_xy_m": [
+        1.899,
+        3.101,
+        -1.401,
+        -0.199
+      ],
+      "maximum_height_m": 0.2017,
+      "target_z_m": 0.2
+    }
+  ]
+}

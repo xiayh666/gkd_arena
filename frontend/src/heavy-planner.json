@@ -1,0 +1,74 @@
+[
+  {
+    "name": "arm_left_base",
+    "plan_min_rad": -0.7473182524448447,
+    "plan_max_rad": 0.34747918744250744,
+    "encoder_scale": -0.2720302795213628,
+    "encoder_offset_rad": -0.139048,
+    "soft_limits_rad": [
+      -0.23425345235370462,
+      0.07708552681773063
+    ]
+  },
+  {
+    "name": "arm_left_shoulder",
+    "plan_min_rad": 0.02379994434537722,
+    "plan_max_rad": 3.074952809422737,
+    "encoder_scale": 1.0,
+    "encoder_offset_rad": -3.0513321259588015,
+    "soft_limits_rad": [
+      -3.0313321259588015,
+      0.026306388187328247
+    ]
+  },
+  {
+    "name": "arm_left_elbow",
+    "plan_min_rad": 0.02379994434537722,
+    "plan_max_rad": 2.8559933214452666,
+    "encoder_scale": -1.0,
+    "encoder_offset_rad": -3.0783169298847937,
+    "soft_limits_rad": [
+      -5.938110195684795,
+      -3.0983169298847937
+    ]
+  },
+  {
+    "name": "arm_left_wrist",
+    "plan_min_rad": -2.0705951580478184,
+    "plan_max_rad": 0.6425984973251849,
+    "encoder_scale": -1.0,
+    "encoder_offset_rad": -5.525329076361032,
+    "soft_limits_rad": [
+      -6.168554192161032,
+      -3.4509339739610323
+    ]
+  },
+  {
+    "name": "arm_right_base",
+    "plan_min_rad": -0.8203047484,
+    "plan_max_rad": 0.9424777961,
+    "encoder_scale": 1.0,
+    "encoder_offset_rad": 0.0
+  },
+  {
+    "name": "arm_right_shoulder",
+    "plan_min_rad": 0.0,
+    "plan_max_rad": 3.1415752003,
+    "encoder_scale": 1.0,
+    "encoder_offset_rad": 0.0
+  },
+  {
+    "name": "arm_right_elbow",
+    "plan_min_rad": 0.0,
+    "plan_max_rad": 2.8797932658,
+    "encoder_scale": 1.0,
+    "encoder_offset_rad": 0.0
+  },
+  {
+    "name": "arm_right_wrist",
+    "plan_min_rad": -2.0943951024,
+    "plan_max_rad": 0.6632251158,
+    "encoder_scale": 1.0,
+    "encoder_offset_rad": 0.0
+  }
+]

@@ -1,0 +1,5914 @@
+{
+  "source_sha256": "77d1df4ae0be5c8c653cc03335dbdeaca27d9f4f189b5188ae7e45e259671ac1",
+  "groups": {
+    "chassis": [
+      18922783,
+      18922793,
+      18922798,
+      18922803,
+      18922808,
+      18922813,
+      18922818,
+      18922823,
+      18922828,
+      18922833,
+      18922838,
+      18922843,
+      18922848,
+      18922853,
+      18922858,
+      18922863,
+      18922868,
+      18922873,
+      18922878,
+      18922883,
+      18922888,
+      18922891,
+      18922896,
+      18922901,
+      18922906,
+      18922911,
+      18922916,
+      18922921,
+      18922924,
+      18922929,
+      18922934,
+      18922939,
+      18922944,
+      18922949,
+      18922954,
+      18922959,
+      18922964,
+      18922969,
+      18922974,
+      18922979,
+      18922984,
+      18922989,
+      18922994,
+      18922999,
+      18923004,
+      18923009,
+      18923014,
+      18923019,
+      18923024,
+      18923029,
+      18923034,
+      18923039,
+      18923044,
+      18923054,
+      18923059,
+      18923064,
+      18923069,
+      18923074,
+      18923079,
+      18923084,
+      18923089,
+      18923094,
+      18923099,
+      18923104,
+      18923109,
+      18923114,
+      18923118,
+      18923123,
+      18923128,
+      18923133,
+      18923138,
+      18923143,
+      18923148,
+      18923152,
+      18923157,
+      18923167,
+      18923172,
+      18923177,
+      18923182,
+      18923187,
+      18923192,
+      18923197,
+      18923202,
+      18923205,
+      18923210,
+      18923215,
+      18923220,
+      18923223,
+      18923226,
+      18923231,
+      18923234,
+      18923239,
+      18923242,
+      18923245,
+      18923250,
+      18923255,
+      18923260,
+      18923264,
+      18923267,
+      18923270,
+      18923273,
+      18923277,
+      18923282,
+      18923287,
+      18923292,
+      18923297,
+      18923302,
+      18923307,
+      18923312,
+      18923317,
+      18923322,
+      18923327,
+      18923330,
+      18923335,
+      18923340,
+      18923345,
+      18923350,
+      18923355,
+      18923360,
+      18923365,
+      18923368,
+      18923373,
+      18923378,
+      18923383,
+      18923388,
+      18923393,
+      18923398,
+      18923403,
+      18923408,
+      18923413,
+      18923418,
+      18923421,
+      18923426,
+      18923431,
+      18923436,
+      18923441,
+      18923446,
+      18923451,
+      18923454,
+      18923459,
+      18923464,
+      18923469,
+      18923474,
+      18923479,
+      18923484,
+      18923489,
+      18923494,
+      18923499,
+      18923504,
+      18923509,
+      18923514,
+      18923519,
+      18923524,
+      18923527,
+      18923532,
+      18923537,
+      18923542,
+      18923547,
+      18923552,
+      18923557,
+      18923561,
+      18923566,
+      18923571,
+      18923576,
+      18923581,
+      18923586,
+      18923591,
+      18923596,
+      18923600,
+      18923605,
+      18923610,
+      18923620,
+      18923623,
+      18923628,
+      18923633,
+      18923638,
+      18923643,
+      18923648,
+      18923653,
+      18923658,
+      18923663,
+      18923668,
+      18923673,
+      18923677,
+      18923682,
+      18923687,
+      18923692,
+      18924116,
+      18924238,
+      18924241,
+      18924244,
+      18924262,
+      18924267,
+      18924270,
+      18924275,
+      18924278,
+      18924281,
+      18924286,
+      18924541,
+      18924546,
+      18924551,
+      18924556,
+      18924561,
+      18924566,
+      18924571,
+      18924576,
+      18924581,
+      18924586,
+      18924591,
+      18924596,
+      18924599,
+      18924604,
+      18924609,
+      18924614,
+      18924619,
+      18924624,
+      18924627,
+      18924630,
+      18924635,
+      18924640,
+      18924645,
+      18924650,
+      18924655,
+      18924660,
+      18924665,
+      18924670,
+      18924675,
+      18924680,
+      18924685,
+      18924688,
+      18924693,
+      18924698,
+      18924701,
+      18924706,
+      18924711,
+      18924716,
+      18924721,
+      18924726,
+      18924729,
+      18924734,
+      18924739,
+      18924744,
+      18924749,
+      18924752,
+      18924755,
+      18924758,
+      18924768
+    ],
+    "detached_head": [
+      18924121,
+      18924125,
+      18924130,
+      18924135,
+      18924140,
+      18924143,
+      18924148,
+      18924153,
+      18924158,
+      18924163,
+      18924168,
+      18924173,
+      18924178,
+      18924183,
+      18924188,
+      18924191,
+      18924196,
+      18924199,
+      18924202,
+      18924205,
+      18924210,
+      18924215,
+      18924220,
+      18924223,
+      18924228,
+      18924233,
+      18924249,
+      18924254,
+      18924257,
+      18924763
+    ],
+    "wheel_fl": [
+      18922788
+    ],
+    "wheel_fr": [
+      18923049
+    ],
+    "wheel_br": [
+      18923162
+    ],
+    "wheel_bl": [
+      18923615
+    ],
+    "arm_left_base_drive": [
+      18923697,
+      18923702,
+      18923707,
+      18923712,
+      18923832,
+      18923837,
+      18923842,
+      18923847,
+      18923852,
+      18923862,
+      18923867,
+      18923872,
+      18923877,
+      18923882,
+      18923887,
+      18923892,
+      18923937,
+      18923987,
+      18923992,
+      18923997,
+      18924002,
+      18924007,
+      18924012,
+      18924017,
+      18924022,
+      18924027,
+      18924032,
+      18924037
+    ],
+    "arm_left_base": [
+      18923752,
+      18923757,
+      18923817,
+      18923857,
+      18923942,
+      18923947,
+      18923952,
+      18923957,
+      18923972,
+      18923977,
+      18923982,
+      18924042
+    ],
+    "arm_left_shoulder": [
+      18923717,
+      18923722,
+      18923727,
+      18923732,
+      18923737,
+      18923742,
+      18923747,
+      18923762,
+      18923767,
+      18923772,
+      18923777,
+      18923782,
+      18923807,
+      18923812,
+      18923822,
+      18923827,
+      18923912,
+      18923962,
+      18923967
+    ],
+    "arm_left_elbow": [
+      18923787,
+      18923792,
+      18923797,
+      18923802,
+      18923897,
+      18923902,
+      18923907,
+      18923917,
+      18923922,
+      18923927,
+      18923932,
+      18924047,
+      18924052,
+      18924062,
+      18924067,
+      18924077,
+      18924107,
+      18924112
+    ],
+    "arm_left_wrist": [
+      18924057,
+      18924072,
+      18924082,
+      18924087,
+      18924092,
+      18924097,
+      18924102
+    ],
+    "arm_right_base_drive": [
+      18924289,
+      18924292,
+      18924295,
+      18924298,
+      18924370,
+      18924373,
+      18924376,
+      18924379,
+      18924382,
+      18924388,
+      18924391,
+      18924394,
+      18924397,
+      18924400,
+      18924403,
+      18924406,
+      18924433,
+      18924463,
+      18924466,
+      18924469,
+      18924472,
+      18924475,
+      18924478,
+      18924481,
+      18924484,
+      18924487,
+      18924490,
+      18924493
+    ],
+    "arm_right_base": [
+      18924322,
+      18924325,
+      18924361,
+      18924385,
+      18924436,
+      18924439,
+      18924442,
+      18924445,
+      18924454,
+      18924457,
+      18924460,
+      18924496
+    ],
+    "arm_right_shoulder": [
+      18924301,
+      18924304,
+      18924307,
+      18924310,
+      18924313,
+      18924316,
+      18924319,
+      18924328,
+      18924331,
+      18924334,
+      18924337,
+      18924340,
+      18924355,
+      18924358,
+      18924364,
+      18924367,
+      18924418,
+      18924448,
+      18924451
+    ],
+    "arm_right_elbow": [
+      18924343,
+      18924346,
+      18924349,
+      18924352,
+      18924409,
+      18924412,
+      18924415,
+      18924421,
+      18924424,
+      18924427,
+      18924430,
+      18924499,
+      18924502,
+      18924508,
+      18924511,
+      18924517,
+      18924535,
+      18924538
+    ],
+    "arm_right_wrist": [
+      18924505,
+      18924514,
+      18924520,
+      18924523,
+      18924526,
+      18924529,
+      18924532
+    ]
+  },
+  "anchors": {
+    "chassis": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "wheel_fl": [
+      -0.27360018339493775,
+      0.17499999450893994,
+      0.07832318760427451
+    ],
+    "wheel_fr": [
+      0.2728359174209971,
+      0.17499999963978963,
+      0.07832318223491046
+    ],
+    "wheel_br": [
+      0.25570021660507253,
+      -0.25179933970137935,
+      0.07620941758937881
+    ],
+    "wheel_bl": [
+      -0.25570021660507253,
+      -0.2517993378391422,
+      0.07620941188563257
+    ],
+    "arm_left_base_drive": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "arm_left_base": [
+      -0.16999999999999738,
+      0.040001002445273784,
+      0.3279731872226551
+    ],
+    "arm_left_shoulder": [
+      -0.1606500006794912,
+      0.040006382398856066,
+      0.4301231870779273
+    ],
+    "arm_left_elbow": [
+      -0.1708000006402238,
+      -0.24867361760114415,
+      0.4301231870779295
+    ],
+    "arm_left_wrist": [
+      -0.16930000087031302,
+      0.07466449436058688,
+      0.5016914630702056
+    ],
+    "arm_right_base_drive": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "arm_right_base": [
+      0.17000000000001425,
+      0.04000100244526218,
+      0.3249731872226552
+    ],
+    "arm_right_shoulder": [
+      0.17934999932052043,
+      0.040006382398844464,
+      0.4271231870779274
+    ],
+    "arm_right_elbow": [
+      0.16919999935978783,
+      -0.24867361760115575,
+      0.4271231870779296
+    ],
+    "arm_right_wrist": [
+      0.1706999991296986,
+      0.07466449436057528,
+      0.4986914630702058
+    ],
+    "detached_head": [
+      0.6500807555515312,
+      0.2063212322579001,
+      0.09924115676258027
+    ]
+  },
+  "connectors": {
+    "left": {
+      "nose_m": [
+        -0.17230000000001866,
+        0.1846412227754976,
+        0.5039540296706319
+      ],
+      "socket_m": [
+        -0.16991924444846876,
+        0.1744298732895687,
+        0.5240523335058387
+      ],
+      "normal": [
+        3.6551491000569314e-14,
+        0.9997884401161486,
+        0.020568787278750715
+      ],
+      "socket_normal": [
+        3.122502256758254e-16,
+        0.10818284216451501,
+        0.9941310138312796
+      ],
+      "socket_instance": 18924202,
+      "source_instance": 18924102,
+      "wrist": "arm_left_wrist"
+    },
+    "right": {
+      "nose_m": [
+        0.16769999999999297,
+        0.184641222775486,
+        0.500954029670632
+      ],
+      "socket_m": [
+        0.1700807555515312,
+        0.17442987328956908,
+        0.5240523335058385
+      ],
+      "normal": [
+        3.6551491000569314e-14,
+        0.9997884401161486,
+        0.020568787278750715
+      ],
+      "socket_normal": [
+        3.122502256758254e-16,
+        0.10818284216451501,
+        0.9941310138312796
+      ],
+      "socket_instance": 18924199,
+      "source_instance": 18924532,
+      "wrist": "arm_right_wrist"
+    }
+  },
+  "axes": {
+    "wheel_fl": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "wheel_fr": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "wheel_br": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "wheel_bl": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "arm_left_base": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "arm_left_shoulder": [
+      -1.0,
+      7.475138069346132e-14,
+      -9.868840314815295e-16
+    ],
+    "arm_left_elbow": [
+      1.0,
+      -7.473760644758208e-14,
+      8.98696526258935e-16
+    ],
+    "arm_left_wrist": [
+      -1.0,
+      7.366329768385065e-14,
+      -2.480654571493003e-15
+    ],
+    "arm_right_base": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "arm_right_shoulder": [
+      -1.0,
+      7.475138069346132e-14,
+      -9.868840314815295e-16
+    ],
+    "arm_right_elbow": [
+      1.0,
+      -7.473760644758208e-14,
+      8.98696526258935e-16
+    ],
+    "arm_right_wrist": [
+      -1.0,
+      7.366329768385065e-14,
+      -2.480654571493003e-15
+    ]
+  },
+  "travel_rad": {
+    "arm_left_base": [
+      -0.7504915784,
+      0.5410520681
+    ],
+    "arm_right_base": [
+      -0.8203047484,
+      0.9424777961
+    ],
+    "arm_left_shoulder": [
+      0.0,
+      3.1415752003
+    ],
+    "arm_left_elbow": [
+      0.0,
+      2.8797932658
+    ],
+    "arm_left_wrist": [
+      -2.0943951024,
+      0.6632251158
+    ],
+    "arm_right_shoulder": [
+      0.0,
+      3.1415752003
+    ],
+    "arm_right_elbow": [
+      0.0,
+      2.8797932658
+    ],
+    "arm_right_wrist": [
+      -2.0943951024,
+      0.6632251158
+    ]
+  },
+  "head_offset_m": [
+    0.65,
+    0.0,
+    -0.35387164342509647
+  ],
+  "display_lod": [
+    {
+      "mesh": 0,
+      "source": 30120,
+      "display": 3008
+    },
+    {
+      "mesh": 1,
+      "source": 170828,
+      "display": 42707
+    },
+    {
+      "mesh": 2,
+      "source": 1520,
+      "display": 1520
+    },
+    {
+      "mesh": 3,
+      "source": 219882,
+      "display": 109940
+    },
+    {
+      "mesh": 4,
+      "source": 9116,
+      "display": 4558
+    },
+    {
+      "mesh": 5,
+      "source": 7120,
+      "display": 1780
+    },
+    {
+      "mesh": 6,
+      "source": 8880,
+      "display": 8154
+    },
+    {
+      "mesh": 7,
+      "source": 1588,
+      "display": 794
+    },
+    {
+      "mesh": 8,
+      "source": 4022,
+      "display": 2010
+    },
+    {
+      "mesh": 9,
+      "source": 592,
+      "display": 148
+    },
+    {
+      "mesh": 10,
+      "source": 712,
+      "display": 356
+    },
+    {
+      "mesh": 11,
+      "source": 7794,
+      "display": 7794
+    },
+    {
+      "mesh": 12,
+      "source": 4452,
+      "display": 2226
+    },
+    {
+      "mesh": 13,
+      "source": 780,
+      "display": 390
+    },
+    {
+      "mesh": 14,
+      "source": 352,
+      "display": 176
+    },
+    {
+      "mesh": 15,
+      "source": 656,
+      "display": 164
+    },
+    {
+      "mesh": 16,
+      "source": 1768,
+      "display": 442
+    },
+    {
+      "mesh": 17,
+      "source": 592,
+      "display": 58
+    },
+    {
+      "mesh": 18,
+      "source": 556,
+      "display": 278
+    },
+    {
+      "mesh": 19,
+      "source": 6080,
+      "display": 1520
+    },
+    {
+      "mesh": 20,
+      "source": 1390,
+      "display": 666
+    },
+    {
+      "mesh": 21,
+      "source": 2170,
+      "display": 1084
+    },
+    {
+      "mesh": 22,
+      "source": 335600,
+      "display": 335600
+    },
+    {
+      "mesh": 23,
+      "source": 5044,
+      "display": 5044
+    },
+    {
+      "mesh": 24,
+      "source": 1488,
+      "display": 744
+    },
+    {
+      "mesh": 25,
+      "source": 3168,
+      "display": 3102
+    },
+    {
+      "mesh": 26,
+      "source": 1582,
+      "display": 394
+    },
+    {
+      "mesh": 27,
+      "source": 656,
+      "display": 328
+    },
+    {
+      "mesh": 28,
+      "source": 3956,
+      "display": 988
+    },
+    {
+      "mesh": 29,
+      "source": 1884,
+      "display": 1884
+    },
+    {
+      "mesh": 30,
+      "source": 157788,
+      "display": 39446
+    },
+    {
+      "mesh": 31,
+      "source": 1828,
+      "display": 914
+    },
+    {
+      "mesh": 32,
+      "source": 2526,
+      "display": 1262
+    },
+    {
+      "mesh": 33,
+      "source": 4652,
+      "display": 4652
+    },
+    {
+      "mesh": 34,
+      "source": 2396,
+      "display": 238
+    },
+    {
+      "mesh": 35,
+      "source": 884,
+      "display": 442
+    },
+    {
+      "mesh": 36,
+      "source": 1294,
+      "display": 646
+    },
+    {
+      "mesh": 37,
+      "source": 1736,
+      "display": 434
+    },
+    {
+      "mesh": 38,
+      "source": 1244,
+      "display": 622
+    },
+    {
+      "mesh": 39,
+      "source": 472,
+      "display": 118
+    },
+    {
+      "mesh": 40,
+      "source": 54544,
+      "display": 27271
+    },
+    {
+      "mesh": 41,
+      "source": 4042,
+      "display": 1010
+    },
+    {
+      "mesh": 42,
+      "source": 29332,
+      "display": 14666
+    },
+    {
+      "mesh": 43,
+      "source": 1904,
+      "display": 1904
+    },
+    {
+      "mesh": 44,
+      "source": 2372,
+      "display": 2372
+    },
+    {
+      "mesh": 45,
+      "source": 2394,
+      "display": 2394
+    },
+    {
+      "mesh": 46,
+      "source": 2068,
+      "display": 1034
+    },
+    {
+      "mesh": 47,
+      "source": 103396,
+      "display": 25848
+    },
+    {
+      "mesh": 48,
+      "source": 548,
+      "display": 274
+    },
+    {
+      "mesh": 49,
+      "source": 1536,
+      "display": 974
+    },
+    {
+      "mesh": 50,
+      "source": 5882,
+      "display": 588
+    },
+    {
+      "mesh": 51,
+      "source": 2316,
+      "display": 230
+    },
+    {
+      "mesh": 52,
+      "source": 2028,
+      "display": 202
+    },
+    {
+      "mesh": 53,
+      "source": 1454,
+      "display": 142
+    },
+    {
+      "mesh": 54,
+      "source": 2172,
+      "display": 214
+    },
+    {
+      "mesh": 55,
+      "source": 832,
+      "display": 208
+    },
+    {
+      "mesh": 56,
+      "source": 1232,
+      "display": 254
+    },
+    {
+      "mesh": 57,
+      "source": 2180,
+      "display": 216
+    },
+    {
+      "mesh": 58,
+      "source": 105262,
+      "display": 26314
+    },
+    {
+      "mesh": 59,
+      "source": 56246,
+      "display": 28122
+    },
+    {
+      "mesh": 60,
+      "source": 1892,
+      "display": 188
+    },
+    {
+      "mesh": 61,
+      "source": 1984,
+      "display": 496
+    },
+    {
+      "mesh": 62,
+      "source": 1834,
+      "display": 182
+    },
+    {
+      "mesh": 63,
+      "source": 4680,
+      "display": 464
+    },
+    {
+      "mesh": 64,
+      "source": 10464,
+      "display": 1045
+    },
+    {
+      "mesh": 65,
+      "source": 2516,
+      "display": 628
+    },
+    {
+      "mesh": 66,
+      "source": 680,
+      "display": 170
+    },
+    {
+      "mesh": 67,
+      "source": 334,
+      "display": 334
+    },
+    {
+      "mesh": 68,
+      "source": 260,
+      "display": 260
+    },
+    {
+      "mesh": 69,
+      "source": 5354,
+      "display": 1338
+    },
+    {
+      "mesh": 70,
+      "source": 5000,
+      "display": 1250
+    },
+    {
+      "mesh": 71,
+      "source": 832,
+      "display": 208
+    },
+    {
+      "mesh": 72,
+      "source": 38626,
+      "display": 6176
+    },
+    {
+      "mesh": 73,
+      "source": 1582,
+      "display": 1006
+    },
+    {
+      "mesh": 74,
+      "source": 4146,
+      "display": 1036
+    },
+    {
+      "mesh": 75,
+      "source": 12,
+      "display": 12
+    },
+    {
+      "mesh": 76,
+      "source": 12,
+      "display": 12
+    },
+    {
+      "mesh": 77,
+      "source": 12,
+      "display": 12
+    },
+    {
+      "mesh": 78,
+      "source": 12,
+      "display": 12
+    },
+    {
+      "mesh": 79,
+      "source": 7130,
+      "display": 1782
+    },
+    {
+      "mesh": 80,
+      "source": 936,
+      "display": 468
+    },
+    {
+      "mesh": 81,
+      "source": 1168,
+      "display": 116
+    },
+    {
+      "mesh": 82,
+      "source": 704,
+      "display": 176
+    },
+    {
+      "mesh": 83,
+      "source": 764,
+      "display": 382
+    },
+    {
+      "mesh": 84,
+      "source": 1212,
+      "display": 606
+    },
+    {
+      "mesh": 85,
+      "source": 1020,
+      "display": 510
+    },
+    {
+      "mesh": 86,
+      "source": 344,
+      "display": 172
+    },
+    {
+      "mesh": 87,
+      "source": 508,
+      "display": 126
+    },
+    {
+      "mesh": 88,
+      "source": 4172,
+      "display": 416
+    },
+    {
+      "mesh": 89,
+      "source": 435154,
+      "display": 217576
+    },
+    {
+      "mesh": 90,
+      "source": 540,
+      "display": 52
+    },
+    {
+      "mesh": 91,
+      "source": 2770,
+      "display": 1384
+    },
+    {
+      "mesh": 92,
+      "source": 1940,
+      "display": 970
+    },
+    {
+      "mesh": 93,
+      "source": 3014,
+      "display": 752
+    },
+    {
+      "mesh": 94,
+      "source": 2484,
+      "display": 1242
+    },
+    {
+      "mesh": 95,
+      "source": 936,
+      "display": 234
+    },
+    {
+      "mesh": 96,
+      "source": 1432,
+      "display": 358
+    },
+    {
+      "mesh": 97,
+      "source": 1464,
+      "display": 732
+    },
+    {
+      "mesh": 98,
+      "source": 120704,
+      "display": 60352
+    },
+    {
+      "mesh": 99,
+      "source": 3940,
+      "display": 3940
+    },
+    {
+      "mesh": 100,
+      "source": 2868,
+      "display": 2868
+    },
+    {
+      "mesh": 101,
+      "source": 664,
+      "display": 474
+    },
+    {
+      "mesh": 102,
+      "source": 4558,
+      "display": 454
+    },
+    {
+      "mesh": 103,
+      "source": 1796,
+      "display": 1796
+    },
+    {
+      "mesh": 104,
+      "source": 452,
+      "display": 226
+    },
+    {
+      "mesh": 105,
+      "source": 2520,
+      "display": 250
+    },
+    {
+      "mesh": 106,
+      "source": 5668,
+      "display": 564
+    },
+    {
+      "mesh": 107,
+      "source": 3068,
+      "display": 304
+    },
+    {
+      "mesh": 108,
+      "source": 1084,
+      "display": 1032
+    },
+    {
+      "mesh": 109,
+      "source": 1442,
+      "display": 1362
+    },
+    {
+      "mesh": 110,
+      "source": 1236,
+      "display": 1208
+    },
+    {
+      "mesh": 111,
+      "source": 288,
+      "display": 288
+    },
+    {
+      "mesh": 112,
+      "source": 2722,
+      "display": 1360
+    },
+    {
+      "mesh": 113,
+      "source": 1360,
+      "display": 340
+    },
+    {
+      "mesh": 114,
+      "source": 2588,
+      "display": 1294
+    },
+    {
+      "mesh": 115,
+      "source": 2104,
+      "display": 1052
+    },
+    {
+      "mesh": 116,
+      "source": 28050,
+      "display": 14025
+    },
+    {
+      "mesh": 117,
+      "source": 1688,
+      "display": 422
+    },
+    {
+      "mesh": 118,
+      "source": 664,
+      "display": 474
+    },
+    {
+      "mesh": 119,
+      "source": 448,
+      "display": 224
+    },
+    {
+      "mesh": 120,
+      "source": 2196,
+      "display": 548
+    },
+    {
+      "mesh": 121,
+      "source": 2144,
+      "display": 214
+    },
+    {
+      "mesh": 122,
+      "source": 2520,
+      "display": 250
+    },
+    {
+      "mesh": 123,
+      "source": 6696,
+      "display": 4268
+    },
+    {
+      "mesh": 124,
+      "source": 2704,
+      "display": 1352
+    },
+    {
+      "mesh": 125,
+      "source": 1902,
+      "display": 950
+    },
+    {
+      "mesh": 126,
+      "source": 4879,
+      "display": 1219
+    },
+    {
+      "mesh": 127,
+      "source": 1426,
+      "display": 712
+    },
+    {
+      "mesh": 128,
+      "source": 444,
+      "display": 444
+    },
+    {
+      "mesh": 129,
+      "source": 954,
+      "display": 238
+    },
+    {
+      "mesh": 130,
+      "source": 864,
+      "display": 432
+    },
+    {
+      "mesh": 131,
+      "source": 1600,
+      "display": 800
+    },
+    {
+      "mesh": 132,
+      "source": 696,
+      "display": 66
+    },
+    {
+      "mesh": 133,
+      "source": 9512,
+      "display": 9512
+    },
+    {
+      "mesh": 134,
+      "source": 2724,
+      "display": 1362
+    },
+    {
+      "mesh": 135,
+      "source": 1988,
+      "display": 994
+    },
+    {
+      "mesh": 136,
+      "source": 448,
+      "display": 112
+    },
+    {
+      "mesh": 137,
+      "source": 1654,
+      "display": 826
+    },
+    {
+      "mesh": 138,
+      "source": 11892,
+      "display": 5946
+    },
+    {
+      "mesh": 139,
+      "source": 1088,
+      "display": 544
+    },
+    {
+      "mesh": 140,
+      "source": 106562,
+      "display": 26640
+    },
+    {
+      "mesh": 141,
+      "source": 760,
+      "display": 190
+    },
+    {
+      "mesh": 142,
+      "source": 428,
+      "display": 106
+    },
+    {
+      "mesh": 143,
+      "source": 1216,
+      "display": 304
+    },
+    {
+      "mesh": 144,
+      "source": 724,
+      "display": 362
+    },
+    {
+      "mesh": 145,
+      "source": 3952,
+      "display": 988
+    },
+    {
+      "mesh": 146,
+      "source": 806,
+      "display": 428
+    },
+    {
+      "mesh": 147,
+      "source": 806,
+      "display": 426
+    },
+    {
+      "mesh": 148,
+      "source": 312,
+      "display": 156
+    },
+    {
+      "mesh": 149,
+      "source": 240,
+      "display": 240
+    },
+    {
+      "mesh": 150,
+      "source": 1356,
+      "display": 678
+    },
+    {
+      "mesh": 151,
+      "source": 2066,
+      "display": 1032
+    },
+    {
+      "mesh": 152,
+      "source": 3264,
+      "display": 326
+    },
+    {
+      "mesh": 153,
+      "source": 412,
+      "display": 412
+    },
+    {
+      "mesh": 154,
+      "source": 360,
+      "display": 90
+    },
+    {
+      "mesh": 155,
+      "source": 552,
+      "display": 276
+    },
+    {
+      "mesh": 156,
+      "source": 1218,
+      "display": 608
+    },
+    {
+      "mesh": 157,
+      "source": 9184,
+      "display": 1890
+    },
+    {
+      "mesh": 158,
+      "source": 4684,
+      "display": 2342
+    },
+    {
+      "mesh": 159,
+      "source": 1680,
+      "display": 1680
+    },
+    {
+      "mesh": 160,
+      "source": 1620,
+      "display": 810
+    },
+    {
+      "mesh": 161,
+      "source": 2192,
+      "display": 218
+    },
+    {
+      "mesh": 162,
+      "source": 1242,
+      "display": 502
+    },
+    {
+      "mesh": 163,
+      "source": 9536,
+      "display": 952
+    },
+    {
+      "mesh": 164,
+      "source": 4916,
+      "display": 2458
+    },
+    {
+      "mesh": 165,
+      "source": 1764,
+      "display": 882
+    },
+    {
+      "mesh": 166,
+      "source": 15186,
+      "display": 7593
+    },
+    {
+      "mesh": 167,
+      "source": 9808,
+      "display": 4903
+    },
+    {
+      "mesh": 168,
+      "source": 21304,
+      "display": 10652
+    },
+    {
+      "mesh": 169,
+      "source": 3208,
+      "display": 1604
+    },
+    {
+      "mesh": 170,
+      "source": 2972,
+      "display": 294
+    },
+    {
+      "mesh": 171,
+      "source": 3388,
+      "display": 846
+    },
+    {
+      "mesh": 172,
+      "source": 1534,
+      "display": 382
+    },
+    {
+      "mesh": 173,
+      "source": 8208,
+      "display": 820
+    },
+    {
+      "mesh": 174,
+      "source": 944,
+      "display": 236
+    },
+    {
+      "mesh": 175,
+      "source": 2540,
+      "display": 634
+    },
+    {
+      "mesh": 176,
+      "source": 1680,
+      "display": 166
+    },
+    {
+      "mesh": 177,
+      "source": 4384,
+      "display": 1096
+    },
+    {
+      "mesh": 178,
+      "source": 2084,
+      "display": 1042
+    },
+    {
+      "mesh": 179,
+      "source": 540,
+      "display": 134
+    },
+    {
+      "mesh": 180,
+      "source": 444,
+      "display": 222
+    },
+    {
+      "mesh": 181,
+      "source": 504,
+      "display": 252
+    },
+    {
+      "mesh": 182,
+      "source": 444,
+      "display": 222
+    },
+    {
+      "mesh": 183,
+      "source": 2944,
+      "display": 1472
+    },
+    {
+      "mesh": 184,
+      "source": 1496,
+      "display": 146
+    },
+    {
+      "mesh": 185,
+      "source": 1072,
+      "display": 104
+    },
+    {
+      "mesh": 186,
+      "source": 2588,
+      "display": 788
+    },
+    {
+      "mesh": 187,
+      "source": 3406,
+      "display": 850
+    },
+    {
+      "mesh": 188,
+      "source": 1840,
+      "display": 920
+    },
+    {
+      "mesh": 189,
+      "source": 2576,
+      "display": 644
+    },
+    {
+      "mesh": 190,
+      "source": 2576,
+      "display": 644
+    },
+    {
+      "mesh": 191,
+      "source": 1276,
+      "display": 318
+    },
+    {
+      "mesh": 192,
+      "source": 860,
+      "display": 214
+    },
+    {
+      "mesh": 193,
+      "source": 2486,
+      "display": 620
+    },
+    {
+      "mesh": 194,
+      "source": 412,
+      "display": 412
+    },
+    {
+      "mesh": 195,
+      "source": 120904,
+      "display": 30226
+    },
+    {
+      "mesh": 196,
+      "source": 724,
+      "display": 180
+    },
+    {
+      "mesh": 197,
+      "source": 10386,
+      "display": 10386
+    },
+    {
+      "mesh": 198,
+      "source": 2592,
+      "display": 648
+    }
+  ],
+  "collision_meshes": [
+    {
+      "mesh": 0,
+      "source_triangles": 30120,
+      "collision_triangles": 30120,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -522,
+        0,
+        250
+      ],
+      "collision_topology": [
+        -522,
+        0,
+        250
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "85c4626fd3ec2ca80553fd19bf7f997163d5aaa399c456b44facfff04eee8d51"
+    },
+    {
+      "mesh": 1,
+      "source_triangles": 170756,
+      "collision_triangles": 170756,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -136,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -136,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "e54a2455cad29827d02d8aa111c8daa885e3630e53171382aff3549296c016af"
+    },
+    {
+      "mesh": 2,
+      "source_triangles": 1520,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0005457092587952142,
+      "bounds_error_m": 2.9475006970054035e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "4cd57e2ec3f847c58b34a4ce73170ec16a3bc886923dc442615084fd0a815532"
+    },
+    {
+      "mesh": 3,
+      "source_triangles": 200310,
+      "collision_triangles": 2914,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -26,
+        0,
+        1
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "b8f3569911919f7498a690cdd669484060cb9df0c2f2992791a6d61dc0a7f1b0"
+    },
+    {
+      "mesh": 4,
+      "source_triangles": 9116,
+      "collision_triangles": 9116,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -48,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -48,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "0bf73177c84131c18531afd4cf8618cd828e52ebb5f19edaf579b2d461ea63b0"
+    },
+    {
+      "mesh": 5,
+      "source_triangles": 7120,
+      "collision_triangles": 7120,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -96,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -96,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "b1e0970ee837b24abe4632c7f126ad62637005c926af9fe6ace4d7197069defa"
+    },
+    {
+      "mesh": 6,
+      "source_triangles": 8880,
+      "collision_triangles": 8880,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "00177963d43f86ce71ee2a98be9f7d88c4d614d433fa0c22db30d12c374572ac"
+    },
+    {
+      "mesh": 7,
+      "source_triangles": 1588,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0001078810430928554,
+      "bounds_error_m": 2.5587171270657905e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "63df2d3bb8ef438169a846e87ff68135beabca2d5a11559047bb91d08e567ef9"
+    },
+    {
+      "mesh": 8,
+      "source_triangles": 4022,
+      "collision_triangles": 4000,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -32,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -32,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 7.151370003221033e-05,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "8b8b7e91597f00444bf962384085d608b07fb3ca3d042f7145da615e9e4c2046"
+    },
+    {
+      "mesh": 9,
+      "source_triangles": 592,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 9.10432161936921e-05,
+      "bounds_error_m": 8.712732574703286e-06,
+      "tolerance_m": 0.00075,
+      "sha256": "b572123d40ceb7ef46c9eb0afd830e720367a35c47928cca576fc6df622aa456"
+    },
+    {
+      "mesh": 10,
+      "source_triangles": 712,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00033645449958098604,
+      "bounds_error_m": 0.00010049343621475193,
+      "tolerance_m": 0.00075,
+      "sha256": "f82b80dc67ff9c7dc169b3b4375c23b0b79d5faf4523bb841239dda4f1c0ea8b"
+    },
+    {
+      "mesh": 11,
+      "source_triangles": 7794,
+      "collision_triangles": 7794,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -138,
+        26,
+        64
+      ],
+      "collision_topology": [
+        -138,
+        26,
+        64
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "f1c824999dd4a55186a8c4c577e472f535e41759def2fd043484b29599983365"
+    },
+    {
+      "mesh": 12,
+      "source_triangles": 4452,
+      "collision_triangles": 4452,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -66,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -66,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "8be4689fcc02aa1a2b88eb97ae848e8228c5356e413e0c5a33cc9a3da53be19b"
+    },
+    {
+      "mesh": 13,
+      "source_triangles": 780,
+      "collision_triangles": 780,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "5215386805dc165aaa952e515efecc98c68ef84e6057aabd0f4bbb1456e2c9e9"
+    },
+    {
+      "mesh": 14,
+      "source_triangles": 352,
+      "collision_triangles": 352,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "6538b286bca198242336f8a43b5f15ce4183d971a1b84be1db5bd059632e3d63"
+    },
+    {
+      "mesh": 15,
+      "source_triangles": 656,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 9.78251951497832e-05,
+      "bounds_error_m": 3.237051192871848e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "91e5fb774b9a7c2017663ad7b950372f7e09def2293b9b265ccaad6aa8133b6e"
+    },
+    {
+      "mesh": 16,
+      "source_triangles": 1768,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00045118849065540865,
+      "bounds_error_m": 1.0765472944158916e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "1340a5a109015d938992c2d942e22dbc8885d3251175c06851994f9293771849"
+    },
+    {
+      "mesh": 17,
+      "source_triangles": 592,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 1.6550969742490094e-05,
+      "bounds_error_m": 1.5839254244977632e-06,
+      "tolerance_m": 0.00075,
+      "sha256": "9a798b9a24bbc1de9ca16ed1d00a69f610d05ffc6b6022e476b751ce87885024"
+    },
+    {
+      "mesh": 18,
+      "source_triangles": 556,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 3.0568573437162876e-05,
+      "bounds_error_m": 1.6428944322665825e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "524264ae195b15418837027c4fdf3be6280efa2f7f803ad06f427031be47d0ba"
+    },
+    {
+      "mesh": 19,
+      "source_triangles": 6080,
+      "collision_triangles": 6080,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -82,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -82,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "b43f166f70610fa0130e4217c01a29e1ad4a1e264389c7a3908f1f5da37b1636"
+    },
+    {
+      "mesh": 20,
+      "source_triangles": 1390,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -6,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -6,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 5.342282593813814e-05,
+      "bounds_error_m": 2.568223675565584e-08,
+      "tolerance_m": 0.00075,
+      "sha256": "5efb4722911ebcde5dd076678be1ff7f796ba93538957c9b5c77b6622c2d210e"
+    },
+    {
+      "mesh": 21,
+      "source_triangles": 2170,
+      "collision_triangles": 2170,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "29a91d2a4ba067ecb71d2a11c84ad802cc3b031a8c453ca6aa952e85bd7fbda5"
+    },
+    {
+      "mesh": 22,
+      "source_triangles": 332882,
+      "collision_triangles": 1250,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -154,
+        0,
+        4
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "4c6bea056276941b5af694f98be3d2d0e844e5538acbe8aa3a760d796ea414a6"
+    },
+    {
+      "mesh": 23,
+      "source_triangles": 5044,
+      "collision_triangles": 4000,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -32,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -32,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 8.019779656186576e-05,
+      "bounds_error_m": 1.1047653746092123e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "50b1a4ef523fcfd5587b3f1214f0d595484404a5bfbe76bb80f437f4f0a804da"
+    },
+    {
+      "mesh": 24,
+      "source_triangles": 1488,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -12,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -12,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 9.870653344976567e-05,
+      "bounds_error_m": 9.199924598437409e-06,
+      "tolerance_m": 0.00075,
+      "sha256": "3ab1a7502d7137564553f2ff82ede95c6b536cebb1f0bce111745f55787e4e92"
+    },
+    {
+      "mesh": 25,
+      "source_triangles": 3168,
+      "collision_triangles": 3102,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0004464584969509712,
+      "bounds_error_m": 1.700029006457271e-16,
+      "tolerance_m": 0.00075,
+      "sha256": "9cb1692fc4851a2ae3ef5cc8746033625f349095b14ade99ce49122d286da51f"
+    },
+    {
+      "mesh": 26,
+      "source_triangles": 1582,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0007392289048771414,
+      "bounds_error_m": 3.18058135816493e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "0d786fd20c21adc456ab3666ea6b98f311ebd0583fcd2e19f47c8c68b808b182"
+    },
+    {
+      "mesh": 27,
+      "source_triangles": 656,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 7.442121722117591e-05,
+      "bounds_error_m": 1.1460159112127583e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "01bbc41e97cb6599f71f9210dd5ee12ff3d657d3f2f59e0616ccd224f0fa724b"
+    },
+    {
+      "mesh": 28,
+      "source_triangles": 3956,
+      "collision_triangles": 336,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -48,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "deed0efba72b7dba5c942956312d4e820601ebd3b29b61d59a3a46530473f17e"
+    },
+    {
+      "mesh": 29,
+      "source_triangles": 1884,
+      "collision_triangles": 1884,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        24,
+        0,
+        62
+      ],
+      "collision_topology": [
+        24,
+        0,
+        62
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "d9c56242e1c01ba9c9d2c3b0dbdea75f472885fcfe9ab0f2ef86ce1f031fc52c"
+    },
+    {
+      "mesh": 30,
+      "source_triangles": 157722,
+      "collision_triangles": 157722,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -168,
+        144,
+        0
+      ],
+      "collision_topology": [
+        -168,
+        144,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "0d81983cfed0e231a7f442c82dc386ba525e2cce4af92ff5f097ff4044ee1820"
+    },
+    {
+      "mesh": 31,
+      "source_triangles": 1828,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0006913671005763164,
+      "bounds_error_m": 2.586440141065281e-09,
+      "tolerance_m": 0.00075,
+      "sha256": "4ab5b61377faae4ac88222a6b9461f0a6f97c0ed57dd5faff10afcb7f382031a"
+    },
+    {
+      "mesh": 32,
+      "source_triangles": 2526,
+      "collision_triangles": 2526,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -18,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -18,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "c044ac3c2ab61cbfb0067e4106fcc2b0ba73d96791f3bc69fd9d6b3741bcd010"
+    },
+    {
+      "mesh": 33,
+      "source_triangles": 4652,
+      "collision_triangles": 4652,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -48,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -48,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "3444b293dc63c0cedd2938cda899c3cb7002cf08a3ed2b79393e3ca52a11466b"
+    },
+    {
+      "mesh": 34,
+      "source_triangles": 2396,
+      "collision_triangles": 2396,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -42,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -42,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "50837fbb70cf29895c7fb6d7788071eadc75ddf378753339b9e103eb46ea0de1"
+    },
+    {
+      "mesh": 35,
+      "source_triangles": 884,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00021533779833894643,
+      "bounds_error_m": 2.551376445685677e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "116c31ab2b57b6d6cb0a57ef168efe8866284745c3a7876fe649a79b2e53ff89"
+    },
+    {
+      "mesh": 36,
+      "source_triangles": 1294,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0005371526764142558,
+      "bounds_error_m": 6.025615975796539e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "df05350dda62a6d2c81b02f93bde301a326935b1c8c568dcc8fc16205d063b63"
+    },
+    {
+      "mesh": 37,
+      "source_triangles": 1736,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.000503102344198885,
+      "bounds_error_m": 1.9733333616940574e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "fbefe4835ee18c32d22093464ae979ea17663f1d2f12b2fd3269cac5fee64290"
+    },
+    {
+      "mesh": 38,
+      "source_triangles": 1244,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0007367111012408201,
+      "bounds_error_m": 0.000267774278801744,
+      "tolerance_m": 0.00075,
+      "sha256": "d4cf22c4f2b59461f8c8568d7143ebae0058d5e554b438d85dc2297f0f5974bd"
+    },
+    {
+      "mesh": 39,
+      "source_triangles": 472,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 5.283783207731685e-05,
+      "bounds_error_m": 2.5153490401663703e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "3b09aaa0083631241086e93980a8f98382f99f460ca262a23e385efaf6ded884"
+    },
+    {
+      "mesh": 40,
+      "source_triangles": 54336,
+      "collision_triangles": 384,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        12,
+        0,
+        2
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "7452adaf9f28c30d58c060c33c286ca48cb9cd1b626aad02175b7a52154f7bb1"
+    },
+    {
+      "mesh": 41,
+      "source_triangles": 4042,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -14,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "7497e20183e2c3b8537d0203f2ecb20a1c65ecf20a422b8da258f7a67aed4685"
+    },
+    {
+      "mesh": 42,
+      "source_triangles": 29164,
+      "collision_triangles": 290,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -138,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "76a2ba1a8dc40a0f71b6dc6f7cc5fe61d810560da7857c44e5d85e8e85461dce"
+    },
+    {
+      "mesh": 43,
+      "source_triangles": 1904,
+      "collision_triangles": 1904,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -18,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -18,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "fd72b31760cd796cf6bd57d8351eec26616a43b991584e7f37919a45a8c46723"
+    },
+    {
+      "mesh": 44,
+      "source_triangles": 2372,
+      "collision_triangles": 2372,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -26,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -26,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "6cf57ef601ab1fe085cb3d5e2f25cfe245abb370a7e37296af5ada9af7e42c84"
+    },
+    {
+      "mesh": 45,
+      "source_triangles": 2394,
+      "collision_triangles": 2394,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -28,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -28,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "b266d91c46419424391340c197f53f7457196b6f3b197164454dd93c18727d02"
+    },
+    {
+      "mesh": 46,
+      "source_triangles": 2068,
+      "collision_triangles": 2068,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -20,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -20,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "441d162d1940faef016201773a381c4f58481f8272db1be2e1058351a7909447"
+    },
+    {
+      "mesh": 47,
+      "source_triangles": 100898,
+      "collision_triangles": 2736,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -2,
+        18,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "7de5f5d67d3adaeba660e8cc5f1a949a57b717026ac5b69a87e7ed0fb9acd6c4"
+    },
+    {
+      "mesh": 48,
+      "source_triangles": 548,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -6,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -6,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0002192657722352901,
+      "bounds_error_m": 7.267972797842318e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "92b8d6e36891afb60a01881b40c7374eb7644f70eeb0bc234f5c3de882e9fa3d"
+    },
+    {
+      "mesh": 49,
+      "source_triangles": 1536,
+      "collision_triangles": 1536,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -18,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -18,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "7ee73fdcb601e345a52e29c2a46c536e0e99d29ab3c498aa316e072d422d59e3"
+    },
+    {
+      "mesh": 50,
+      "source_triangles": 5882,
+      "collision_triangles": 5882,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -94,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -94,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "baa890bd43d848bd34d7f64f8aacca686243b6279b423f7b163211ac4c2dccdb"
+    },
+    {
+      "mesh": 51,
+      "source_triangles": 2316,
+      "collision_triangles": 2316,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -42,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -42,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "2c5736cb49e02d6af258b1768710316f8d1b61e291ad5760204387949e3cd9d1"
+    },
+    {
+      "mesh": 52,
+      "source_triangles": 2028,
+      "collision_triangles": 2028,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -32,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -32,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "7e30da1882894c62a7551544622b17eb87d0ff784fe59573ee149c54bf5a0efe"
+    },
+    {
+      "mesh": 53,
+      "source_triangles": 1454,
+      "collision_triangles": 1454,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "5717100a15c6167e1c64b4b7e3d0ba0872d9195a91388d120a42aca8abf2b628"
+    },
+    {
+      "mesh": 54,
+      "source_triangles": 2172,
+      "collision_triangles": 2172,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -30,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -30,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "c8b398dc43db0d2e47d21613fb109c6e79d2b929031c7ce7ad4a613e00273a08"
+    },
+    {
+      "mesh": 55,
+      "source_triangles": 832,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0005261560467526118,
+      "bounds_error_m": 1.5612511283791264e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "b43712e12ad557a94d3947367d348e1dfc3777d77ab8773f1e589d13223ce247"
+    },
+    {
+      "mesh": 56,
+      "source_triangles": 1232,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0006639859367459763,
+      "bounds_error_m": 1.0408340855860843e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "595659b67556aa6a5efc25b073a727c67d733c5de8748fbd3914d8ed1709f598"
+    },
+    {
+      "mesh": 57,
+      "source_triangles": 2180,
+      "collision_triangles": 2180,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -44,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -44,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "543e07cf360786ae5fd3954ff23591ff94346b35203c9d49005e1e3f742f9519"
+    },
+    {
+      "mesh": 58,
+      "source_triangles": 104860,
+      "collision_triangles": 258,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -36,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "ddc9e39be7fa9d9819a4d0eb18f2f1487a5b8ee3f12e1de514590829351b3b15"
+    },
+    {
+      "mesh": 59,
+      "source_triangles": 56110,
+      "collision_triangles": 1818,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -154,
+        0,
+        17
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "8ccd5b0829bb7a0f2aa856ff0a9175cf6daa11a395e23a9439e0549b6fb1cdb7"
+    },
+    {
+      "mesh": 60,
+      "source_triangles": 1892,
+      "collision_triangles": 1892,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -22,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -22,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "99e5a47b17fb266d7bdd974b742bb004029afed1eaf00b5290e7d66bc9bc9862"
+    },
+    {
+      "mesh": 61,
+      "source_triangles": 1984,
+      "collision_triangles": 1984,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -22,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -22,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "73b5e666ab2c71ebec832a6c4f068a0da55cde10731f2f94719ffc079eb9bb9c"
+    },
+    {
+      "mesh": 62,
+      "source_triangles": 1826,
+      "collision_triangles": 1826,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "e2f38ce5e3f2a8b6ab17717b8f0751063986bf643f7b7a15bd17c05c1f615b38"
+    },
+    {
+      "mesh": 63,
+      "source_triangles": 4680,
+      "collision_triangles": 4680,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -96,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -96,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "cfc193a3b70e7fcc2ac8edafd98818892848c9713aa05ebc6dbeb17cb257671e"
+    },
+    {
+      "mesh": 64,
+      "source_triangles": 10460,
+      "collision_triangles": 616,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -39,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "95e7c7d1b188d3ca09f6d10f964ebd24bb3581fca0783f2133fefde7617e584c"
+    },
+    {
+      "mesh": 65,
+      "source_triangles": 2516,
+      "collision_triangles": 2516,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -34,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -34,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "0ca096e01ce170867af5564048837edcd9e1b752c6023a515cb2317f54761c38"
+    },
+    {
+      "mesh": 66,
+      "source_triangles": 680,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -10,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -10,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0003199881861375464,
+      "bounds_error_m": 6.938893903907228e-18,
+      "tolerance_m": 0.00075,
+      "sha256": "24b54ba5a799decc0604481b19b6235c59f34b0602470cd91618bf282eb43cf2"
+    },
+    {
+      "mesh": 67,
+      "source_triangles": 334,
+      "collision_triangles": 334,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "e8ab7e447d296270dadc150d842bb90fa61e302c4563877685d8d7d4b392e704"
+    },
+    {
+      "mesh": 68,
+      "source_triangles": 260,
+      "collision_triangles": 260,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "c90096abca402da62f1f0e486291cfd7e744ee46cb08652909ba315741029e52"
+    },
+    {
+      "mesh": 69,
+      "source_triangles": 5354,
+      "collision_triangles": 1620,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "817eb3be414bd5804193d789bca7697748f278816cb386e63a589c09eedfb2c7"
+    },
+    {
+      "mesh": 70,
+      "source_triangles": 5000,
+      "collision_triangles": 1380,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "7f3afb6509646fda3c27e3319037ede71ae723b2f649ae6b8eec0e2508613d65"
+    },
+    {
+      "mesh": 71,
+      "source_triangles": 832,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0001455054570248643,
+      "bounds_error_m": 6.013770210977487e-11,
+      "tolerance_m": 0.00075,
+      "sha256": "cb66ee86b6851b5d116c6243299c6667b1b08a8b41332e65d0d65e026f45f28a"
+    },
+    {
+      "mesh": 72,
+      "source_triangles": 38532,
+      "collision_triangles": 382,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        16,
+        10,
+        27
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "021bc01a0133c41a4e79b59677bf4130849d0812cfcc183ffa5aaee42ac078a5"
+    },
+    {
+      "mesh": 73,
+      "source_triangles": 1582,
+      "collision_triangles": 1582,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -18,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -18,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "d798b3a8612922886571d30f7310e248813a8d06688519248e33ddb0a02a3e3b"
+    },
+    {
+      "mesh": 74,
+      "source_triangles": 4146,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        30,
+        0,
+        307
+      ],
+      "collision_topology": [
+        -10,
+        0,
+        108
+      ],
+      "sampled_surface_error_m": 0.0006749842197972631,
+      "bounds_error_m": 0.00016405789163306816,
+      "tolerance_m": 0.00075,
+      "sha256": "91bc2e4f9b1ba3caad0fc9b36230aa24f0984f24cdf3fbfb706ebc5fb54e253f"
+    },
+    {
+      "mesh": 75,
+      "source_triangles": 12,
+      "collision_triangles": 12,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "f89e73cc6019d3b393920ab4de8fff4e4cbd14707353be6760b7065548e197f7"
+    },
+    {
+      "mesh": 76,
+      "source_triangles": 12,
+      "collision_triangles": 12,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "8c4e9569a45b05016e06fe30c54cd20b14eeb157abdc0f3fec84c9863b6665ac"
+    },
+    {
+      "mesh": 77,
+      "source_triangles": 12,
+      "collision_triangles": 12,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "2bd9b0013980383706b1cd4020d003fb052ea57ac318b1331ee1b32344996a10"
+    },
+    {
+      "mesh": 78,
+      "source_triangles": 12,
+      "collision_triangles": 12,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "54baa77312ae05bc9db8847c0ac89d589d65f9557184b7877d4a2c519acc7c8c"
+    },
+    {
+      "mesh": 79,
+      "source_triangles": 7130,
+      "collision_triangles": 774,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -12,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "f775d633d956d605e40d53b7446c52b8439c3c45e067bf5b359e729c1238d7d8"
+    },
+    {
+      "mesh": 80,
+      "source_triangles": 936,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0006323115419797441,
+      "bounds_error_m": 9.820243988908212e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "503fec978b46d97c1fc27bd48e14d98166a862bbf262cf2f32278e14e9358bb0"
+    },
+    {
+      "mesh": 81,
+      "source_triangles": 1168,
+      "collision_triangles": 1168,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -20,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -20,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "f9ac68333c5d84bcc1387ebd1e68a3c8582de65cd276eb67b0e7863003e684c8"
+    },
+    {
+      "mesh": 82,
+      "source_triangles": 704,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0007078633771598687,
+      "bounds_error_m": 5.204170427930421e-18,
+      "tolerance_m": 0.00075,
+      "sha256": "1f4485f5182cb1d266a90acc89213d6b71494c8122df6386fa4fd0b8df46d7e2"
+    },
+    {
+      "mesh": 83,
+      "source_triangles": 764,
+      "collision_triangles": 764,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "a6e6f7611e3c7c8fe8ed765bf3a7ee1813d55ea9a474577a8b76ea345103242b"
+    },
+    {
+      "mesh": 84,
+      "source_triangles": 1212,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -12,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -12,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00021005892883876938,
+      "bounds_error_m": 1.5335045038165906e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "b86aa7052241d0d340ddfb8b1d581701394db90c0c536e243e352346a0123c10"
+    },
+    {
+      "mesh": 85,
+      "source_triangles": 1020,
+      "collision_triangles": 1020,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "84d480d0aa0b1fedb08ac361a330120bbfc8712184650b75ee8b51f96e844601"
+    },
+    {
+      "mesh": 86,
+      "source_triangles": 344,
+      "collision_triangles": 344,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "01feced54a9bdcdf89b3ce2cb1170ca15b41720e83bee5ee99ef82742533a444"
+    },
+    {
+      "mesh": 87,
+      "source_triangles": 508,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -6,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -6,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 2.0035450236318734e-05,
+      "bounds_error_m": 4.7704895589362195e-18,
+      "tolerance_m": 0.00075,
+      "sha256": "fdb121302b45312e7b490f9a66419717ca4d99e796b30e37f1f2968654fc8752"
+    },
+    {
+      "mesh": 88,
+      "source_triangles": 4172,
+      "collision_triangles": 4172,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -64,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -64,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "d2c2ab387c23db7ae05047bcdbb1af6ca8e143ff67e9b9123317b2838bf99cac"
+    },
+    {
+      "mesh": 89,
+      "source_triangles": 430884,
+      "collision_triangles": 1328,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -31,
+        16,
+        364
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "b443ee2528bc5b00410edf31bd62d2360e7af8582d3c44639e53e74e48648931"
+    },
+    {
+      "mesh": 90,
+      "source_triangles": 540,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 6.299677106439113e-05,
+      "bounds_error_m": 1.734723475976807e-18,
+      "tolerance_m": 0.00075,
+      "sha256": "b637dc4da5bc144022bea67710e2135ea779cb98d6e3c06c0d2effe40235eedd"
+    },
+    {
+      "mesh": 91,
+      "source_triangles": 2770,
+      "collision_triangles": 2770,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -22,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -22,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "d2fa85573e1f0b252769c2d2b925b95779fb277070f389dbbee48f54f836ba39"
+    },
+    {
+      "mesh": 92,
+      "source_triangles": 1940,
+      "collision_triangles": 1940,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -18,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -18,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "aec68e954533ceac873eeb7c5444586901f763ce8cdf0617e03ddf958822af7a"
+    },
+    {
+      "mesh": 93,
+      "source_triangles": 3014,
+      "collision_triangles": 3014,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -36,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -36,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "ab49d5cce7eaa1913cde7234ba47648bba4e6cccac9946af0e9d2caa6acc2e5a"
+    },
+    {
+      "mesh": 94,
+      "source_triangles": 2484,
+      "collision_triangles": 2484,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -30,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -30,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "c464cfcd1153d11a897ac1c16b2d3eebf2c3c130e9e61f7bd9458ecb45dccf7e"
+    },
+    {
+      "mesh": 95,
+      "source_triangles": 936,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -10,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -10,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00019775498342683068,
+      "bounds_error_m": 3.26089830605808e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "9565db2d195b39fd64c547c238011ba96820bd0b2503c02baea3c0a7fd96a09c"
+    },
+    {
+      "mesh": 96,
+      "source_triangles": 1432,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -12,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -12,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0005695975278633044,
+      "bounds_error_m": 0.0001469036362760686,
+      "tolerance_m": 0.00075,
+      "sha256": "467078d7f22bad8d6ce6aea0584b3c1d279f57bf7d2308be0efce38c5c185291"
+    },
+    {
+      "mesh": 97,
+      "source_triangles": 1464,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 8.004853414730479e-05,
+      "bounds_error_m": 5.355166254039334e-16,
+      "tolerance_m": 0.00075,
+      "sha256": "adc77db965605873cb59a49136060bcd1b4981caa47c2c6866291c6be8558982"
+    },
+    {
+      "mesh": 98,
+      "source_triangles": 120692,
+      "collision_triangles": 2484,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        30,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "9cd05cf57abef7d3a70af01394e60b2cf454cbc075641744595d6f374db6acc2"
+    },
+    {
+      "mesh": 99,
+      "source_triangles": 3940,
+      "collision_triangles": 164,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -32,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "0412e9bb54eb205be1a72178769a17ad4f8cad586d9c3bbd6fa8e837942742ac"
+    },
+    {
+      "mesh": 100,
+      "source_triangles": 2868,
+      "collision_triangles": 2868,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -30,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -30,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "8cba0f36db80192746d27fd1b23504335eee16772b99139f418398bdd69a9ccc"
+    },
+    {
+      "mesh": 101,
+      "source_triangles": 664,
+      "collision_triangles": 664,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "bc233b67e3e36b84e4040d000716b75f3ad96eba9cca8597ba0084dec864fffa"
+    },
+    {
+      "mesh": 102,
+      "source_triangles": 4558,
+      "collision_triangles": 4558,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -76,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -76,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "e572a3aa3768799a6b97bf9c686f31ba39bb0937deb4a1bbda4a7bfa341165b1"
+    },
+    {
+      "mesh": 103,
+      "source_triangles": 1796,
+      "collision_triangles": 1796,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "4316d51efb0af37d4e5f946c3ab965e4085d6f1820a375ec95f2619d46819a2f"
+    },
+    {
+      "mesh": 104,
+      "source_triangles": 452,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 3.654841568284222e-05,
+      "bounds_error_m": 3.426078865054194e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "5882c49856b2e07ef11d86030d18952a3f641a436651cc95ef0be5400c223b5d"
+    },
+    {
+      "mesh": 105,
+      "source_triangles": 2520,
+      "collision_triangles": 2520,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -44,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -44,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "4562183da371f49dc20901f649bff182f2290a67e32f53b83e11b614f7e19f79"
+    },
+    {
+      "mesh": 106,
+      "source_triangles": 5668,
+      "collision_triangles": 5668,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -78,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -78,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "a50a00b0fa0f653590936ec5a84a2cb8fc8f4d0b0d85e0144c5fbf23c0869154"
+    },
+    {
+      "mesh": 107,
+      "source_triangles": 3068,
+      "collision_triangles": 3068,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -52,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -52,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "3525d556dea8518fcd211accd2c97cdca30ca672e532c90ede7e040562c18e70"
+    },
+    {
+      "mesh": 108,
+      "source_triangles": 1084,
+      "collision_triangles": 1084,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -14,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -14,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "0791cc969ad386080e07a596ec8608bce103b52334991576e4d964262344d714"
+    },
+    {
+      "mesh": 109,
+      "source_triangles": 1442,
+      "collision_triangles": 1442,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "3e7f50555cd7a3cef4648ab3ed63d9d20dfae1d51d9f1f91b0d57c7e0362b327"
+    },
+    {
+      "mesh": 110,
+      "source_triangles": 1236,
+      "collision_triangles": 1236,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "ce7a44782bcfee24007991d4ba266127ca58f5a9a148568757a99b8c18a0f6ab"
+    },
+    {
+      "mesh": 111,
+      "source_triangles": 288,
+      "collision_triangles": 288,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "ae43d908fb9da890443d48cf2c36d39eee5786b7de2bc67eaabd249214109fbd"
+    },
+    {
+      "mesh": 112,
+      "source_triangles": 2722,
+      "collision_triangles": 2722,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "9b5a0fa2609db9da2edd977676e104d80a64aac8b14a6a4d26651fba8e63517c"
+    },
+    {
+      "mesh": 113,
+      "source_triangles": 1360,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0006430360766033223,
+      "bounds_error_m": 6.148063430996831e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "03398fc3b9deb1b39de7f90e99eb437b8b358bc7770b44b7fad3904c020c3d56"
+    },
+    {
+      "mesh": 114,
+      "source_triangles": 2588,
+      "collision_triangles": 2588,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "3a7b0bafa202c768cdee9ea45e23fc64b8786d867d89cc7358ffa547ace41a47"
+    },
+    {
+      "mesh": 115,
+      "source_triangles": 2104,
+      "collision_triangles": 2104,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -28,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -28,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "e0272df15df4621c5081f9df04682f3ad8df6758743ac97335b7add20aaf5e2f"
+    },
+    {
+      "mesh": 116,
+      "source_triangles": 28050,
+      "collision_triangles": 1358,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -32,
+        1896,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "ada2a232c1b28bd701274f3328d859d043857e3d025e8d4862694a2015502a39"
+    },
+    {
+      "mesh": 117,
+      "source_triangles": 1688,
+      "collision_triangles": 1688,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -20,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -20,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "5c62a2a8107835782cd563c504e983df3aa58f12dd70e04ab47a554d49679bf2"
+    },
+    {
+      "mesh": 118,
+      "source_triangles": 664,
+      "collision_triangles": 664,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "83f8da66cfeb7e5f05d528f7089929aa02b1eb588d806d006086f61b655de64c"
+    },
+    {
+      "mesh": 119,
+      "source_triangles": 448,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 6.689095936604688e-05,
+      "bounds_error_m": 2.414362869132547e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "c817bd57621392d863f13a47f61b631377567ae9619300ec1dbc0d951338ba9b"
+    },
+    {
+      "mesh": 120,
+      "source_triangles": 2196,
+      "collision_triangles": 2196,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -32,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -32,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "70000ff8939b392b52629dd65df32852c7a68a5b3c4b8fbced4575e3212b279f"
+    },
+    {
+      "mesh": 121,
+      "source_triangles": 2144,
+      "collision_triangles": 2144,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "56c2c45ca42d9d5cecf510c605c8a1e89125f8737aef240dce4da6840ad972bf"
+    },
+    {
+      "mesh": 122,
+      "source_triangles": 2520,
+      "collision_triangles": 2520,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -44,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -44,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "b55b7402d4e180cbbcf40795fe45175049a20142225635d2a556af4b08bbefcf"
+    },
+    {
+      "mesh": 123,
+      "source_triangles": 6696,
+      "collision_triangles": 6696,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -12,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -12,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "6e944f3f0562899312a99fb84b38a80c8439b66faf84775f89a6f7a5a55fcedf"
+    },
+    {
+      "mesh": 124,
+      "source_triangles": 2704,
+      "collision_triangles": 2704,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -28,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -28,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "fba25f86e3201e460e5e80c72c83aaacac25055b9a59ab5068eaa89ba3c84331"
+    },
+    {
+      "mesh": 125,
+      "source_triangles": 1902,
+      "collision_triangles": 1902,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "2fbc7f0172533dbbfd6e4a9f4b9c367409f3bc16cca26749bd9e4bd11a2a3ac6"
+    },
+    {
+      "mesh": 126,
+      "source_triangles": 4879,
+      "collision_triangles": 774,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -25,
+        1043,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "3125bf37842206f6a66bf4f696bdf89bcac3d9f6608d1594f9dfe736b2dcf723"
+    },
+    {
+      "mesh": 127,
+      "source_triangles": 1426,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -18,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -18,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0001014390345424671,
+      "bounds_error_m": 4.0427301260166954e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "a4712f54baf64c64f7ebd2b85f16342e266716181cbd0dea9b3409ab7d464191"
+    },
+    {
+      "mesh": 128,
+      "source_triangles": 444,
+      "collision_triangles": 444,
+      "interface_critical": true,
+      "method": "concave_surface",
+      "topology": [
+        -6,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -6,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 3.9703067654240105e-13,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00025,
+      "sha256": "f488647ac875fd08d0b0084e75e89570cc8a98fa08608064ecedc8af18f431ed"
+    },
+    {
+      "mesh": 129,
+      "source_triangles": 954,
+      "collision_triangles": 954,
+      "interface_critical": true,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00025,
+      "sha256": "2acea41be843e52947e5160d0dc3ee1d1c587a6c4fc0b8e6fff66ac1b011b3b1"
+    },
+    {
+      "mesh": 130,
+      "source_triangles": 864,
+      "collision_triangles": 864,
+      "interface_critical": true,
+      "method": "concave_surface",
+      "topology": [
+        -2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00025,
+      "sha256": "a70dbc4e6c126fdda2cce454f3ecbe9dc29f1265223379e15841d8bd995ef8ed"
+    },
+    {
+      "mesh": 131,
+      "source_triangles": 1600,
+      "collision_triangles": 1600,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -20,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -20,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "c8040a3bfd32676a99cda5988ae23106cebf6140b1f980157d85fda0566a0a3e"
+    },
+    {
+      "mesh": 132,
+      "source_triangles": 696,
+      "collision_triangles": 696,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -10,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -10,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "a353bf1355acdcfa5d6cef5af1df913793589c0ee957b36e6ddab6ac0e4088a3"
+    },
+    {
+      "mesh": 133,
+      "source_triangles": 9512,
+      "collision_triangles": 9512,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -32,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -32,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "f28868b43ac0f22ba933c48505a948cd0db26a3470981c38f7cd9e050531cb53"
+    },
+    {
+      "mesh": 134,
+      "source_triangles": 2724,
+      "collision_triangles": 2724,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -26,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -26,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "91524ab840dfea14c9168629b1c5f44d96178510622d2a5efe9b6c585c95134b"
+    },
+    {
+      "mesh": 135,
+      "source_triangles": 1988,
+      "collision_triangles": 1988,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -26,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -26,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "f7be7ec2c5e6e4e6d21d3cf79e86f6f5b9436082c2be8726b8d39b48386e7bbc"
+    },
+    {
+      "mesh": 136,
+      "source_triangles": 448,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 9.93192980000989e-05,
+      "bounds_error_m": 5.898059818321144e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "c46c974c66f08491536c0bd4cd8aacf2ffc06803e8ac0a40ad6e9775b56fd3ac"
+    },
+    {
+      "mesh": 137,
+      "source_triangles": 1654,
+      "collision_triangles": 1654,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -12,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -12,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "5adc39958e1753d5058197894d17f7c6d81d533de11d338c6bd29eb120c72135"
+    },
+    {
+      "mesh": 138,
+      "source_triangles": 11762,
+      "collision_triangles": 1632,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        0,
+        0,
+        1
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "a569856f6b944ebb60a933a2332259e6f54b8a1835ce963beb366dfc60981478"
+    },
+    {
+      "mesh": 139,
+      "source_triangles": 1088,
+      "collision_triangles": 1088,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "982bb5a046479fc987b31f95d077a2ea1cbf4406b2c086d44724327d2ed6a9d0"
+    },
+    {
+      "mesh": 140,
+      "source_triangles": 106457,
+      "collision_triangles": 1012,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -63,
+        101,
+        58
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "a45276b8bfee7b01e7b89108d072fa4850fb193679ad47c836d92f5524996542"
+    },
+    {
+      "mesh": 141,
+      "source_triangles": 760,
+      "collision_triangles": 760,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -10,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -10,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "48985efcd5cc9cf0e2e0fed6e3fb1ee94ab316df804d940ba792d7ccb2a310fd"
+    },
+    {
+      "mesh": 142,
+      "source_triangles": 428,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -6,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -6,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 3.25519031896742e-05,
+      "bounds_error_m": 7.806255641895632e-18,
+      "tolerance_m": 0.00075,
+      "sha256": "6d50ddb5e8a48e74967dcaa90e073a9fa7ec28c22e776903451cf2df4450e284"
+    },
+    {
+      "mesh": 143,
+      "source_triangles": 1216,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -14,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -14,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 4.7567498796550315e-05,
+      "bounds_error_m": 7.777649278580831e-14,
+      "tolerance_m": 0.00075,
+      "sha256": "604bbdcd4c3922f828822516f7ff32da5dadfc3dab95a59b4257014863a1d6e0"
+    },
+    {
+      "mesh": 144,
+      "source_triangles": 724,
+      "collision_triangles": 724,
+      "interface_critical": true,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00025,
+      "sha256": "2079b55cf661f4e1a49de45f9dd5702da3dbdf8a30260db875516e501fb12a4d"
+    },
+    {
+      "mesh": 145,
+      "source_triangles": 3952,
+      "collision_triangles": 3952,
+      "interface_critical": true,
+      "method": "concave_surface",
+      "topology": [
+        -58,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -58,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00025,
+      "sha256": "6af9c53dfec78c93fad6c818328cde446dfbf1df7c75d91f888d50d3d6c098da"
+    },
+    {
+      "mesh": 146,
+      "source_triangles": 806,
+      "collision_triangles": 806,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "4d2fe571b5d285e00820042e9fcb32def095f84c59b845b3803544e5998b0171"
+    },
+    {
+      "mesh": 147,
+      "source_triangles": 806,
+      "collision_triangles": 806,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "92c3f57ace534786317a0c7ebfc66d70916b7d887be39e59fc5166e58e23f122"
+    },
+    {
+      "mesh": 148,
+      "source_triangles": 312,
+      "collision_triangles": 312,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "d87933bbed4e9d7a46760c7d546fcbd5a5e59baa944646d0693e322698b62500"
+    },
+    {
+      "mesh": 149,
+      "source_triangles": 240,
+      "collision_triangles": 240,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "6f7ca7f0cc8d9f1dcc0eba41e846e99b2e1333b157ffbafb85c9a72719e0f4ce"
+    },
+    {
+      "mesh": 150,
+      "source_triangles": 1356,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0006034598846279808,
+      "bounds_error_m": 4.700213553673199e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "168d37e8479b71ff2d72b1631c587cea881c31d7d4b36940b04d091b495acef1"
+    },
+    {
+      "mesh": 151,
+      "source_triangles": 2066,
+      "collision_triangles": 2066,
+      "interface_critical": true,
+      "method": "concave_surface",
+      "topology": [
+        -8,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -8,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00025,
+      "sha256": "aaede9234a3488426df4f061122aa68062fa61222cff7a074db560dee5ee0a3a"
+    },
+    {
+      "mesh": 152,
+      "source_triangles": 3264,
+      "collision_triangles": 3264,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -48,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -48,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "365946691baa2076cc86a8f978a9d24edb55f66ba86de608dcaf5db163071e88"
+    },
+    {
+      "mesh": 153,
+      "source_triangles": 412,
+      "collision_triangles": 412,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -6,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -6,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 7.383608407707887e-12,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "65b7e75bf63f3bc91d14ff664d8f04841c3b54a046878891ac5ec6470bd837fd"
+    },
+    {
+      "mesh": 154,
+      "source_triangles": 360,
+      "collision_triangles": 360,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "ba7c967bee2759592f89154fc293b178bfa3516dd6a16ae481d66a99298b1430"
+    },
+    {
+      "mesh": 155,
+      "source_triangles": 552,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 3.7475830233813775e-05,
+      "bounds_error_m": 7.009159465835163e-06,
+      "tolerance_m": 0.00075,
+      "sha256": "407d7117dfaf5a568d4f82cfe77589f0da476fdb244c85456988c4f83fa0a4e6"
+    },
+    {
+      "mesh": 156,
+      "source_triangles": 1218,
+      "collision_triangles": 1218,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "48699feb6fd3141619b245d3eef8ee0555944728a6cfcce41b323bf7001f2329"
+    },
+    {
+      "mesh": 157,
+      "source_triangles": 9184,
+      "collision_triangles": 9184,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -28,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -28,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "8e1ef77c5035d8deed8c905f8824f0d1e9e6a0ab8df65d4c8d2fb82231905db7"
+    },
+    {
+      "mesh": 158,
+      "source_triangles": 4684,
+      "collision_triangles": 4000,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -32,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -32,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0001345564873280244,
+      "bounds_error_m": 2.3139567701530028e-07,
+      "tolerance_m": 0.00075,
+      "sha256": "2ff80d0125a4659f6ea2dc7ae9325b37a244bdd535e27ec3abcb410d3136cce4"
+    },
+    {
+      "mesh": 159,
+      "source_triangles": 1680,
+      "collision_triangles": 1680,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "8809c9d36cf128697f97896eb198545de19c760e2288e9f07a113f79d623e0fc"
+    },
+    {
+      "mesh": 160,
+      "source_triangles": 1620,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00042884285995031666,
+      "bounds_error_m": 9.503754264759273e-06,
+      "tolerance_m": 0.00075,
+      "sha256": "66b11a6ee0d5c5402bcf5c99a30127a6315c7896b0a1181bb4d48ff597279670"
+    },
+    {
+      "mesh": 161,
+      "source_triangles": 2192,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -40,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -40,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0007214504796934624,
+      "bounds_error_m": 1.5612511283791264e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "3a71bec0b61b27b0685a22925cdc580b203b25362c8233caea811e75d8a6429a"
+    },
+    {
+      "mesh": 162,
+      "source_triangles": 1242,
+      "collision_triangles": 1242,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -20,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -20,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "d4b754ab3cb7ba6ed289cb0c9672b81ecaccecd7bef90580f9af02838d046f19"
+    },
+    {
+      "mesh": 163,
+      "source_triangles": 9536,
+      "collision_triangles": 9536,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -134,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -134,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "b0b8a0dee32f67a24f010cbb1b2aa7a9f64be3e833b7344f8581ee2f030ef86a"
+    },
+    {
+      "mesh": 164,
+      "source_triangles": 4916,
+      "collision_triangles": 4916,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -50,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -50,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "e881f82616a15a6510b5cef43b840885bda61e470a7ae0808a739a257866fb3c"
+    },
+    {
+      "mesh": 165,
+      "source_triangles": 1764,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00041247715606918266,
+      "bounds_error_m": 6.678685382510707e-17,
+      "tolerance_m": 0.00075,
+      "sha256": "eb9c1983381982c3fe71bf881b84310370c7c79779f8f13dc6c3fb6d6277943e"
+    },
+    {
+      "mesh": 166,
+      "source_triangles": 15178,
+      "collision_triangles": 15178,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -56,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -56,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "a7596363bd521f6b1d87784f3781b6d10b3806aff26a590e2895ff46d18f6214"
+    },
+    {
+      "mesh": 167,
+      "source_triangles": 9806,
+      "collision_triangles": 9806,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -46,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -46,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "194854c47e32c18a1811712beed36efd1c617a565af0ed0a9ba6b1485deee779"
+    },
+    {
+      "mesh": 168,
+      "source_triangles": 21304,
+      "collision_triangles": 21304,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -82,
+        0,
+        62
+      ],
+      "collision_topology": [
+        -82,
+        0,
+        62
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "d9504732eb55070cc20336db3e23e622866ee70d3a9894554e5896e0aec85fed"
+    },
+    {
+      "mesh": 169,
+      "source_triangles": 3208,
+      "collision_triangles": 3208,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -12,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -12,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "cea36b645ab86150c7b4f1e96784efb2d205fd52c648f6ac34c24ab924ab5979"
+    },
+    {
+      "mesh": 170,
+      "source_triangles": 2972,
+      "collision_triangles": 2972,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -104,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -104,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "c155951323c92d5546b36817f970da420fe5e694a0bb70d454e747a7848d1407"
+    },
+    {
+      "mesh": 171,
+      "source_triangles": 3388,
+      "collision_triangles": 12,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -130,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "7c464b1f5111f9977526a5a32644c322bb0018989d1e37662a548f3769e57931"
+    },
+    {
+      "mesh": 172,
+      "source_triangles": 1534,
+      "collision_triangles": 1534,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "75eca81c311e45b3fe9dba6b8121ac3adcb6637e6f004f4797ef0dbe20f8dc41"
+    },
+    {
+      "mesh": 173,
+      "source_triangles": 8208,
+      "collision_triangles": 8208,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -118,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -118,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "1e62032dae0fc89ffc530c5db89b0447a3398cd4b0135c9ded0c9f71525e1c8f"
+    },
+    {
+      "mesh": 174,
+      "source_triangles": 944,
+      "collision_triangles": 944,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "2819445bd09687fde6b70641f02a716d5862961328f999443481312e07493eff"
+    },
+    {
+      "mesh": 175,
+      "source_triangles": 2540,
+      "collision_triangles": 2540,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -104,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -104,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "f8834db10d6d70bc2d2182c1acf1dff62d8ac72c9d18b73826478a41f9c432de"
+    },
+    {
+      "mesh": 176,
+      "source_triangles": 1680,
+      "collision_triangles": 1680,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -20,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -20,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "2b84101ffa87d839195bfb1823dc16351037ace409af1342523d842d2c399480"
+    },
+    {
+      "mesh": 177,
+      "source_triangles": 4384,
+      "collision_triangles": 4000,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -52,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -52,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0003096508260584382,
+      "bounds_error_m": 2.871150478825357e-10,
+      "tolerance_m": 0.00075,
+      "sha256": "594b181f64aed2d6d0eb8fc8fe643d6df45ae7ac7895a5bd3e0cd3ae97272918"
+    },
+    {
+      "mesh": 178,
+      "source_triangles": 2084,
+      "collision_triangles": 2084,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -26,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -26,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "50fd568ee51e85c4c4a45d4a1f4daf28ace2a18654645f68ee384ce64fd2433e"
+    },
+    {
+      "mesh": 179,
+      "source_triangles": 540,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00041779093047531645,
+      "bounds_error_m": 2.3188485546634524e-06,
+      "tolerance_m": 0.00075,
+      "sha256": "1c64099b34511d626721f1c3b73e433e45e42f363fc73e5d5025c0a51bba9bee"
+    },
+    {
+      "mesh": 180,
+      "source_triangles": 444,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -2,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0004087983909973466,
+      "bounds_error_m": 3.903127820947816e-18,
+      "tolerance_m": 0.00075,
+      "sha256": "fbff2a98a4a50158c58695d010e3a5e014dcdc0753e52b24b75b35f13062e7b6"
+    },
+    {
+      "mesh": 181,
+      "source_triangles": 504,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0005577153556353121,
+      "bounds_error_m": 6.5052130349130266e-18,
+      "tolerance_m": 0.00075,
+      "sha256": "e194ce59d4bfcd3a916f23ab751b1d2f6fdcc99cc3a9cf8af2cab9b214f15b5f"
+    },
+    {
+      "mesh": 182,
+      "source_triangles": 444,
+      "collision_triangles": 444,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -4,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -4,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "4aefbeeab6cef55abb255e75b5da0de7b4a790ea040929b437a9840deed5ef97"
+    },
+    {
+      "mesh": 183,
+      "source_triangles": 2944,
+      "collision_triangles": 2944,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -28,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -28,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "169e0e12f77d9e80cf38f8ad35bd8cdf8b686b65396e78ad03aace6151a0a841"
+    },
+    {
+      "mesh": 184,
+      "source_triangles": 1496,
+      "collision_triangles": 1496,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "1cd9f8f3761ca8be0720bf562282137350e19ae6120729223dea26c4d0090141"
+    },
+    {
+      "mesh": 185,
+      "source_triangles": 1072,
+      "collision_triangles": 1072,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -22,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -22,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "f0f12686ade9b2ea462c1ef9bebec2b80ab77b91c0d8930e9813a404df967d17"
+    },
+    {
+      "mesh": 186,
+      "source_triangles": 2588,
+      "collision_triangles": 2588,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -24,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -24,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "ad7c4b96a0c177df5a73679a21c18caf7bb527880ccbfb59fd311d5ae73cff81"
+    },
+    {
+      "mesh": 187,
+      "source_triangles": 3406,
+      "collision_triangles": 154,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -42,
+        0,
+        0
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "8431b88657013e5fbbf9e6287380b92d6c975872f08d705edde6ff273c6e377c"
+    },
+    {
+      "mesh": 188,
+      "source_triangles": 1840,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -12,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -12,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00018999283993203326,
+      "bounds_error_m": 3.7375808114421816e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "a778f7faf13cb332706b8657fcb5cea8c20ecf818ff0dd68246c1d6ac5feae4c"
+    },
+    {
+      "mesh": 189,
+      "source_triangles": 2576,
+      "collision_triangles": 2576,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -30,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -30,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "4db6d05327451c315b94e6be3f936f6334e61848e10835e6b1cbc590d735d3dc"
+    },
+    {
+      "mesh": 190,
+      "source_triangles": 2576,
+      "collision_triangles": 2576,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -30,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -30,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "4db6d05327451c315b94e6be3f936f6334e61848e10835e6b1cbc590d735d3dc"
+    },
+    {
+      "mesh": 191,
+      "source_triangles": 1276,
+      "collision_triangles": 1200,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        0,
+        0,
+        0
+      ],
+      "collision_topology": [
+        0,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 3.126739123774612e-05,
+      "bounds_error_m": 9.974659986866641e-18,
+      "tolerance_m": 0.00075,
+      "sha256": "fadcfe5f49c14a1281d2ec4f4bd4723d0fd146e4b6af0a7d6c181047ae9a8d6d"
+    },
+    {
+      "mesh": 192,
+      "source_triangles": 860,
+      "collision_triangles": 400,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -6,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -6,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.00022496107509516032,
+      "bounds_error_m": 2.898352542239288e-05,
+      "tolerance_m": 0.00075,
+      "sha256": "3b041ea914fb350628d7da9f837d85fb1ae34c84c1c573ebce4f2956d4246ed2"
+    },
+    {
+      "mesh": 193,
+      "source_triangles": 2486,
+      "collision_triangles": 2486,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -30,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -30,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "3c34e245b9a8ce963ff2e5ffc22566d6f7087a720543a9d7a9eeb908b9e47c75"
+    },
+    {
+      "mesh": 194,
+      "source_triangles": 412,
+      "collision_triangles": 412,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -6,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -6,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "b861982ab6514136407d03bd42fa89fba069fa04a93f29a04f572a410ff02044"
+    },
+    {
+      "mesh": 195,
+      "source_triangles": 120456,
+      "collision_triangles": 2614,
+      "interface_critical": false,
+      "method": "housing_outer_hull",
+      "topology": [
+        -1437,
+        20651,
+        57
+      ],
+      "collision_topology": [
+        2,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "51552dd2337372976cb4a56f90d269f01e0ed83e69c05c7c90a2636777eca054"
+    },
+    {
+      "mesh": 196,
+      "source_triangles": 724,
+      "collision_triangles": 724,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -16,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -16,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "30b90cbf4d9007f9d0089eb9f3ca7c47c62d1538ac974246e9fe238b69895085"
+    },
+    {
+      "mesh": 197,
+      "source_triangles": 10386,
+      "collision_triangles": 10386,
+      "interface_critical": false,
+      "method": "concave_surface",
+      "topology": [
+        -128,
+        0,
+        0
+      ],
+      "collision_topology": [
+        -128,
+        0,
+        0
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00075,
+      "sha256": "fb523b0aceb9180b3a12eb5f5bf23269f29117ca5ab7179b8fdc459f2c9b1246"
+    },
+    {
+      "mesh": 198,
+      "source_triangles": 2592,
+      "collision_triangles": 2592,
+      "interface_critical": true,
+      "method": "concave_surface",
+      "topology": [
+        -10,
+        0,
+        2
+      ],
+      "collision_topology": [
+        -10,
+        0,
+        2
+      ],
+      "sampled_surface_error_m": 0.0,
+      "bounds_error_m": 0.0,
+      "tolerance_m": 0.00025,
+      "sha256": "cd00147f73c8e54a1d34338a04992f75dc22300d056f36fc908eb6e1d84ccb3b"
+    }
+  ],
+  "assumptions": {
+    "coil_strength_N": [
+      150,
+      100
+    ],
+    "distance_tolerance_m": 0.004,
+    "angle_tolerance_rad": 0.08,
+    "mass_kg": {
+      "head": 1.5,
+      "link": 0.5,
+      "chassis": 20
+    },
+    "real_hardware_calibrated": false,
+    "transmission_ratio_measured": false
+  }
+}

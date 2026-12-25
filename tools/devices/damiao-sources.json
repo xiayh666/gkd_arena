@@ -1,0 +1,125 @@
+[
+  {
+    "key": "dm-j4310",
+    "repository": "https://github.com/dmBots/DM-J4310-2EC",
+    "commit": "db4e8cbba5d106d036db08637e772f3655b5e3f9",
+    "product_page": "https://www.mdmbot.com/index.php?c=show&id=84",
+    "cad": {
+      "url": "https://raw.githubusercontent.com/dmBots/DM-J4310-2EC/db4e8cbba5d106d036db08637e772f3655b5e3f9/models/3d/DM-J4310-2EC-3D-20261130.stp",
+      "path": "models/3d/DM-J4310-2EC-3D-20261130.stp",
+      "sha256": "ee09816e3a784acfabc749866ba104fea9eb163479cc3d5cb003b25235a9597a",
+      "bytes": 57792529
+    },
+    "manual": {
+      "url": "https://raw.githubusercontent.com/dmBots/DM-J4310-2EC/db4e8cbba5d106d036db08637e772f3655b5e3f9/manual/DM-J4310-2EC%20V1.1%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.3%202026-09-14.pdf",
+      "path": "manual/DM-J4310-2EC V1.1 减速电机使用说明书 V1.3 2026-09-14.pdf",
+      "sha256": "ed7c9fc96931beef98b089d512ac5d84a660544bc3cf121be88dd37da62a15f8",
+      "bytes": 12959056
+    },
+    "images": [
+      {
+        "kind": "photo",
+        "url": "https://www.mdmbot.com/uploadfile/202312/54b8296ffe960dc.jpg",
+        "sha256": "6377d131cf7334131fda57b82d83e752100293e516b29bafd1b92d82760ee891",
+        "bytes": 20663,
+        "output": "dm-j4310.jpg"
+      },
+      {
+        "kind": "specifications",
+        "url": "https://www.mdmbot.com/uploadfile/ueditor/image/202609/17893807119fb81d.png",
+        "sha256": "f1b2ed42a43e29769d4174bfa23624791651314f046726922c7c661e1c20bc41",
+        "bytes": 587326,
+        "output": "dm-j4310-specifications.png"
+      },
+      {
+        "kind": "drawing",
+        "url": "https://www.mdmbot.com/uploadfile/ueditor/image/202312/1703908903a44c54.jpg",
+        "sha256": "24108b7826df6b3812bb211f033dcfdc003c9754fe9cb56e7830fb83b6157884",
+        "bytes": 85078,
+        "output": "dm-j4310-drawing.jpg"
+      }
+    ]
+  },
+  {
+    "key": "dm-j4340",
+    "repository": "https://github.com/dmBots/DM-J4340-2EC",
+    "commit": "506c762bc8746808de9fc704f720ff1512e98a4b",
+    "product_page": "https://www.mdmbot.com/index.php?c=show&id=100",
+    "cad": {
+      "url": "https://raw.githubusercontent.com/dmBots/DM-J4340-2EC/506c762bc8746808de9fc704f720ff1512e98a4b/models/3d/DM-J4340-2EC-3D-20261130.stp",
+      "path": "models/3d/DM-J4340-2EC-3D-20261130.stp",
+      "sha256": "7e52427b32725da2317b32bcb42144863ccc87abf60dae7b0c040563827a268d",
+      "bytes": 27847587
+    },
+    "manual": {
+      "url": "https://raw.githubusercontent.com/dmBots/DM-J4340-2EC/506c762bc8746808de9fc704f720ff1512e98a4b/manual/DM-J4340-2EC%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E4%BD%BF%E7%94%A8%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.1%202026-09-08.pdf",
+      "path": "manual/DM-J4340-2EC 减速电机使用说明书 V1.1 2026-09-08.pdf",
+      "sha256": "c5a713856ec911ee49a6736949336eb8d0c51bf03d1000a3da47a4bd0e083f3b",
+      "bytes": 12868210
+    },
+    "images": [
+      {
+        "kind": "photo",
+        "url": "https://www.mdmbot.com/uploadfile/202507/59563ed13c8daf2.jpg",
+        "sha256": "0171461196841759a11241b90e38e4507e6f3947302030d0e58e6e091af37bc1",
+        "bytes": 35361,
+        "output": "dm-j4340.jpg"
+      },
+      {
+        "kind": "specifications",
+        "url": "https://www.mdmbot.com/uploadfile/ueditor/image/202609/17891170979c5b85.png",
+        "sha256": "e8a8405da9cc3f5074955b68242fa96c49e7ef2c65fa2cb2ac854fb6f70ed9c1",
+        "bytes": 378965,
+        "output": "dm-j4340-specifications.png"
+      },
+      {
+        "kind": "drawing",
+        "url": "https://www.mdmbot.com/uploadfile/ueditor/image/202507/1753936132b7995b.png",
+        "sha256": "fd5911a17ad8b31cb0d8f019e03e6aff40fb71100c74ce4a64e9942f81a5d723",
+        "bytes": 194474,
+        "output": "dm-j4340-drawing.png"
+      }
+    ]
+  },
+  {
+    "key": "dm-j8009p",
+    "repository": "https://github.com/dmBots/DM-J8009P-2EC",
+    "commit": "589306f9e3f98039df535f8de89cda1e450b4ba6",
+    "product_page": "https://www.mdmbot.com/index.php?c=show&id=105",
+    "cad": {
+      "url": "https://raw.githubusercontent.com/dmBots/DM-J8009P-2EC/589306f9e3f98039df535f8de89cda1e450b4ba6/models/3d/DM-J8009P-2EC-3D-20261212.stp",
+      "path": "models/3d/DM-J8009P-2EC-3D-20261212.stp",
+      "sha256": "eeeebc4ced0099692182c2eab3d58b5e9db068609cb13658d7227cff554a965c",
+      "bytes": 17961282
+    },
+    "manual": {
+      "url": "https://raw.githubusercontent.com/dmBots/DM-J8009P-2EC/589306f9e3f98039df535f8de89cda1e450b4ba6/manual/DM-J8009P-2EC%20%E5%87%8F%E9%80%9F%E7%94%B5%E6%9C%BA%E8%AF%B4%E6%98%8E%E4%B9%A6%20V1.3%202026-09-10.pdf",
+      "path": "manual/DM-J8009P-2EC 减速电机说明书 V1.3 2026-09-10.pdf",
+      "sha256": "04d504949a5d3cf945e63e1477f249f237e13892f171f8b82bd9fdabe3256b6d",
+      "bytes": 1251809
+    },
+    "images": [
+      {
+        "kind": "photo",
+        "url": "https://www.mdmbot.com/uploadfile/202507/8701dbcf97f9afc.png",
+        "sha256": "0e599238019b1e228cb0c5bb31a37e76f0b9d083c07077cdb02797e0ad6bf4ea",
+        "bytes": 247327,
+        "output": "dm-j8009p.png"
+      },
+      {
+        "kind": "specifications",
+        "url": "https://www.mdmbot.com/uploadfile/ueditor/image/202606/1781768522e6afa8.png",
+        "sha256": "43f742a300038afda9f5ccf1e206f5412edacb5a7b2463a76613531550e8477e",
+        "bytes": 653593,
+        "output": "dm-j8009p-specifications.png"
+      },
+      {
+        "kind": "drawing",
+        "url": "https://www.mdmbot.com/uploadfile/ueditor/image/202606/1781768522c3dbbe.png",
+        "sha256": "7ef254a70f2f96baf940d1405b91161db770a6c38b368a1e52d7f44787f9de05",
+        "bytes": 272636,
+        "output": "dm-j8009p-drawing.png"
+      }
+    ]
+  }
+]

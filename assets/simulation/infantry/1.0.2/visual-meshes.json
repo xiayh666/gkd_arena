@@ -1,0 +1,180 @@
+{
+  "signature": {
+    "chassis": [
+      35171134,
+      1795794669377131313
+    ],
+    "yaw": [
+      6817484,
+      1795794669458136228
+    ],
+    "pitch": [
+      6802734,
+      1795794669539141143
+    ],
+    "fold": [
+      2960784,
+      1795794669614145694
+    ],
+    "wheel_fl": [
+      11695384,
+      1795794669705151216
+    ],
+    "wheel_fr": [
+      10436484,
+      1795794669794156617
+    ],
+    "wheel_bl": [
+      10436484,
+      1795794669881161896
+    ],
+    "wheel_br": [
+      10436484,
+      1795794669971167357
+    ],
+    "armor_front": [
+      684,
+      1795794670019170268
+    ],
+    "armor_left": [
+      684,
+      1795794670065173056
+    ],
+    "armor_back": [
+      684,
+      1795794670112175904
+    ],
+    "armor_right": [
+      684,
+      1795794670161178873
+    ],
+    "vision_camera": [
+      183484,
+      1795794670208181721
+    ],
+    "dji_video_transmitter": [
+      5558334,
+      1795794670262184993
+    ],
+    "pitch_motor": [
+      490984,
+      1795794670310187902
+    ],
+    "pitch_motor_aux": [
+      2785484,
+      1795794670359190871
+    ]
+  },
+  "faces_per_chunk": 30000,
+  "meshes": {
+    "chassis": [
+      "chassis-indexed-0.obj",
+      "chassis-indexed-1.obj",
+      "chassis-indexed-2.obj",
+      "chassis-indexed-3.obj",
+      "chassis-indexed-4.obj",
+      "chassis-indexed-5.obj",
+      "chassis-indexed-6.obj",
+      "chassis-indexed-7.obj",
+      "chassis-indexed-8.obj",
+      "chassis-indexed-9.obj",
+      "chassis-indexed-10.obj",
+      "chassis-indexed-11.obj",
+      "chassis-indexed-12.obj",
+      "chassis-indexed-13.obj",
+      "chassis-indexed-14.obj",
+      "chassis-indexed-15.obj",
+      "chassis-indexed-16.obj",
+      "chassis-indexed-17.obj",
+      "chassis-indexed-18.obj",
+      "chassis-indexed-19.obj",
+      "chassis-indexed-20.obj",
+      "chassis-indexed-21.obj",
+      "chassis-indexed-22.obj",
+      "chassis-indexed-23.obj"
+    ],
+    "yaw": [
+      "yaw-indexed-0.obj",
+      "yaw-indexed-1.obj",
+      "yaw-indexed-2.obj",
+      "yaw-indexed-3.obj",
+      "yaw-indexed-4.obj"
+    ],
+    "pitch": [
+      "pitch-indexed-0.obj",
+      "pitch-indexed-1.obj",
+      "pitch-indexed-2.obj",
+      "pitch-indexed-3.obj",
+      "pitch-indexed-4.obj"
+    ],
+    "fold": [
+      "fold-indexed-0.obj",
+      "fold-indexed-1.obj"
+    ],
+    "wheel_fl": [
+      "wheel_fl-indexed-0.obj",
+      "wheel_fl-indexed-1.obj",
+      "wheel_fl-indexed-2.obj",
+      "wheel_fl-indexed-3.obj",
+      "wheel_fl-indexed-4.obj",
+      "wheel_fl-indexed-5.obj",
+      "wheel_fl-indexed-6.obj",
+      "wheel_fl-indexed-7.obj"
+    ],
+    "wheel_fr": [
+      "wheel_fr-indexed-0.obj",
+      "wheel_fr-indexed-1.obj",
+      "wheel_fr-indexed-2.obj",
+      "wheel_fr-indexed-3.obj",
+      "wheel_fr-indexed-4.obj",
+      "wheel_fr-indexed-5.obj",
+      "wheel_fr-indexed-6.obj"
+    ],
+    "wheel_bl": [
+      "wheel_bl-indexed-0.obj",
+      "wheel_bl-indexed-1.obj",
+      "wheel_bl-indexed-2.obj",
+      "wheel_bl-indexed-3.obj",
+      "wheel_bl-indexed-4.obj",
+      "wheel_bl-indexed-5.obj",
+      "wheel_bl-indexed-6.obj"
+    ],
+    "wheel_br": [
+      "wheel_br-indexed-0.obj",
+      "wheel_br-indexed-1.obj",
+      "wheel_br-indexed-2.obj",
+      "wheel_br-indexed-3.obj",
+      "wheel_br-indexed-4.obj",
+      "wheel_br-indexed-5.obj",
+      "wheel_br-indexed-6.obj"
+    ],
+    "armor_front": [
+      "armor_front-indexed-0.obj"
+    ],
+    "armor_left": [
+      "armor_left-indexed-0.obj"
+    ],
+    "armor_back": [
+      "armor_back-indexed-0.obj"
+    ],
+    "armor_right": [
+      "armor_right-indexed-0.obj"
+    ],
+    "vision_camera": [
+      "vision_camera-indexed-0.obj"
+    ],
+    "dji_video_transmitter": [
+      "dji_video_transmitter-indexed-0.obj",
+      "dji_video_transmitter-indexed-1.obj",
+      "dji_video_transmitter-indexed-2.obj",
+      "dji_video_transmitter-indexed-3.obj"
+    ],
+    "pitch_motor": [
+      "pitch_motor-indexed-0.obj"
+    ],
+    "pitch_motor_aux": [
+      "pitch_motor_aux-indexed-0.obj",
+      "pitch_motor_aux-indexed-1.obj"
+    ]
+  }
+}

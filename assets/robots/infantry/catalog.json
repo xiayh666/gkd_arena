@@ -1,0 +1,125 @@
+{
+  "instance_id": "",
+  "definition_id": "infantry",
+  "version": "1.0.3",
+  "can_buses": [
+    "can0",
+    "can1"
+  ],
+  "serial_ports": [
+    "imu",
+    "referee"
+  ],
+  "programs": [],
+  "motors": [
+    {
+      "name": "left_front_motor",
+      "model": "DJI_M3508",
+      "bus": "can1",
+      "id": 1,
+      "joint": "wheel_bl"
+    },
+    {
+      "name": "right_front_motor",
+      "model": "DJI_M3508",
+      "bus": "can1",
+      "id": 2,
+      "joint": "wheel_fl"
+    },
+    {
+      "name": "left_rear_motor",
+      "model": "DJI_M3508",
+      "bus": "can1",
+      "id": 4,
+      "joint": "wheel_br"
+    },
+    {
+      "name": "right_rear_motor",
+      "model": "DJI_M3508",
+      "bus": "can1",
+      "id": 3,
+      "joint": "wheel_fr"
+    },
+    {
+      "name": "gimbal_yaw_motor",
+      "model": "DJI_GM6020",
+      "bus": "can0",
+      "id": 1,
+      "joint": "gimbal_yaw"
+    },
+    {
+      "name": "gimbal_pitch_motor",
+      "model": "DJI_GM6020",
+      "bus": "can0",
+      "id": 2,
+      "joint": "gimbal_pitch"
+    },
+    {
+      "name": "gimbal_pitch_aux_motor",
+      "model": "DJI_GM6020",
+      "bus": "can0",
+      "id": 3,
+      "joint": "gimbal_fold"
+    },
+    {
+      "name": "left_friction",
+      "model": "DJI_M3508",
+      "bus": "can0",
+      "id": 1,
+      "joint": "friction_left"
+    },
+    {
+      "name": "right_friction",
+      "model": "DJI_M3508",
+      "bus": "can0",
+      "id": 2,
+      "joint": "friction_right"
+    },
+    {
+      "name": "trigger",
+      "model": "DJI_M2006",
+      "bus": "can0",
+      "id": 3,
+      "joint": "trigger"
+    }
+  ],
+  "imus": [
+    {
+      "name": "gimbal",
+      "serial_port": "imu"
+    }
+  ],
+  "remotes": [
+    {
+      "name": "terminal",
+      "serial_port": "referee"
+    }
+  ],
+  "visual": {
+    "url": "/assets/robots/infantry-webots-01f1af6d73eacc98.glb",
+    "poster": "/assets/robots/infantry.webp",
+    "triangles": 2075533,
+    "source_sha256": "f684684d266f96836f8721b3b5e144f3a95d1e7b7707f4fa3f71c5efb47f660e",
+    "up_axis": "Z",
+    "nodes": [
+      "chassis",
+      "armor_front",
+      "armor_left",
+      "armor_back",
+      "armor_right",
+      "wheel_fl",
+      "wheel_fr",
+      "wheel_bl",
+      "wheel_br",
+      "yaw",
+      "pitch_motor_aux",
+      "fold",
+      "pitch_motor",
+      "pitch",
+      "vision_camera",
+      "dji_video_transmitter"
+    ],
+    "model_revision": "8979d451deec9b8e",
+    "source_kind": "webots_proto"
+  }
+}

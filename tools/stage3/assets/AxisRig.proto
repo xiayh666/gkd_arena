@@ -1,0 +1,36 @@
+#VRML_SIM R2025a utf8
+PROTO AxisRig [
+ field SFVec3f translation 0 0 0
+ field SFRotation rotation 0 0 1 0
+ field SFString name "axis-rig"
+ field SFString controller "<none>"
+ field MFString controllerArgs []
+]
+{
+Robot {
+ translation IS translation
+ rotation IS rotation
+ name IS name
+ controller IS controller
+ controllerArgs IS controllerArgs
+ children [
+  Shape { geometry Box { size 0.2 0.2 0.2 } }
+  HingeJoint {
+   jointParameters HingeJointParameters { axis 0 0 1 dampingConstant 0.1 }
+   device [ RotationalMotor { name "axis" maxTorque 5 maxVelocity 20 }
+            PositionSensor { name "axis_sensor" } ]
+   endPoint Solid {
+    translation 0.2 0 0
+    children [ Shape { appearance PBRAppearance { baseColor 0.3 0.5 0.8 }
+                       geometry Box { size 0.4 0.05 0.05 } }
+               InertialUnit { name "gimbal_imu" }
+               Gyro { name "gimbal_gyro" } ]
+    boundingObject Box { size 0.4 0.05 0.05 }
+    physics Physics { density -1 mass 1 }
+   }
+  }
+ ]
+ boundingObject Box { size 0.2 0.2 0.2 }
+ physics Physics { density -1 mass 100 }
+}
+}

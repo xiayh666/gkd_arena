@@ -1,0 +1,19 @@
+[
+ {"id":"dji_grouped","name":"DJI 分组 CAN","command_mode":"torque","command_unit":"原始计数","fields":[
+  {"key":"command_ids","label":"控制帧 ID","kind":"can_ids","min":0,"max":2047},
+  {"key":"feedback_base","label":"反馈帧基址","kind":"can_id","min":0,"max":2047},
+  {"key":"max_id","label":"最大设备 ID","kind":"integer","min":1,"max":255},
+  {"key":"encoder_counts","label":"编码器每圈计数","kind":"integer","min":1,"max":65536},
+  {"key":"temperature","label":"反馈温度","unit":"°C","kind":"integer","min":0,"max":255}]},
+ {"id":"float_velocity","name":"浮点速度 CAN","command_mode":"velocity","command_unit":"rad/s","fields":[
+  {"key":"command_base","label":"控制帧基址","kind":"can_id","min":0,"max":2032,"default":0},
+  {"key":"max_id","label":"最大设备 ID","kind":"integer","min":1,"max":15},
+  {"key":"position_range_rad","label":"位置反馈范围","unit":"rad","kind":"number","min":0,"exclusive_min":true},
+  {"key":"velocity_range_rad_s","label":"速度反馈范围","unit":"rad/s","kind":"number","min":0,"exclusive_min":true},
+  {"key":"torque_range_nm","label":"力矩反馈范围","unit":"N·m","kind":"number","min":0,"exclusive_min":true},
+  {"key":"temperature","label":"反馈温度","unit":"°C","kind":"integer","min":0,"max":255}]},
+ {"id":"a0_current","name":"A0 电流 CAN","command_mode":"torque","command_unit":"原始计数","fields":[
+  {"key":"address_base","label":"收发帧基址","kind":"can_id","min":0,"max":2047},
+  {"key":"max_id","label":"最大设备 ID","kind":"integer","min":1,"max":255},
+  {"key":"temperature","label":"反馈温度","unit":"°C","kind":"integer","min":0,"max":255}]}
+]
