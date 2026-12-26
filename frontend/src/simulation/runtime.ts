@@ -238,14 +238,15 @@ export class BrowserSimulation implements LiveView {
       }
     });
   }
-  program = async(path:string)=>{
+  program = async(path:string, signal?: AbortSignal)=>{
     const match = /^robots\/([a-zA-Z0-9_-]+)\/programs\/(heavyctrl|roboctrl|navigation)\/(start|stop|restart)$/.exec(path);
     if (!match) throw Error('不支持的程序操作');
     const [,instance,control,action] = match;
     const nav=control==='navigation';
     if(!this.input.document.robots.some(r=>r.id===instance && (nav?r.lidar:r.control===control)))
       throw Error('程序与当前实例不匹配');
-    await this.call(instance,nav?'navigation-program':'program',action,AbortSignal.timeout(2500));
+    await this.call(instance,nav?'navigation-program':'program',action,
+      signal ? AbortSignal.any([signal, AbortSignal.timeout(2500)]) : AbortSignal.timeout(2500));
     const program = this.programs.get(instance);
     if (program && action==='restart') ++program[nav?'navigationRestarts':'restarts'];
     this.change();

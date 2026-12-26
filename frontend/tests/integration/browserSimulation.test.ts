@@ -161,3 +161,38 @@ test('unmount during the debounce releases a preloaded worker without preparing 
   expect(workers[0].terminate).toHaveBeenCalledOnce();
   expect(modules.close).toHaveBeenCalledOnce();
 });
+
+test('a page restored from the back-forward cache owns a new module set and stays stopped', async () => {
+  const {result, unmount} = open();
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  act(() => { result.current.start(); });
+  workers[0].firstFrame();
+  act(() => { window.dispatchEvent(new Event('pagehide')); });
+  expect(modules.close).toHaveBeenCalledOnce();
+  act(() => { result.current.start(); });
+  expect(workers).toHaveLength(1);
+  act(() => { window.dispatchEvent(new Event('pageshow')); });
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(workers).toHaveLength(2);
+  expect(workers[1].postMessage).toHaveBeenCalledExactlyOnceWith({
+    type:'prepare', document:expect.objectContaining({id:'practice'}),
+  });
+  expect(result.current.locked).toBe(false);
+  unmount();
+  expect(workers[1].terminate).toHaveBeenCalledOnce();
+  expect(modules.close).toHaveBeenCalledTimes(2);
+});
+
+test('a change of project with the same scene id still retires the previous run', async () => {
+  const {result, rerender} = open();
+  act(() => { result.current.start(); });
+  workers[0].firstFrame();
+  const next = infantryScene();
+  next.editor.workspace.id = 'different';
+  rerender(next);
+  expect(result.current.session).toBeUndefined();
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
+  expect(modules.close).toHaveBeenCalledOnce();
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(workers[1].postMessage).toHaveBeenCalledOnce();
+});
