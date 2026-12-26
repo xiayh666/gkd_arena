@@ -3,36 +3,8 @@ import * as Effect from "effect/Effect";
 import { loadPage, watchLibrary, type Library } from "./repository";
 import { observe } from "./transport";
 
-export type FileEntry = {
-  name: string; filename: string; size: number; sha256: string; format: string;
-  group: string; resource: string; resource_name: string; version: string; download_url: string;
-};
-export type Pack = {
-  id: string; name: string; version: string; category: string; description: string; icon: string;
-  requires: string[]; tags: string[]; formats: string[]; size: number; file_count: number;
-  url: string; download_url: string; files_url: string; match?: FileEntry; series: string;
-};
-export type Page<T> = {
-  revision: string; items: T[]; limit: number; offset: number; total: number;
-  facets: { categories?: string[]; formats: string[]; groups?: string[]; tags?: string[] };
-};
-export type Revision = { id: string; published: string; packages: number };
-export type Status = {
-  state: "ready" | "empty" | "degraded";
-  current: string;
-  started: string;
-  revisions: Revision[];
-  objects: number; unavailable: number; bytes: number;
-  disk: { total: number; available: number; reserve: number };
-  active: number; limit: number; downloads: number; sent: number;
-};
-export type Snapshot = {
-  revision: string;
-  packs: Pack[];
-  byId: Map<string, Pack>;
-  bytes: number;
-  files: number;
-};
+import type {Collection, Page, Pack, Snapshot, FileEntry} from "./contracts";
+export {files, packs, type FileEntry, type Page, type Pack, type Snapshot, type Revision, type Status} from "./contracts";
 
 export const count = (n: number) => n.toLocaleString("zh-CN");
 export const date = (value: string) => new Date(value).toLocaleString("zh-CN", { hour12: false });
@@ -60,14 +32,14 @@ export function withDependencies(pack: Pack, snapshot: Snapshot) {
   return Array.from(selected);
 }
 
-export function usePage<T>(path: string, delay = 0, all = false) {
+export function usePage<T>(source: Collection<T>, path: string, delay = 0, all = false) {
   const [result, setResult] = useState<{ path: string; data?: Page<T>; failed?: boolean }>();
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!path) return;
-    const task = Effect.delay(Effect.timeout(loadPage<T>(path, all), 15_000), delay);
+    const task = Effect.delay(Effect.timeout(loadPage(source, path, all), 15_000), delay);
     return observe(task, data => setResult({data, path}), () => setResult({failed: true, path}));
-  }, [path, delay, retry, all]);
+  }, [source, path, delay, retry, all]);
   return {
     data: result?.path === path ? result.data : undefined,
     failed: result?.path === path && result.failed,

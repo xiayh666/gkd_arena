@@ -1,19 +1,21 @@
 import * as Effect from "effect/Effect";
-import type {Page, Pack, Snapshot, Status} from "./catalog";
-import {checked} from "./transport";
+import {page, packs as resources, status as statusSchema,
+  type Collection, type FileEntry, type Page, type Snapshot, type Status} from "./contracts";
+import {checked, json, read, StoreError} from "./transport";
 
-const json = <T>(path: string) => checked<T>(path, response => response.json());
-const invalid = () => Effect.fail(Error("资源清单版本或分页信息不一致"));
+const invalid = () => Effect.fail(new StoreError({reason:"revision", message:"资源清单版本或分页信息不一致"}));
 
-export function loadPage<T>(path: string, all = false) {
+export function loadPage<T>(source: Collection<T>, path: string, all = false) {
+  const schema = page(source.item);
   return Effect.gen(function*() {
     const url = new URL(path, "https://store.invalid");
-    const first = yield* json<Page<T>>(path);
+    const first = yield* json(path, schema);
     const revision = url.searchParams.get("revision") || first.revision;
     const offset = Number(url.searchParams.get("offset") || 0);
     const valid = (page: Page<T>, start: number) =>
       page.revision === revision && page.offset === start && page.total === first.total &&
-      Number.isSafeInteger(page.total) && page.total >= 0 && Array.isArray(page.items) &&
+      page.limit === first.limit && page.items.length <= page.limit &&
+      page.items.every(item => source.belongsTo(item, revision)) &&
       (start >= page.total ? page.items.length === 0 :
         page.items.length > 0 && start + page.items.length <= page.total);
     if (!valid(first, offset)) return yield* invalid();
@@ -24,7 +26,7 @@ export function loadPage<T>(path: string, all = false) {
     while (offset + items.length < first.total) {
       const start = offset + items.length;
       url.searchParams.set("offset", String(start));
-      const page = yield* json<Page<T>>(url.pathname + url.search);
+      const page = yield* json(url.pathname + url.search, schema);
       if (!valid(page, start)) return yield* invalid();
       items.push(...page.items);
     }
@@ -34,7 +36,7 @@ export function loadPage<T>(path: string, all = false) {
 
 function snapshotFor(revision: string) {
   return Effect.gen(function*() {
-    const packs = revision ? (yield* loadPage<Pack>(
+    const packs = revision ? (yield* loadPage(resources,
       "/api/v1/resources?limit=200&revision=" + encodeURIComponent(revision), true)).items : [];
     const byId = new Map(packs.map(pack => [pack.id, pack]));
     if (byId.size !== packs.length || packs.some(p => !Array.isArray(p.requires) || p.requires.some(id => !byId.has(id))))
@@ -51,12 +53,34 @@ export type Library = { status: Status; snapshot: Snapshot; requested: string };
 
 export function loadLibrary(requested: string, cached?: Snapshot) {
   return Effect.gen(function*() {
-    const status = yield* json<Status>("/api/v1/status");
-    const revision = status.revisions.some(r => r.id === requested) ? requested : status.current;
+    const status = yield* json("/api/v1/status", statusSchema);
+    const revisions = new Map(status.revisions.map(r => [r.id, r]));
+    if (revisions.size !== status.revisions.length || (status.current && !revisions.has(status.current)) ||
+        (status.state === "ready" && !status.current)) return yield* invalid();
+    const revision = revisions.has(requested) ? requested : status.current;
     const snapshot = cached?.revision === revision ? cached : yield* snapshotFor(revision);
+    if (revision && revisions.get(revision)?.packages !== snapshot.packs.length) return yield* invalid();
     return {status, snapshot, requested};
   });
 }
+
+export const previewBytes = Effect.fn("Store.previewBytes")(function*(file: FileEntry) {
+  const data = yield* checked(file.download_url, reply => reply.arrayBuffer());
+  if (data.byteLength !== file.size)
+    return yield* Effect.fail(new StoreError({reason:"size", message:"预览模型大小与清单不一致"}));
+  return data;
+});
+
+export const tryRequest = (path: string) => Effect.timeout(Effect.suspend(() => {
+  const start = performance.now();
+  return read(path, async res => {
+    const body = JSON.stringify(await res.json(), null, 2);
+    return {
+      ok: res.ok, status: "HTTP " + res.status + " · " + Math.round(performance.now() - start) + " ms",
+      body: body.length > 10000 ? body.slice(0, 10000) + "\n… 仅显示前 10,000 个字符" : body
+    };
+  });
+}), 15_000);
 
 // Wake early when a hidden tab becomes visible. There is only one loop, so
 // the timer and visibility event can never initiate overlapping refreshes.

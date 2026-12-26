@@ -1,5 +1,5 @@
-import * as Effect from "effect/Effect";
-import { observe, read } from "./transport";
+import { observe } from "./transport";
+import { tryRequest } from "./repository";
 import { useEffect, useState } from "react";
 import {
   Alert, Box, Button, Chip, IconButton, MenuItem, Paper, Stack, TextField, Tooltip, Typography
@@ -54,19 +54,11 @@ function TryRequest({ path }: { path: string }) {
   const example = examples(path)[language];
   useEffect(() => {
     if (!attempt) return;
-    const start = performance.now();
-    const request = read(path, async res => {
-      const body = JSON.stringify(await res.json(), null, 2);
-      return {
-        ok: res.ok, status: "HTTP " + res.status + " · " + Math.round(performance.now() - start) + " ms",
-        body: body.length > 10000 ? body.slice(0, 10000) + "\n… 仅显示前 10,000 个字符" : body
-      };
-    });
     const finish = (value: NonNullable<typeof response>) => {
       setResponse(value);
       setBusy(false);
     };
-    return observe(Effect.timeout(request, 15_000), finish, () =>
+    return observe(tryRequest(path), finish, () =>
       finish({ok: false, status: "请求失败，请检查服务后重试。", body: ""}));
   }, [attempt, path]);
   return <Stack spacing={1.5}>

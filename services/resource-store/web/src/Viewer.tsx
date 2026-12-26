@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
-import { checked, io, observe } from "./transport";
+import { io, observe } from "./transport";
+import { previewBytes } from "./repository";
 import { useEffect, useRef, useState } from "react";
 import { Box, Button, IconButton, LinearProgress, Tooltip, Typography } from "@mui/material";
 import { RotateCcw } from "lucide-react";
@@ -94,7 +95,7 @@ export default function Viewer({ file }: { file: FileEntry }) {
     controls.addEventListener("change", render);
     setState("loading");
     const preview = Effect.scoped(Effect.gen(function*() {
-      const bytes = yield* checked(file.download_url, reply => reply.arrayBuffer());
+      const bytes = yield* previewBytes(file);
       // Decoders cannot cancel mid-parse. Acquire and register release as a
       // single step so a late model is disposed without touching the renderer.
       const model = yield* Effect.acquireRelease(io(() => decode(bytes, file.format)),

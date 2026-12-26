@@ -4,7 +4,7 @@ import {
   Paper, Stack, TextField, Tooltip, Typography
 } from "@mui/material";
 import { Box as Cube, Download, File, Search } from "lucide-react";
-import { absolute, count, previewable, size, usePage, type FileEntry } from "./catalog";
+import { absolute, count, previewable, size, usePage, files, type FileEntry } from "./catalog";
 import { CopyButton, Empty } from "./common";
 
 export function FileList({ path, onOpen, inside = false }: {
@@ -24,7 +24,7 @@ export function FileList({ path, onOpen, inside = false }: {
   const limit = inside ? 30 : 20;
   target.searchParams.set("limit", String(limit));
   target.searchParams.set("offset", String((page - 1) * limit));
-  const { data, failed, retry } = usePage<FileEntry>(target.pathname + target.search,
+  const { data, failed, retry } = usePage(files, target.pathname + target.search,
     query || target.searchParams.get("q") ? 160 : 0);
   const [filters, setFilters] = useState<{ groups?: string[]; formats: string[] }>({ formats: [] });
   useEffect(() => {

@@ -7,7 +7,7 @@ import {
   ArrowDownWideNarrow, Bot, Boxes, Check, ChevronDown, ChevronRight, Cpu, Download, FileDown,
   FlaskConical, Map as FieldIcon, PackageOpen, Search, SlidersHorizontal, Star, X
 } from "lucide-react";
-import { type FileEntry, type Pack, type Snapshot, count, size, usePage } from "./catalog";
+import { type FileEntry, type Pack, type Snapshot, count, size, usePage, packs as resources } from "./catalog";
 import { Batch, type BatchSelection } from "./Batch";
 import { SavedFilters } from "./SavedFilters";
 import { Badge, Empty } from "./common";
@@ -129,7 +129,7 @@ export function Packages({ snapshot, current, requested, favoritesOnly }: {
   if (category) params.set("category", category);
   const filtered = !!(query.trim() || tags.length || category || formats.length);
   const searchPath = filtered || sort !== "default" ? "/api/v1/resources?limit=200&" + params : "";
-  const search = usePage<Pack>(!files ? searchPath : "", query ? 180 : 0, true);
+  const search = usePage(resources, !files ? searchPath : "", query ? 180 : 0, true);
   const results = searchPath ? search.data?.items : packs;
   const groups = useMemo(() => {
     const rows = new Map<string, Pack[]>();
