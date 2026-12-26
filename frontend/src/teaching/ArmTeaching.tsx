@@ -1,10 +1,9 @@
-import * as Effect from 'effect/Effect';
-import {lifetime} from '../core/lifetime';
-import {benchPost, motionSettings, openBench, type Bench} from './bench';
+import {useScoped} from '../ui/useScoped';
+import {benchPost, motionSettings, openBench} from './bench';
 import {sample as watchSamples} from '../core/sampling';
 import {workspaceResponse} from '../downloads/workspace';
 import {headGoal,headPose,seat} from './heavy-head';
-import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Box,Button,Switch,Stack,Typography,Dialog,IconButton,ToggleButtonGroup,ToggleButton} from '@mui/material';
 import {Crosshair,RotateCcw,Move3d,Rotate3d,Play,Square,X,ChevronDown,ChevronUp} from 'lucide-react';
 import {Euler,Quaternion,Vector3} from 'three';
@@ -105,7 +104,6 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   return active.length?[active.join('、')+label]:[];
  });
  if(!calibration?.damping&&calibration?.wristDamping)trialSummary.push('腕低速阻尼');
- const bench = useRef<Bench>();
  const [busy,setBusy]=useState(false);
  const [controlError,setControlError]=useState('');
  const phase=calibration?.phase;
@@ -118,13 +116,8 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
    failure: () => setControlError('控制请求失败，请检查台架状态'),
   });
  }
- useLayoutEffect(() => {
-  if (!real) return;
-  return lifetime(Effect.gen(function*() {
-   bench.current = yield* openBench(benchPost, {busy:setBusy, lost:() => setSample(null)});
-   yield* Effect.addFinalizer(() => Effect.sync(() => { bench.current = undefined; }));
-  }));
- }, [real]);
+ const bench = useScoped(() => real
+  ? openBench(benchPost, {busy:setBusy, lost:() => setSample(null)}) : undefined, [real]);
  const stamp=useRef(0);
  const stop=(message='已停止')=>{run.current=null;setRunning(false);setStatus(message);};
  useEffect(()=>{
@@ -529,14 +522,8 @@ function MotionLimit({label,path,unit,min,max,value,online,local}:{
   const timer=window.setTimeout(()=>setDraft(null),500);
   return ()=>window.clearTimeout(timer);
  },[draft,value,online]);
- const write = useRef<(value:number) => void>();
- useLayoutEffect(() => {
-  if (local || !online) return;
-  return lifetime(Effect.gen(function*() {
-   write.current = yield* motionSettings(path, () => { setFailed(true); setDraft(null); });
-   yield* Effect.addFinalizer(() => Effect.sync(() => { write.current = undefined; }));
-  }));
- }, [path, !!local, online]);
+ const write = useScoped(() => local || !online ? undefined :
+  motionSettings(path, () => { setFailed(true); setDraft(null); }), [path, !!local, online]);
  function change(next:number) {
   if (local) { local(path, next); return; }
   setDraft(next);

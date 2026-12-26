@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {lifetime, listen} from '../core/lifetime';
 import {offlineEditor} from '../simulation/engine';
 import {useCallback,useEffect,useMemo,useState,useSyncExternalStore} from 'react';
 import type {Model} from 'flexlayout-react';
@@ -30,11 +32,11 @@ export function useDebugTools(project:string,catalog:Catalog|null,layout:Model,i
   const link=useMemo(()=>new AgentLink(registry.scope,device),[sshScope]);
   const status=useSyncExternalStore(link.subscribe,link.snapshot);
   const connected=status.phase==='connected';
-  useEffect(()=>{
-    const leave=()=>link.disconnect();
-    window.addEventListener('pagehide',leave);
-    return ()=>{window.removeEventListener('pagehide',leave);leave();};
-  },[link]);
+  useEffect(() => lifetime(Effect.gen(function*() {
+    const leave = () => link.disconnect();
+    yield* Effect.addFinalizer(() => Effect.sync(leave));
+    yield* listen(window, 'pagehide', leave);
+  })), [link]);
   const inputs:Input[]=instances.flatMap(r=>{
     if(!r.definition)return [];
     const isolation=r.runtime?.environment_running?r.runtime.isolation:undefined;

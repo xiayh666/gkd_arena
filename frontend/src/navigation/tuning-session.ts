@@ -29,7 +29,7 @@ function load(options: Options) {
 }
 
 export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: Options) {
-  const delay = yield* FiberHandle.makeRuntime();
+  const delay = yield* FiberHandle.makeRuntime<never>();
   let stored = load(options);
   let draft = tuningDraft(stored ?? mppiDefaults);
   let phase: Phase = '下次导航使用';

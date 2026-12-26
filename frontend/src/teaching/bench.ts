@@ -34,7 +34,7 @@ interface Result {
 // command on mount, retry a rejected command, or start on a state read.
 export function openBench(send: BenchSend, feedback: Feedback) {
   return Effect.gen(function*() {
-    const command = yield* FiberHandle.makeRuntime();
+    const command = yield* FiberHandle.makeRuntime<never>();
     const pulse = yield* FiberSet.makeRuntime();
     let generation = 0, sending = false, pending = false;
     const busy = (value: boolean) => { pending = value; feedback.busy(value); };

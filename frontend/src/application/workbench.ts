@@ -73,7 +73,7 @@ const makeWorkbench = Effect.gen(function*() {
   // The scope owns the link listener, the poller and all in-flight reads.
   // An online event only retries a failed directory read, never a command.
   if (hosted) {
-    const linkChanged = yield* FiberHandle.makeRuntime();
+    const linkChanged = yield* FiberHandle.makeRuntime<never>();
     const changed = () => {
       const link = host.link.snapshot();
       linkChanged(Effect.gen(function*() {
@@ -95,7 +95,7 @@ const makeWorkbench = Effect.gen(function*() {
     if (hosted) return false;
     // Reserve before invoking the transport. Only an explicit stop can
     // supersede the desktop's pending start, including during job polling.
-    const accepted = yield* SubscriptionRef.modify(state, before => {
+    const accepted = yield* SubscriptionRef.modify(state, (before): [boolean, Snapshot] => {
       const stopping = path === 'scene/stop' && before.status?.capabilities?.includes('webots_physics')
         && before.status.scene.phase === 'starting' && before.command !== 'cancelling';
       if (before.connection !== 'online' || (before.command && !stopping)) return [false, before];

@@ -33,9 +33,9 @@ function inputFor({draft, workspace, saved, catalog}: SimulationSource) {
 // preloaded worker is either retired here or handed to exactly one run.
 export function openSimulation(host: SimulationHost) {
   return Effect.gen(function*() {
-    const preload = yield* FiberHandle.makeRuntime();
-    const prepare = yield* FiberHandle.makeRuntime();
-    const command = yield* FiberHandle.makeRuntime();
+    const preload = yield* FiberHandle.makeRuntime<never>();
+    const prepare = yield* FiberHandle.makeRuntime<never>();
+    const command = yield* FiberHandle.makeRuntime<never>();
     let modules: Modules | undefined;
     let idle: Worker | undefined;
     let active: BrowserSimulation | undefined;
