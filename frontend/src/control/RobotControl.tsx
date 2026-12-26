@@ -1,5 +1,5 @@
 import * as Effect from 'effect/Effect';
-import {remoteLease} from './lease';
+import {remoteClient, remoteSession, timedOut, type RemoteState} from './remote';
 import {observe} from '../core/tasks';
 import {lifetime, listen} from '../core/lifetime';
 import {sample} from '../core/sampling';
@@ -8,15 +8,13 @@ import {armJoints as armNames} from '../robots/robot-definition';
 import type {Definition} from '../api';
 import ArmTeaching,{teachingFrame,type TeachingRun} from '../teaching/ArmTeaching';
 import {controlValues} from './robot-control-input';
-import {memo,useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode,type RefObject} from 'react';
+import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode,type RefObject} from 'react';
 import {Box,Button,Stack,Typography,ToggleButton,ToggleButtonGroup,Tooltip} from '@mui/material';
 import {Radio,LockOpen,Unplug,ArrowUp,ArrowDown,ArrowLeft,ArrowRight,Magnet} from 'lucide-react';
 import {useNotifications} from '../ui/notifications';
 const neutral=()=>[0,0,0,0,0,2,2,0,0,0,0,0,0];
 const keyMap:Record<string,string>={KeyW:'w',KeyS:'s',KeyA:'a',KeyD:'d',KeyQ:'ArrowLeft',KeyE:'ArrowRight',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',ShiftLeft:'fast',ShiftRight:'fast',ControlLeft:'slow',ControlRight:'slow'};
 const keyFor=(event:KeyboardEvent)=>keyMap[event.code]||({w:'w',s:'s',a:'a',d:'d',q:'ArrowLeft',e:'ArrowRight',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',Shift:'fast',Control:'slow'} as Record<string,string>)[event.key.length===1?event.key.toLowerCase():event.key];
-const timedOut=(error:unknown)=>error instanceof Error&&(error.name==='TimeoutError'||/timeout|timed out|超时|lease expired or revoked/i.test(error.message));
-type Session={lease:string;sequence:number;timer:number;armStart:number;armEnd:number;initializing?:boolean};
 // A page is an explicit operator: no automatic claim, unlock, reconnect or rearm.
 type Props={
  response?:typeof workspaceResponse;
@@ -65,16 +63,11 @@ export default function RobotControl({
  };
  const sources=useRef(new Map<string,string>());
  const release = useRef<() => void>();
- const session=useRef<Session|null>(null),held=useRef(new Set<string>()),epoch=useRef(0),alive=useRef(true),panel=useRef<HTMLDivElement>(null);
- const endpoint='/api/v1/robots/'+encodeURIComponent(robot)+'/remotes/'+encodeURIComponent(receiver);
- const send=useCallback(async(body:object)=>{
-  const reply=await response(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),keepalive:true,signal:AbortSignal.timeout(1000)});
-  const result=await reply.json();if(!reply.ok)throw Error(result.message||'遥控输入被拒绝');return result as {lease?:string;armed?:boolean;initializing?:boolean};
- },[endpoint,response]);
+ const session=useRef<RemoteState|null>(null),held=useRef(new Set<string>()),epoch=useRef(0),alive=useRef(true),panel=useRef<HTMLDivElement>(null);
+ const send = useMemo(() => remoteClient(response, robot, receiver), [response, robot, receiver]);
  const stop=useCallback(()=>{
   teaching.current=null;magnetRef.current=0;if(alive.current)setMagnetMask(0);
-  epoch.current++;sources.current.clear();held.current.clear();if(alive.current)setPressed([]);const current=session.current;session.current=null;
-  if (current) clearTimeout(current.timer);
+  epoch.current++;sources.current.clear();held.current.clear();if(alive.current)setPressed([]);session.current=null;
   release.current?.();
   release.current = undefined;
   if(alive.current){setConnected(false);setClaiming(false);setGesture('idle');}
@@ -103,39 +96,21 @@ export default function RobotControl({
   const currentEpoch = ++epoch.current;
   setInterrupted(false);
   setClaiming(true);
-  const sessionTask = Effect.scoped(Effect.gen(function*() {
-   const lease = yield* remoteLease(send, beforeClaim);
-   if (epoch.current !== currentEpoch || !alive.current) return;
-   begin(lease);
-   yield* Effect.never;
-  }));
-  release.current = observe(sessionTask, {
-   success: () => {},
-   failure(error) {
+  const sessionTask = Effect.scoped(remoteSession(send, {
+   ready(current) {
     if (epoch.current !== currentEpoch || !alive.current) return;
-    release.current = undefined;
+    session.current = current;
+    setConnected(true);
     setClaiming(false);
-    if (timedOut(error)) setInterrupted(true);
-    else notify(error.message || '接管失败', 'error');
+    unlock();
    },
-  });
- }
- function begin(lease: string) {
-   const current: Session = {lease, sequence:0, timer:0, armStart:0, armEnd:0};
-   session.current = current;
-   setConnected(true);
-   setClaiming(false);
-   unlock();
-   // Keep publishing fresh samples when one response is slow. No queue:
-   // the receiver accepts only increasing sequence numbers for this lease.
-   let inFlight=0,lastAck=performance.now();
-   const interrupt=()=>{stop();setInterrupted(true);};
-   const tick=async()=>{
-    if(session.current!==current)return;
-    const now=performance.now();
-    if(now-lastAck>=300){interrupt();return;}
-    current.timer=window.setTimeout(()=>void tick(),20);
-    if(inFlight>=3)return;
+   gesture: setGesture,
+   failed(message) {
+    stop();
+    if (message) notify(message, 'error');
+    else setInterrupted(true);
+   },
+   sample(now, current) {
     const values=now<current.armEnd?neutral():controlValues(held.current,scaleRef.current);
     if(now>=current.armStart&&now<current.armEnd){values[4]=-660;if(profile==='dual_arm')values[11]=1;}
     if(!yawEnabledRef.current)values[0]=0;
@@ -160,27 +135,19 @@ export default function RobotControl({
      }
     }
     if(profile==='dual_arm')values[9]=magnetRef.current;
-    const sequence=++current.sequence;
-    inFlight++;
-    try{
-     const reply=await send({action:'send',lease:current.lease,sequence,values});
-     if(session.current===current && current.armEnd && now>=current.armEnd){
-      current.initializing=reply.initializing;
-      if(reply.armed!==false)setGesture(reply.initializing?'centering':'sent');
-      else if(now-current.armEnd>250){interrupt();return;}
-     }
-     lastAck=Math.max(lastAck,now);
-    }catch(e){
-     if(session.current!==current)return;
-     const message=e instanceof Error?e.message:'';
-     // A newer sample can reach the receiver first. Discard the older one.
-     if(message==='remote sequence must increase'&&sequence<current.sequence)return;
-     if(message==='runtime is busy'||(e instanceof Error&&e.name==='TimeoutError'))return;
-     if(timedOut(e)){interrupt();return;}
-     stop();notify(message||'遥控连接已断开','error');
-    }finally{inFlight--;}
-   };
-   current.timer = window.setTimeout(() => void tick(), 0);
+    return values;
+   },
+  }, beforeClaim));
+  release.current = observe(sessionTask, {
+   success: () => {},
+   failure(error) {
+    if (epoch.current !== currentEpoch || !alive.current) return;
+    release.current = undefined;
+    setClaiming(false);
+    if (timedOut(error)) setInterrupted(true);
+    else notify(error.message || '接管失败', 'error');
+   },
+  });
  }
  function unlock(){teaching.current=null;magnetRef.current=0;setMagnetMask(0);const current=session.current;if(!current)return;sources.current.clear();held.current.clear();setPressed(current=>current.length?[]:current);focusPanel();setGesture('sending');current.armStart=performance.now()+200;current.armEnd=current.armStart+300;}
  const press=useCallback((key:string,down:boolean,source=key)=>{

@@ -1,7 +1,10 @@
+import * as Effect from 'effect/Effect';
+import {lifetime} from '../core/lifetime';
+import {benchPost, motionSettings, openBench, type Bench} from './bench';
 import {sample as watchSamples} from '../core/sampling';
 import {workspaceResponse} from '../downloads/workspace';
 import {headGoal,headPose,seat} from './heavy-head';
-import {useEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Box,Button,Switch,Stack,Typography,Dialog,IconButton,ToggleButtonGroup,ToggleButton} from '@mui/material';
 import {Crosshair,RotateCcw,Move3d,Rotate3d,Play,Square,X,ChevronDown,ChevronUp} from 'lucide-react';
 import {Euler,Quaternion,Vector3} from 'three';
@@ -67,17 +70,19 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   ?referenceAngle(alignment.index,Number(readings[0]),Number(readings[1])):null;
  const valid=alignment&&feedback&&measured!==null&&measured>=feedback.axes[alignment.index].min_rad-1e-8&&measured<=feedback.axes[alignment.index].max_rad+1e-8;
  const [saved,setSaved]=useState('');
- async function saveAxis(reset:boolean){
+ function saveAxis(reset:boolean){
   if(!alignment)return;
   if(!reset&&!valid)return;
   const {index,raw}=alignment;
   const axis=feedback!.axes[index];
   const angle=Math.max(axis.min_rad,Math.min(axis.max_rad,measured??0));
-  try{
-   await postReal('/align',[index,reset?null:angle,raw]);
-   setSaved(names[index]+(reset?'已恢复默认':'已保存')+'，重启菜单 4 生效');
-   setAlignment(null);
-  }catch{setSaved('保存失败，请保持静止并重新选择轴');}
+  bench.current?.align(index, reset ? null : angle, raw, {
+   success() {
+    setSaved(names[index]+(reset?'已恢复默认':'已保存')+'，重启菜单 4 生效');
+    setAlignment(null);
+   },
+   failure: () => setSaved('保存失败，请保持静止并重新选择轴'),
+  });
  }
  const [simLimits,setSimLimits]=useState(teachingDefaults);
  const [simVelocity,setSimVelocity]=useState<number[]|null>(null);
@@ -100,29 +105,26 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   return active.length?[active.join('、')+label]:[];
  });
  if(!calibration?.damping&&calibration?.wristDamping)trialSummary.push('腕低速阻尼');
- const sending=useRef(false);
+ const bench = useRef<Bench>();
  const [busy,setBusy]=useState(false);
  const [controlError,setControlError]=useState('');
  const phase=calibration?.phase;
  const returning=phase==='armed'||phase==='out';
  const phaseText:Record<string,string>={idle:'单程',armed:'下次执行后自动回位',out:'去程中 · 到位后自动返回',back:'回位中',hold:'回位结束 · 保持使能'};
- async function control(action:string){
-  setBusy(true);
+ function control(action: string) {
   setControlError('');
-  try{
-   await postReal('/control',action);
-   sending.current=true;
-   if(action==='home')setPlan(null);
-  }catch{setControlError('控制请求失败，请检查台架状态');}
-  finally{setBusy(false);}
+  bench.current?.control(action, {
+   success: () => { if (action === 'home') setPlan(null); },
+   failure: () => setControlError('控制请求失败，请检查台架状态'),
+  });
  }
- useEffect(()=>{
-  if(!real)return;
-  const timer=setInterval(()=>{
-   if(sending.current)void postReal('/heartbeat').catch(()=>{sending.current=false;setSample(null);});
-  },150);
-  return ()=>clearInterval(timer);
- },[real]);
+ useLayoutEffect(() => {
+  if (!real) return;
+  return lifetime(Effect.gen(function*() {
+   bench.current = yield* openBench(benchPost, {busy:setBusy, lost:() => setSample(null)});
+   yield* Effect.addFinalizer(() => Effect.sync(() => { bench.current = undefined; }));
+  }));
+ }, [real]);
  const stamp=useRef(0);
  const stop=(message='已停止')=>{run.current=null;setRunning(false);setStatus(message);};
  useEffect(()=>{
@@ -253,7 +255,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   const time=performance.now();
   if(alignment||!sample||!connected||!plan||!reachable||time-stamp.current>240||locked)return;
   if(real){
-   postReal('/target',solution).then(()=>{sending.current=true;}).catch(()=>setStatus('发送失败'));
+   bench.current?.target(solution, {failure: () => setStatus('发送失败')});
    return;
   }
   if(!unlockUntil()){setStatus("请先发送解锁手势");return;}
@@ -279,10 +281,12 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   run.current={side,trajectory,settings:simLimits,start:q,end:checked.path[0],remaining:checked.path.slice(1),other,time:now,fresh:stamp.current,gain};
   setRunning(true);setStatus('执行中');
  }
- const disable=()=>{
-  sending.current=false;
+ const disable = () => {
   setSample(null);
-  void postReal('/stop').then(()=>setStatus('失能请求已发送')).catch(()=>setStatus('连接中断，请检查台架'));
+  bench.current?.disable({
+   success: () => setStatus('失能请求已发送'),
+   failure: () => setStatus('连接中断，请检查台架'),
+  });
  };
  const exit=()=>{if(real)disable();stop();close?.();};
  const editable=!locked && (!!sample || !real);
@@ -455,8 +459,8 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
         onChange={e=>setReadings(readings.map((v,k)=>k===i?e.target.value:v))}/>
       </label>)}
       <Typography variant="caption">{measured===null?'等待实测角度':valid?'计算关节角 '+(measured/rad).toFixed(3)+'°':'超出模型行程，请核对测量方向'}</Typography>
-      <Stack direction="row"><Button disabled={!valid} onClick={()=>saveAxis(false)}>保存本轴</Button>
-       <Button onClick={()=>saveAxis(true)}>恢复默认</Button><Button onClick={()=>setAlignment(null)}>取消</Button></Stack>
+      <Stack direction="row"><Button disabled={!valid||busy} onClick={()=>saveAxis(false)}>保存本轴</Button>
+       <Button disabled={busy} onClick={()=>saveAxis(true)}>恢复默认</Button><Button onClick={()=>setAlignment(null)}>取消</Button></Stack>
      </Stack>}
      <Typography variant="caption">{saved}</Typography>
     </Box>}
@@ -475,8 +479,8 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
       </Box>)}
      </Box>}
      <Typography variant="caption">保持静止、无外力接触时采样。校正会改变保持力矩，可能带动机械臂。</Typography>
-     <Stack direction="row">{['sample','reset'].map((key,i)=><Button key={key} disabled={!sample}
-      onClick={()=>postReal('/'+key).then(()=>{sending.current=true;}).catch(()=>setStatus('请求失败'))}>
+     <Stack direction="row">{(['sample','reset'] as const).map((key,i)=><Button key={key} disabled={!sample||busy}
+      onClick={() => bench.current?.calibrate(key, {failure: () => setStatus('请求失败')})}>
       {i?'恢复模型':'采样并应用'}</Button>)}</Stack>
     </Box>}
     <Button size="small" sx={{justifyContent:'space-between'}} onClick={()=>setFine(!fine)} aria-expanded={fine} endIcon={fine?<ChevronUp size={16}/>:<ChevronDown size={16}/>}>关节微调</Button>
@@ -514,7 +518,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
 }
 
 function MotionLimit({label,path,unit,min,max,value,online,local}:{
- label:string;path:string;unit:string;min?:number;max?:number;value?:number;online:boolean;local?:(path:string,v:number)=>void;
+ label:string;path:'/speed'|'/acceleration';unit:string;min?:number;max?:number;value?:number;online:boolean;local?:(path:string,v:number)=>void;
 }){
  const [draft,setDraft]=useState<number|null>(null);
  const [failed,setFailed]=useState(false);
@@ -525,28 +529,19 @@ function MotionLimit({label,path,unit,min,max,value,online,local}:{
   const timer=window.setTimeout(()=>setDraft(null),500);
   return ()=>window.clearTimeout(timer);
  },[draft,value,online]);
- const pending=useRef<number|null>(null);
- const sending=useRef(false);
- async function change(next:number){
-  if(local){local(path,next);return;}
+ const write = useRef<(value:number) => void>();
+ useLayoutEffect(() => {
+  if (local || !online) return;
+  return lifetime(Effect.gen(function*() {
+   write.current = yield* motionSettings(path, () => { setFailed(true); setDraft(null); });
+   yield* Effect.addFinalizer(() => Effect.sync(() => { write.current = undefined; }));
+  }));
+ }, [path, !!local, online]);
+ function change(next:number) {
+  if (local) { local(path, next); return; }
   setDraft(next);
-  pending.current=next;
-  if(sending.current)return;
-  sending.current=true;
   setFailed(false);
-  try{
-   while(pending.current!==null){
-    const target=pending.current;
-    pending.current=null;
-    await postReal(path,target);
-   }
-  }catch{
-   pending.current=null;
-   setFailed(true);
-   setDraft(null);
-  }finally{
-   sending.current=false;
-  }
+  write.current?.(next);
  }
  const ready=online&&[min,max,value].every(Number.isFinite);
  const current=draft??value;
@@ -560,11 +555,6 @@ function MotionLimit({label,path,unit,min,max,value,online,local}:{
    onChange={e=>void change(e.target.valueAsNumber)}/>
   {failed&&<Typography variant="caption" color="error">设置失败，请重试</Typography>}
  </Box>;
-}
-
-async function postReal(path:string,angles?:(number|null)[]|number|string){
- const response=await fetch(path,{method:'POST',headers:{'X-Arm-Control':'1'},body:JSON.stringify(angles)});
- if(!response.ok)throw Error('台架请求失败');
 }
 
 export function RealTeaching(){
