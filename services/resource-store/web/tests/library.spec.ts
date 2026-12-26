@@ -82,6 +82,34 @@ test("model preview loads only on demand, has stable desktop dimensions and pres
   await expect(dialog).toHaveCSS("height", "620px");
 });
 
+test("retry keeps the last snapshot offline until the service actually responds", async ({ page }) => {
+  await page.goto("/#status");
+  const state = page.getByRole("heading", { level: 2 });
+  const refresh = button(page, "刷新");
+  await expect(state).toHaveText("服务在线");
+  const status = "**/api/v1/status";
+  await page.route(status, route => route.fulfill({ status: 503 }), { times: 1 });
+  await refresh.click();
+  await expect(state).toHaveText("连接中断");
+
+  let resume!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  await page.route(status, async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    const pending = page.waitForRequest(status);
+    await button(page, "重试").click();
+    await pending;
+    await expect(refresh).toHaveAttribute("aria-busy", "true");
+    await expect(state).toHaveText("连接中断");
+  } finally {
+    resume();
+  }
+  await expect(state).toHaveText("服务在线");
+});
+
 test("mobile navigation and API explorer work without overflow", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 740 });
   await page.goto("/");

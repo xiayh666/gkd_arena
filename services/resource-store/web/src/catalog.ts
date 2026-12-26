@@ -54,7 +54,8 @@ export function useLibrary(requested: string) {
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     setRefreshing(true);
-    setOffline(false);
+    // The cached snapshot can remain visible while retrying. Only a successful
+    // refresh confirms that its status is current again.
     const update = (value?: Library) => {
       if (value) setData(value);
       setOffline(!value);
