@@ -1,3 +1,6 @@
+import * as Effect from 'effect/Effect';
+import {lifetime, listen} from '../core/lifetime';
+import {poll} from '../core/tasks';
 import type {Catalog, Definition, SceneDocument, Status, Workspace} from '../api';
 import {controllers,infantryVersion,navigationWorkers} from './engine';
 import {parseTuning,tuningDraft} from '../navigation/navigation-tuning';
@@ -84,7 +87,7 @@ export class BrowserSimulation implements LiveView {
   private phase:Phase = 'starting';
   private lastFrame?:SimulationFrame;
   private lastUpdate = performance.now();
-  private monitor:number;
+  private readonly release: () => void;
   private failure?:string;
   private readonly programs = new Map<string,{running:boolean;restarts:number;navigation?:string;
     navigationError?:string|null;navigationRestarts:number}>();
@@ -127,13 +130,20 @@ export class BrowserSimulation implements LiveView {
         this.pending.get(data.seq)?.(data.result, data.error?Error(data.error):undefined);
       }
     };
-    this.monitor = window.setInterval(()=>{
-      if (this.phase==='running' && this.paused) return;
-      if (performance.now()-this.lastUpdate>(this.phase==='starting'?60000:3500))
+    // The runtime owns one Worker and its listeners. Keep the hot frame
+    // callback synchronous and schedule the lower-frequency liveness check.
+    const monitor = Effect.sync(() => {
+      if (this.phase === 'running' && this.paused) return;
+      if (performance.now() - this.lastUpdate > (this.phase === 'starting' ? 60000 : 3500))
         this.fail('仿真引擎没有响应，已停止。');
-    },1000);
-    document.addEventListener('visibilitychange',this.visibility);
-    window.addEventListener('pagehide',this.pagehide);
+    });
+    const worker = this.worker, visibility = this.visibility, pagehide = this.pagehide;
+    this.release = lifetime(Effect.gen(function*() {
+      yield* Effect.addFinalizer(() => Effect.sync(() => worker.terminate()));
+      yield* listen(document, 'visibilitychange', visibility);
+      yield* listen(window, 'pagehide', pagehide);
+      yield* Effect.delay(poll(monitor, 1000), 1000);
+    }));
     try {
       this.worker.postMessage({...input.document,...extra});
     } catch (error) {
@@ -197,10 +207,7 @@ export class BrowserSimulation implements LiveView {
   close() {
     if (this.closed) return;
     this.phase='stopped';
-    this.worker.terminate();
-    document.removeEventListener('visibilitychange',this.visibility);
-    window.removeEventListener('pagehide',this.pagehide);
-    clearInterval(this.monitor);
+    this.release();
     for (const finish of this.pending.values()) finish(undefined, Error('仿真已停止'));
     this.listeners.clear();
     this.lastFrame=undefined;
@@ -224,7 +231,11 @@ export class BrowserSimulation implements LiveView {
       };
       this.pending.set(seq,finish);
       signal.addEventListener('abort',abort,{once:true});
-      this.worker.postMessage({seq,robot,type,body,sentAt:performance.timeOrigin+performance.now()});
+      try {
+        this.worker.postMessage({seq,robot,type,body,sentAt:performance.timeOrigin+performance.now()});
+      } catch (error) {
+        finish(undefined, error instanceof Error ? error : Error('浏览器仿真通信失败。'));
+      }
     });
   }
   program = async(path:string)=>{

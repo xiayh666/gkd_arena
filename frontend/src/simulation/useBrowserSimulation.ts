@@ -1,3 +1,7 @@
+import * as Effect from 'effect/Effect';
+import {lifetime, listen} from '../core/lifetime';
+import {attempt, fromPromise} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import {useLayoutEffect, useReducer, useRef, useState} from 'react';
 import type {Catalog, SceneDocument, SceneDraft, Status, Workspace} from '../api';
 import {useNotifications} from '../ui/notifications';
@@ -15,7 +19,9 @@ export function useBrowserSimulation(editor:Editor,catalog:Catalog|null,enabled:
   const notify = useNotifications();
   const [,update] = useReducer(n=>n+1,0);
   const {draft,saved,workspace} = editor;
+  const control = useTaskSlot();
   const stop = ()=>{
+    control.cancel();
     active.current?.close();
     active.current=undefined;
     setSession(undefined);
@@ -24,61 +30,62 @@ export function useBrowserSimulation(editor:Editor,catalog:Catalog|null,enabled:
   // A replacement document or a different project retires the entire run.
   useLayoutEffect(()=>{
     setSession(undefined);
-    return ()=>{
+    return () => {
+      control.cancel();
       active.current?.close();
-      active.current=undefined;
+      active.current = undefined;
     };
-  },[enabled,draft,workspace?.id,saved?.key]);
-  useLayoutEffect(()=>{
-    const clear = ()=>{
+  }, [enabled, draft, workspace?.id, saved?.key, control]);
+
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const close = () => {
       modules.current?.close();
-      modules.current=undefined;
+      modules.current = undefined;
     };
-    window.addEventListener('pagehide',clear);
-    return ()=>{window.removeEventListener('pagehide',clear);clear();};
-  },[enabled]);
-  useLayoutEffect(()=>{
-    if(!enabled || !browserWorker || typeof Worker==='undefined' || session)return;
-    let mounted = true;
-    const discard = ()=>{
+    return lifetime(Effect.gen(function*() {
+      yield* Effect.addFinalizer(() => Effect.sync(close));
+      yield* listen(window, 'pagehide', close);
+    }));
+  }, [enabled, workspace?.id]);
+
+  useLayoutEffect(() => {
+    if (!enabled || session || !browserWorker || typeof Worker === 'undefined') return;
+    const discard = () => {
       idle.current?.terminate();
-      idle.current=undefined;
+      idle.current = undefined;
     };
-    const prepare = ()=>{
-      if(!mounted || idle.current || active.current)return;
+    const prepare = () => {
+      if (idle.current || active.current) return;
       try {
         const worker = idle.current = project().createWorker();
-        // An optional preload may fail offline. A click retries normally
-        // and reports any error through BrowserSimulation.
-        const retire = ()=>{if(idle.current===worker)discard();};
-        worker.onerror = event=>{event.preventDefault();retire();};
+        const retire = () => { if (idle.current === worker) discard(); };
+        worker.onerror = event => { event.preventDefault(); retire(); };
         worker.onmessageerror = retire;
-        worker.onmessage = ({data})=>{if(data.type==='error')retire();};
-      } catch {discard();}
+        worker.onmessage = ({data}) => { if (data.type === 'error') retire(); };
+      } catch { discard(); } // Optional preload, an explicit start may try again.
     };
-    queueMicrotask(prepare);
-    window.addEventListener('pagehide',discard);
-    window.addEventListener('pageshow',prepare);
-    return ()=>{
-      mounted=false;
-      window.removeEventListener('pagehide',discard);
-      window.removeEventListener('pageshow',prepare);
-      discard();
-    };
-  },[enabled,session]);
-  useLayoutEffect(()=>{
-    if(!enabled || session || !browserWorker || !saved || !draft || !workspace || !catalog)return;
-    const timer = window.setTimeout(()=>{
-      if(!idle.current)return;
-      try {
-        const input = browserDocument({...saved,document:draft},workspace,catalog);
-        idle.current.postMessage({type:'prepare',document:input.document});
-        if(input.document.robots.some(r=>r.lidar && r.programs.includes('navigation')))
-          project().prepareNavigation();
-      } catch { /* Validate again and show errors only when starting. */ }
-    },80);
-    return ()=>clearTimeout(timer);
-  },[enabled,session,saved,draft,workspace,catalog]);
+    return lifetime(Effect.gen(function*() {
+      // takeWorker transfers ownership to BrowserSimulation before this scope closes.
+      yield* Effect.addFinalizer(() => Effect.sync(discard));
+      yield* listen(window, 'pagehide', discard);
+      yield* listen(window, 'pageshow', prepare);
+      yield* Effect.yieldNow;
+      prepare();
+    }));
+  }, [enabled, session, workspace?.id]);
+
+  useLayoutEffect(() => {
+    if (!enabled || session || !browserWorker || !saved || !draft || !workspace || !catalog) return;
+    const prepare = attempt(() => {
+      if (!idle.current) return;
+      const input = browserDocument({...saved, document:draft}, workspace, catalog);
+      idle.current.postMessage({type:'prepare', document:input.document});
+      if (input.document.robots.some(robot => robot.lidar && robot.programs.includes('navigation')))
+        project().prepareNavigation();
+    });
+    return Effect.runCallback(Effect.ignore(Effect.delay(prepare, 80)));
+  }, [enabled, session, saved, draft, workspace, catalog]);
   const takeWorker = ()=>{
     const worker = idle.current ?? project().createWorker();
     idle.current=undefined;
@@ -107,12 +114,10 @@ export function useBrowserSimulation(editor:Editor,catalog:Catalog|null,enabled:
   };
   const program = async(path:string,label:string)=>{
     if (!run || run.closed) return;
-    try {
-      await run.program(path);
-      if (active.current===run) notify(label+'完成','success');
-    } catch(e) {
-      if (active.current===run) notify(e instanceof Error?e.message:'电控操作失败','error');
-    }
+    await control.start(fromPromise(() => run.program(path)), {
+      success: () => { if (active.current === run) notify(label + '完成', 'success'); },
+      failure: error => { if (active.current === run) notify(error.message || '电控操作失败', 'error'); },
+    });
   };
   return {session:run, scene, start, stop, program, locked:!!run&&!run.closed};
 }

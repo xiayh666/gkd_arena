@@ -150,3 +150,14 @@ test('a paused run rejects drive commands while keeping its worker alive until s
   expect(workers[0].postMessage).toHaveBeenLastCalledWith({ type: 'pause', paused: true });
   expect(workers[0].terminate).not.toHaveBeenCalled();
 });
+
+test('unmount during the debounce releases a preloaded worker without preparing a stale draft', async () => {
+  const {unmount} = open();
+  await act(() => vi.advanceTimersByTimeAsync(40));
+  expect(workers).toHaveLength(1);
+  unmount();
+  await act(() => vi.advanceTimersByTimeAsync(120));
+  expect(workers[0].postMessage).not.toHaveBeenCalled();
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
+  expect(modules.close).toHaveBeenCalledOnce();
+});

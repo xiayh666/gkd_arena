@@ -1,5 +1,9 @@
 // The small same-origin loader supplies the worker's CSP. The executable
 // payload uses the same authenticated transfer and storage as scene assets.
+import * as Effect from 'effect/Effect';
+import * as Duration from 'effect/Duration';
+import {withFileLock} from '../core/files';
+import {fromPromise, run} from '../core/tasks';
 import manifest from '../../../deploy/site/simulation.json';
 import {peer} from '../downloads/peer';
 import {BrowserFiles, type FileStore} from '../downloads/storage';
@@ -12,7 +16,7 @@ export function workerURL(name:Module) {
 }
 
 export class ProjectModules {
-  private readonly pending = new Map<Module,Promise<Blob>>();
+  private readonly programs = new Map<Module, Effect.Effect<Blob, Error>>();
   private readonly controller = new AbortController();
   constructor(
     private readonly user = peer.accountId,
@@ -20,42 +24,51 @@ export class ProjectModules {
   ) {}
   close() {
     this.controller.abort();
-    this.pending.clear();
+    this.programs.clear();
   }
 
-  load(name:Module) {
-    const prior = this.pending.get(name);
-    if(prior)return prior;
-    const promise = this.read(name);
-    this.pending.set(name,promise);
-    void promise.catch(()=>{if(this.pending.get(name)===promise)this.pending.delete(name);});
-    return promise;
+  load(name: Module) {
+    return run(this.program(name), this.controller.signal);
   }
 
-  private async read(name:Module) {
-    const signal = this.controller.signal;
+  private program(name: Module) {
+    const existing = this.programs.get(name);
+    if (existing) return existing;
+    const {user, files, controller} = this;
     const hash = manifest.workers[name], expected = manifest.sizes[name];
-    const run = async()=>{
-      signal.throwIfAborted();
-      if(!this.user || this.user!==peer.accountId)throw Error('请重新打开项目。');
-      // Retain at most one version of each module per account. Treat the
-      // cache as untrusted and repair stale or corrupt entries on demand.
-      const saved = await this.files.get(name).catch(()=>undefined);
-      if(saved?.size===expected){
-        const digest = await crypto.subtle.digest('SHA-256',await saved.arrayBuffer());
-        const actual = Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
-        if(actual===hash)return saved;
+    const read = Effect.gen(function*() {
+      if (!user || user !== peer.accountId) return yield* Effect.fail(Error('请重新打开项目。'));
+      // An account may retain one copy per module. Verify the actual bytes,
+      // because a corrupt cache entry can have the expected size.
+      const saved = yield* fromPromise(() => files.get(name)).pipe(Effect.catch(() => Effect.succeed(undefined)));
+      if (saved?.size === expected) {
+        const bytes = yield* fromPromise(() => saved.arrayBuffer());
+        const digest = yield* fromPromise(() => crypto.subtle.digest('SHA-256', bytes));
+        const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+        if (actual === hash) return saved;
       }
-      signal.throwIfAborted();
-      const data = await peer.buffer('/engines/arena-'+filename(name),{hash,expected,signal});
-      signal.throwIfAborted();
-      const file = new Blob([data],{type:'text/javascript'});
-      // Private browsing or a full disk must not prevent an in-memory run.
-      await this.files.put(name,file).catch(()=>{});
+      const data = yield* fromPromise(signal => peer.buffer('/engines/arena-' + filename(name), {
+        hash, expected, signal: AbortSignal.any([signal, controller.signal]),
+      }));
+      if (user !== peer.accountId) return yield* Effect.fail(Error('请重新打开项目。'));
+      const file = new Blob([data], {type:'text/javascript'});
+      // Storage is optional. A verified in-memory copy still works on a full disk.
+      yield* Effect.ignore(fromPromise(() => files.put(name, file)));
       return file;
-    };
-    if(navigator.locks)return navigator.locks.request('arena-engine-'+this.user+'-'+name,{signal},run);
-    return run();
+    });
+    const program = Effect.runSync(Effect.cachedWithTTL(
+      withFileLock('arena-engine-' + user + '-' + name, read),
+      exit => exit._tag === 'Success' ? Duration.infinity : 0,
+    ));
+    this.programs.set(name, program);
+    return program;
+  }
+
+  private preload(names: Module[]) {
+    if (this.controller.signal.aborted) return;
+    Effect.runFork(Effect.forEach(names, name => Effect.ignore(this.program(name)), {
+      concurrency: 'unbounded', discard: true,
+    }), {signal: this.controller.signal});
   }
 
   createWorker(){
@@ -65,19 +78,20 @@ export class ProjectModules {
       if(type!=='engine-module')return;
       event.stopImmediatePropagation();
       if(!Object.hasOwn(manifest.workers,name) || !(port instanceof MessagePort))return;
-      void this.load(name).then(file=>file.arrayBuffer()).then(bytes=>{
-        this.controller.signal.throwIfAborted();
-        port.postMessage({bytes},[bytes]);
-      }).catch(error=>port.postMessage({error:error?.message || '仿真程序读取失败。'}))
-        .finally(()=>port.close());
+      if (this.controller.signal.aborted) { port.close(); return; }
+      const bytes = Effect.flatMap(this.program(name), file => fromPromise(() => file.arrayBuffer()));
+      const reply = Effect.match(bytes, {
+        onSuccess: data => port.postMessage({bytes:data}, [data]),
+        onFailure: error => port.postMessage({error:error.message || '仿真程序读取失败。'}),
+      });
+      Effect.runFork(Effect.ensuring(reply, Effect.sync(() => port.close())), {signal: this.controller.signal});
     });
     // Fetch in parallel with the loader. Navigation remains optional.
-    void this.load('mujoco');
+    this.preload(['mujoco']);
     return worker;
   }
 
-  prepareNavigation(){
-    void this.load('navigation');
-    void this.load('planner');
+  prepareNavigation() {
+    this.preload(['navigation', 'planner']);
   }
 }
