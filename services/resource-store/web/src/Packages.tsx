@@ -13,20 +13,13 @@ import { SavedFilters } from "./SavedFilters";
 import { Badge, Empty } from "./common";
 import { ResourceDialog, type Selection } from "./ResourceDialog";
 import { FileList } from "./Files";
-import { useNotifications } from "./notifications";
+import { usePreferences } from "./useStore";
 
 const iconMap = new Map([["map", FieldIcon], ["bot", Bot], ["boxes", Boxes], ["cpu", Cpu], ["flask", FlaskConical]]);
-const favoritesKey = "resource-store:favorites";
 const unique = (values: string[]) => Array.from(new Set(values));
 const toggleValue = (values: string[], id: string) =>
   values.includes(id) ? values.filter(v => v !== id) : [...values, id];
 const orders = [["default", "默认顺序"], ["name", "名称 A–Z"], ["-size", "大小从大到小"], ["size", "大小从小到大"]];
-function readFavorites(): string[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(favoritesKey) || "[]");
-    return Array.isArray(list) ? list.filter(id => typeof id === "string") : [];
-  } catch { return []; }
-}
 
 function VersionPicker({ choices, pack, select }: {
   choices: Pack[]; pack: Pack; select: (pack: Pack) => void;
@@ -103,7 +96,7 @@ function ResourceRow({ choices, selected, favorite, select, toggle, show }: {
 export function Packages({ snapshot, current, requested, favoritesOnly }: {
   snapshot: Snapshot; current: string; requested: string; favoritesOnly: boolean;
 }) {
-  const notify = useNotifications();
+  const {favorites, toggle} = usePreferences();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [formats, setFormats] = useState<string[]>([]);
@@ -113,7 +106,6 @@ export function Packages({ snapshot, current, requested, favoritesOnly }: {
   const [filterMenu, setFilterMenu] = useState<HTMLElement>();
   const [sortMenu, setSortMenu] = useState<HTMLElement>();
   const [selected, setSelected] = useState<Record<string, string>>({});
-  const [favorites, setFavorites] = useState(readFavorites);
   const [details, setDetails] = useState<Selection>();
   const [batch, setBatch] = useState<BatchSelection>();
   const [limit, setLimit] = useState(40);
@@ -146,12 +138,6 @@ export function Packages({ snapshot, current, requested, favoritesOnly }: {
     snapshot
   });
   const show = (pack: Pack, file?: FileEntry) => setDetails({ pack, snapshot, file });
-  function toggle(series: string) {
-    const list = toggleValue(favorites, series);
-    setFavorites(list);
-    try { localStorage.setItem(favoritesKey, JSON.stringify(list)); }
-    catch { notify("此浏览器仅在本次访问中保留收藏", "warning"); }
-  }
   function clear() {
     setCategory(""); setFormats([]); setTags([]); setQuery(""); setLimit(40);
   }

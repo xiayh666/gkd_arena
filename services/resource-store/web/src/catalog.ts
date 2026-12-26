@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useMemo } from "react";
 import * as Effect from "effect/Effect";
-import { loadPage, watchLibrary, type Library } from "./repository";
-import { observe } from "./transport";
+import { Catalog } from "./application/catalog";
+import { useQuery } from "./useStore";
 
-import type {Collection, Page, Pack, Snapshot, FileEntry} from "./contracts";
+import type {Collection, Pack, Snapshot, FileEntry} from "./contracts";
 export {files, packs, type FileEntry, type Page, type Pack, type Snapshot, type Revision, type Status} from "./contracts";
 
 export const count = (n: number) => n.toLocaleString("zh-CN");
@@ -33,37 +33,14 @@ export function withDependencies(pack: Pack, snapshot: Snapshot) {
 }
 
 export function usePage<T>(source: Collection<T>, path: string, delay = 0, all = false) {
-  const [result, setResult] = useState<{ path: string; data?: Page<T>; failed?: boolean }>();
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!path) return;
-    const task = Effect.delay(Effect.timeout(loadPage(source, path, all), 15_000), delay);
-    return observe(task, data => setResult({data, path}), () => setResult({failed: true, path}));
-  }, [source, path, delay, retry, all]);
-  return {
-    data: result?.path === path ? result.data : undefined,
-    failed: result?.path === path && result.failed,
-    retry: () => { setResult(undefined); setRetry(i => i + 1); }
-  };
+  const open = useMemo(() => path ? Effect.flatMap(Catalog, catalog => catalog.page(source, path, delay, all))
+    : undefined, [source, path, delay, all]);
+  const {data, error, retry} = useQuery(open);
+  return {data, failed: !!error, retry};
 }
 
 export function useLibrary(requested: string) {
-  const [data, setData] = useState<Library>();
-  const [offline, setOffline] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    setRefreshing(true);
-    // The cached snapshot can remain visible while retrying. Only a successful
-    // refresh confirms that its status is current again.
-    const update = (value?: Library) => {
-      if (value) setData(value);
-      setOffline(!value);
-      setRefreshing(false);
-    };
-    return observe(watchLibrary(requested, update), () => {}, () => update());
-  }, [requested, refresh]);
-
-  return { data: data?.requested === requested ? data : undefined, offline, refreshing,
-    reload: () => setRefresh(n => n + 1) };
+  const open = useMemo(() => Effect.flatMap(Catalog, catalog => catalog.library(requested)), [requested]);
+  const {data, error, pending, retry} = useQuery(open);
+  return {data, offline: !!error, refreshing: pending, reload: retry};
 }

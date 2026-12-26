@@ -6,6 +6,9 @@ import { CssBaseline, ThemeProvider, useMediaQuery } from "@mui/material";
 import { makeTheme } from "./theme";
 import { Notifications } from "./notifications";
 import { App } from "./App";
+import { launchStore } from "./application/store";
+import { browserPorts } from "./browser";
+import { StoreProvider } from "./useStore";
 import "./style.css";
 
 const cache = createCache({
@@ -22,6 +25,15 @@ function ThemedApp() {
   </ThemeProvider>;
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode><CacheProvider value={cache}><ThemedApp /></CacheProvider></StrictMode>
+const store = launchStore(browserPorts(), error => console.error("资源服务运行异常", error));
+const root = createRoot(document.getElementById("root")!);
+root.render(
+  <StrictMode><StoreProvider value={store}>
+    <CacheProvider value={cache}><ThemedApp /></CacheProvider>
+  </StoreProvider></StrictMode>
 );
+window.addEventListener("pagehide", event => {
+  if (event.persisted) return;
+  root.unmount();
+  void store.dispose();
+});

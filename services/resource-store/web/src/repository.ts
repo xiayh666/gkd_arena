@@ -1,7 +1,8 @@
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import {page, packs as resources, status as statusSchema,
   type Collection, type FileEntry, type Page, type Snapshot, type Status} from "./contracts";
-import {checked, json, read, StoreError} from "./transport";
+import {checked, deadline, json, read, StoreError} from "./transport";
 
 const invalid = () => Effect.fail(new StoreError({reason:"revision", message:"资源清单版本或分页信息不一致"}));
 
@@ -71,16 +72,17 @@ export const previewBytes = Effect.fn("Store.previewBytes")(function*(file: File
   return data;
 });
 
-export const tryRequest = (path: string) => Effect.timeout(Effect.suspend(() => {
-  const start = performance.now();
-  return read(path, async res => {
-    const body = JSON.stringify(await res.json(), null, 2);
-    return {
-      ok: res.ok, status: "HTTP " + res.status + " · " + Math.round(performance.now() - start) + " ms",
-      body: body.length > 10000 ? body.slice(0, 10000) + "\n… 仅显示前 10,000 个字符" : body
-    };
-  });
-}), 15_000);
+export const tryRequest = (path: string) => deadline(Effect.gen(function*() {
+  const start = yield* Clock.currentTimeMillis;
+  const {ok, status, body} = yield* read(path, async res => ({
+    ok: res.ok, status: res.status, body: JSON.stringify(await res.json(), null, 2)
+  }));
+  const elapsed = (yield* Clock.currentTimeMillis) - start;
+  return {
+    ok, status: "HTTP " + status + " · " + elapsed + " ms",
+    body: body.length > 10000 ? body.slice(0, 10000) + "\n… 仅显示前 10,000 个字符" : body
+  };
+}));
 
 // Wake early when a hidden tab becomes visible. There is only one loop, so
 // the timer and visibility event can never initiate overlapping refreshes.
@@ -97,18 +99,5 @@ export function nextRefresh(page: Pick<Document, "hidden" | "addEventListener" |
   return Effect.gen(function*() {
     if (!page.hidden) yield* Effect.raceFirst(Effect.sleep(ms), visible);
     if (page.hidden) yield* visible;
-  });
-}
-
-export function watchLibrary(requested: string, changed: (value?: Library) => void) {
-  return Effect.suspend(() => {
-    let cached: Snapshot | undefined;
-    return Effect.forever(Effect.gen(function*() {
-      yield* Effect.match(Effect.timeout(loadLibrary(requested, cached), 15_000), {
-        onSuccess: value => { cached = value.snapshot; changed(value); },
-        onFailure: () => changed()
-      });
-      yield* nextRefresh(document);
-    }));
   });
 }

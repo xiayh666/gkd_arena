@@ -1,6 +1,7 @@
-import { observe } from "./transport";
-import { tryRequest } from "./repository";
-import { useEffect, useState } from "react";
+import * as Effect from "effect/Effect";
+import { Catalog } from "./application/catalog";
+import { useQuery } from "./useStore";
+import { useMemo, useState } from "react";
 import {
   Alert, Box, Button, Chip, IconButton, MenuItem, Paper, Stack, TextField, Tooltip, Typography
 } from "@mui/material";
@@ -48,19 +49,10 @@ function examples(path: string): Record<string, string> {
 
 function TryRequest({ path }: { path: string }) {
   const [language, setLanguage] = useState("curl");
-  const [busy, setBusy] = useState(false);
-  const [response, setResponse] = useState<{ ok: boolean; status: string; body: string }>();
-  const [attempt, setAttempt] = useState(0);
+  const open = useMemo(() => Effect.flatMap(Catalog, catalog => catalog.request(path)), [path]);
+  const {data, pending: busy, error, retry} = useQuery(open);
+  const response = error ? {ok: false, status: "请求失败，请检查服务后重试。", body: ""} : data;
   const example = examples(path)[language];
-  useEffect(() => {
-    if (!attempt) return;
-    const finish = (value: NonNullable<typeof response>) => {
-      setResponse(value);
-      setBusy(false);
-    };
-    return observe(tryRequest(path), finish, () =>
-      finish({ok: false, status: "请求失败，请检查服务后重试。", body: ""}));
-  }, [attempt, path]);
   return <Stack spacing={1.5}>
     <Endpoint label="请求地址" path={path}/>
     <Stack direction="row" useFlexGap sx={{ gap: 0.5, flexWrap: "wrap", alignItems: "center" }}>
@@ -73,7 +65,7 @@ function TryRequest({ path }: { path: string }) {
     <Box component="code" sx={{ p: 2, whiteSpace: "pre-wrap", borderRadius: "12px", bgcolor: "#f3edf7" }}>{example}</Box>
     <Stack direction="row" sx={{ alignItems: "center", gap: 2 }}>
       <Button variant="contained" disableElevation disabled={busy} startIcon={<Play size={16}/>}
-        onClick={() => { setBusy(true); setAttempt(n => n + 1); }}>发送请求</Button>
+        onClick={retry}>发送请求</Button>
       {response && <Typography role="status" color={response.ok ? "success.main" : "error.main"}>{response.status}</Typography>}
     </Stack>
     {response?.body && <Box component="code" aria-label="响应内容"

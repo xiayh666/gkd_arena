@@ -1,4 +1,3 @@
-import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as S from "effect/Schema";
@@ -11,21 +10,26 @@ export class StoreTransport extends Context.Service<StoreTransport, {
 }>()("store/Transport") {}
 
 export class StoreError extends Data.TaggedError("StoreError")<{
-  readonly reason: "http" | "format" | "revision" | "size";
+  readonly reason: "http" | "format" | "revision" | "size" | "network" | "timeout" | "unsupported" | "model";
   readonly message: string;
   readonly status?: number;
 }> {}
 
-const browser = {
-  get: (path: string, signal: AbortSignal) => fetch(path, {signal, cache: "no-store"})
-};
-
-export const io = <A>(read: (signal: AbortSignal) => PromiseLike<A>) =>
-  Effect.tryPromise({try: read, catch: reason => reason instanceof Error ? reason : Error(String(reason))});
+export const deadline = <A, R>(task: Effect.Effect<A, StoreError, R>) =>
+  Effect.timeoutOrElse(task, {
+    duration: 15_000, orElse: () => Effect.fail(new StoreError({reason: "timeout", message: "资源服务响应超时"}))
+  });
 
 export function read<A>(path: string, decode: (reply: Response) => Promise<A>) {
-  return Effect.flatMap(StoreTransport, transport =>
-    io(async signal => decode(await transport.get(path, signal))));
+  return Effect.flatMap(StoreTransport, transport => Effect.tryPromise({
+    try: async signal => {
+      const reply = await transport.get(path, signal);
+      signal.throwIfAborted();
+      return decode(reply);
+    },
+    catch: cause => cause instanceof StoreError ? cause :
+      new StoreError({reason: "network", message: "无法读取资源服务响应"})
+  }));
 }
 
 export function checked<A>(path: string, decode: (reply: Response) => Promise<A>) {
@@ -40,13 +44,4 @@ export function json<A>(path: string, schema: S.Schema<A>) {
   return checked<unknown>(path, reply => reply.json().catch(() => undefined)).pipe(
     Effect.filterOrFail(accepts, () => new StoreError({reason: "format", message: "资源服务响应格式无效"}))
   );
-}
-
-export function observe<A, E>(task: Effect.Effect<A, E, StoreTransport>, success: (data: A) => void, failure: () => void) {
-  return Effect.runCallback(Effect.provideService(task, StoreTransport, browser), {
-    onExit(exit) {
-      if (exit._tag === "Success") success(exit.value);
-      else if (!Cause.hasInterruptsOnly(exit.cause)) failure();
-    }
-  });
 }

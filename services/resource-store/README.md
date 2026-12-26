@@ -15,9 +15,11 @@
 
 ## 网页应用层
 
-独立网页在 web/src/transport.ts 定义只读传输，在 web/src/repository.ts 用 Effect 编排目录、版本和分页。获取完整清单时固定第一批结果的版本，逐页检查偏移与总数。刷新失败保留同一版本的完整快照。切换版本或离开页面会取消旧查询，关闭预览会释放模型。网页不依赖 Arena 工作空间的账号、传输模块或构建目录。
+网页由 web/src/application/store.ts 创建独立的 Effect 运行时。web/src/browser.ts 提供只读传输、页面可见性、偏好存储和剪贴板。网页可以脱离 Arena 工作空间、账号服务和构建目录运行。
 
-web/tests/unit 覆盖分页、快照复用和取消，web/tests/library.spec.ts 通过回环服务验证实际网页。两组用例由 GitHub Actions 的 resources 作业运行。
+web/src/application/catalog.ts 组织目录、版本、分页、手动请求和预览。完整清单固定第一批结果的版本，逐页校验偏移与总数。刷新失败时仍保留完整快照，直到下一次成功后恢复在线。application/query.ts 让同一选择只保留一项在途读取。切换选择时释放旧查询和预览，解析较慢的模型即使迟到也会释放。收藏和筛选由 application/preferences.ts 管理，浏览器不允许存储时提示只在本次访问中保留。
+
+web/tests/unit 按目录、查询、预览、偏好和宿主关闭组织用例。web/tests/library.spec.ts 通过回环服务检查实际网页。GitHub Actions 的 resources 作业执行这两组检查。
 
 ## 首次启动
 

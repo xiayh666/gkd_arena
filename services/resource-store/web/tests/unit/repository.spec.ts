@@ -4,23 +4,9 @@ import * as S from "effect/Schema";
 import {files, packs} from "../../src/contracts";
 import {loadLibrary, loadPage, nextRefresh} from "../../src/repository";
 import {StoreTransport} from "../../src/transport";
+import {arm, metadata, status} from "./fixtures";
 
 const strings = {item: S.String, belongsTo: () => true};
-const metadata = {limit: 200, facets: {formats: []}};
-const status = {
-  state: "ready", current: "r2", started: "2026-12-26",
-  revisions: ["r1", "r2"].map(id => ({id, published: "2026-12-26", packages: 1})),
-  objects: 3, unavailable: 0, bytes: 25, disk: {total: 1000, available: 500, reserve: 0},
-  active: 0, limit: 5, downloads: 0, sent: 0
-};
-function arm(revision: string) {
-  const url = "/api/v1/resources/arm", query = "?revision=" + revision;
-  return {
-    id: "arm", name: "Arm", version: "1", category: "robots", description: "", icon: "",
-    series: "arm", tags: [], formats: ["OBJ"], requires: [], size: 25, file_count: 3,
-    url: url + query, files_url: url + "/files" + query, download_url: url + "/download" + query
-  };
-}
 
 function execute<A, E>(task: Effect.Effect<A, E, StoreTransport>, respond: (path: string) => unknown) {
   return Effect.runPromise(Effect.provideService(task, StoreTransport, {

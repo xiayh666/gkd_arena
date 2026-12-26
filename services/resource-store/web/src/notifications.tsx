@@ -1,34 +1,25 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { Alert, Snackbar, type AlertColor } from "@mui/material";
-type Notification = { id: number; message: string; severity: AlertColor };
-const Context = createContext<(message: string, severity?: AlertColor) => void>(
-  () => {},
-);
-export const useNotifications = () => useContext(Context);
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import { useCallback, type ReactNode } from "react";
+import { Alert, Snackbar } from "@mui/material";
+import { Notices, type Severity } from "./application/preferences";
+import { useSnapshot, useStore } from "./useStore";
+
+const queue = Stream.unwrap(Effect.map(Notices, notices => notices.changes));
+export function useNotifications() {
+  const store = useStore();
+  return useCallback((message: string, severity?: Severity) =>
+    store.dispatch(Effect.flatMap(Notices, notices => notices.post(message, severity))), [store]);
+}
+
 export function Notifications({ children }: { children: ReactNode }) {
-  const [queue, setQueue] = useState<Notification[]>([]),
-    next = useRef(0);
-  const notify = useCallback(
-    (message: string, severity: AlertColor = "info") => {
-      setQueue((items) =>
-        items.some((n) => n.message === message)
-          ? items
-          : [...items, { id: ++next.current, message, severity }].slice(-8),
-      );
-    },
-    [],
-  );
-  const current = queue[0];
-  const close = () => setQueue((items) => items.slice(1));
+  const store = useStore();
+  const [current] = useSnapshot(queue, []);
+  const close = () => {
+    if (current) store.dispatch(Effect.flatMap(Notices, notices => notices.dismiss(current.id)));
+  };
   return (
-    <Context.Provider value={notify}>
+    <>
       {children}
       <Snackbar
         key={current?.id}
@@ -51,6 +42,6 @@ export function Notifications({ children }: { children: ReactNode }) {
           </Alert>
         ) : undefined}
       </Snackbar>
-    </Context.Provider>
+    </>
   );
 }

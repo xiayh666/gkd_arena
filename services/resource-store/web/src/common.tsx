@@ -1,6 +1,7 @@
 import * as Effect from "effect/Effect";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { io, observe } from "./transport";
+import { Clipboard } from "./application/store";
+import { useStore } from "./useStore";
 import { Box, Dialog, DialogActions, DialogTitle, IconButton, Tooltip, Typography } from "@mui/material";
 import { Copy, X } from "lucide-react";
 import { useNotifications } from "./notifications";
@@ -10,37 +11,20 @@ export function Badge({ children }: { children: ReactNode }) {
     bgcolor: "#e8def8", borderRadius: 4 }}>{children}</Box>;
 }
 
-// HTTP origins on a LAN can lack the Clipboard API. Keep the fallback in
-// the active modal so that its focus trap does not interrupt selection.
 export function CopyButton({ label, value }: { label: string; value: string }) {
   const notify = useNotifications();
+  const store = useStore();
   const [copied, setCopied] = useState(false);
   const cancel = useRef<() => void>();
   useEffect(() => () => cancel.current?.(), [value]);
   function copy(target: HTMLElement) {
     cancel.current?.();
-    const write = navigator.clipboard
-      ? io(() => navigator.clipboard.writeText(value))
-      : Effect.scoped(Effect.gen(function*() {
-          const previous = document.activeElement;
-          const text = yield* Effect.acquireRelease(
-            Effect.sync(() => document.createElement("textarea")),
-            element => Effect.sync(() => {
-              element.remove();
-              if (previous instanceof HTMLElement) previous.focus({preventScroll: true});
-            })
-          );
-          text.value = value;
-          text.style.position = "fixed";
-          text.style.opacity = "0";
-          (target.closest('[role="dialog"]') || document.body).append(text);
-          text.select();
-          if (!document.execCommand("copy")) return yield* Effect.fail(Error("Clipboard unavailable"));
-        }));
-    cancel.current = observe(write, () => {
+    cancel.current = store.observe(Effect.gen(function*() {
+      const clipboard = yield* Clipboard;
+      yield* clipboard.write(value, target);
       notify("已复制", "success");
       setCopied(true);
-    }, () => window.prompt(label, value));
+    }), () => window.prompt(label, value));
   }
   return <Tooltip title={copied ? "已复制" : label} onClose={() => setCopied(false)}>
     <IconButton aria-label={label} onClick={event => void copy(event.currentTarget)}>
