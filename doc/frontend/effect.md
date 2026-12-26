@@ -43,7 +43,7 @@ application/workspace.ts 导出的 Platform 描述公共能力，WorkspaceServic
 | 编辑与冲突 | core/revisions.ts、core/DraftWriter.ts、ui/useRevision.ts | 草稿记录账号和原始修订。串行保存，冲突时暂停，保留提交期间新增的输入 |
 | 共享修订 | robots/editing.ts、devices/editing.ts | 程序与装配共享写锁，仅依据本工作区另一部分的确认回执推进版本。型号新建和编辑共用参数规则 |
 | 采样与调参 | core/sampling.ts、core/latestWrites.ts | 低频读之间保留间隔，超时由业务处理。绝对设置可以只保留最后一个待写值 |
-| 文件和模型 | core/files.ts、core/indexeddb.ts、downloads/loadModel.ts、models/previews.ts | 共享在途读取。最后一位读者离开时取消传输。工作区关闭时清除预览图，释放模型原件和迟到的解析结果 |
+| 文件和模型 | core/files.ts、core/indexeddb.ts、downloads/loadModel.ts、models/previews.ts | 共享在途读取。最后一位读者离开时取消传输。首次读取模型时并行加载 models/gltf.ts 和模型字节。工作区关闭时清除预览图，释放模型原件和迟到的解析结果 |
 
 业务仓库把输入当作 unknown，用 core/contract.ts 和 Effect Schema 校验。校验保留扩展字段，便于读回后编辑。以下读取只依赖 WorkspaceTransport。
 
@@ -86,4 +86,4 @@ try {
 
 Worker 内的 MuJoCo 步进、电控 WebAssembly、WebGL 渲染、输入采样和协议帧保持原有执行方式。Effect 负责其外层启动、订阅、命令和退出。Rust、Go、Python 服务和原生电控保留各自协议与执行环境。
 
-frontend/tests/unit/application/boundaries.test.ts 检查运行时依赖方向、公开入口、运行时创建位置和视图的 I/O 边界。单元、组件、集成和独立站浏览器用例由 GitHub Actions 执行。分组见 tests/README.md。公开检查不验证生产账号、私有模型、真机控制或物理效果。
+frontend/tests/unit/application/boundaries.test.ts 检查运行时依赖方向、公开入口、工作区目录的延迟加载、运行时创建位置和视图的 I/O 边界。单元、组件、集成和独立站浏览器用例由 GitHub Actions 执行。分组见 tests/README.md。公开检查不验证生产账号、私有模型、真机控制或物理效果。

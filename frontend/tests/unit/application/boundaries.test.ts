@@ -79,10 +79,16 @@ test('application services and Effect workflows compose without any view library
   expect(violations(roots, file => ui.test(file) || view(file))).toEqual([]);
 });
 
+const heavy = /^(?:three|meshoptimizer|@mujoco|@xterm|flexlayout-react)(?:\/|$)/;
+
 test('the public login entry keeps the authorized workspace behind a lazy import', () => {
   const privateCode = /^\/src\/(?:(?:App|Workspace|accounts\/Workspace)\.tsx|downloads\/(?:library|services|loadModel)\.ts|(?:application|control|desktop|devices|models|navigation|projects|robots|scene|simulation|teaching|vehicle)\/)/;
-  const heavy = /^(?:three|@mujoco|@xterm|flexlayout-react)(?:\/|$)/;
   expect(violations(['/src/site.tsx'], file => privateCode.test(file) || heavy.test(file))).toEqual([]);
+});
+
+test('the workspace directory keeps 3D, terminal and docking code behind feature imports', () => {
+  // The common layout stylesheet is intentionally preloaded with the workspace.
+  expect(violations(['/src/Workspace.tsx'], file => heavy.test(file) && !file.endsWith('.css'))).toEqual([]);
 });
 
 test('only the application host owns a ManagedRuntime', () => {

@@ -3,10 +3,9 @@ import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Layer from 'effect/Layer';
 import * as Scope from 'effect/Scope';
-import {type Group, InstancedMesh, Line, LoaderUtils, Mesh, Points, SkinnedMesh, Texture} from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import type {Group} from 'three';
 import {SharedReads} from '../core/files';
-import {asError, fromPromise} from '../core/tasks';
+import {fromPromise} from '../core/tasks';
 import {ResourceLink} from './connection';
 import {DownloadService, readBinary} from './library';
 import {requestResource} from './resources';
@@ -24,41 +23,9 @@ export interface ModelSource {
 
 export class ModelAssets extends Context.Service<ModelAssets, ModelSource>()('arena/ModelAssets') {}
 
-// GLTF meshes may share geometry, materials, and even a bitmap through
-// several textures. Only the owner of the original scene releases them.
-function disposeScene(scene: Group) {
-  const resources = new Set<{dispose(): void}>();
-  const images = new Set<ImageBitmap>();
-  scene.traverse(node => {
-    if (!(node instanceof Mesh || node instanceof Line || node instanceof Points)) return;
-    resources.add(node.geometry);
-    if (node instanceof InstancedMesh) resources.add(node);
-    if (node instanceof SkinnedMesh) resources.add(node.skeleton);
-    for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
-      if (resources.has(material)) continue;
-      resources.add(material);
-      for (const item of Object.values(material)) {
-        if (!(item instanceof Texture)) continue;
-        resources.add(item);
-        if (typeof ImageBitmap !== 'undefined' && item.image instanceof ImageBitmap) images.add(item.image);
-      }
-    }
-  });
-  for (const resource of resources) resource.dispose();
-  for (const image of images) image.close();
-}
-
-function decodeScene(url: string, data: ArrayBuffer) {
-  // Three.js does not support interrupting an in-progress parse. Dispose a
-  // late result here, before it can enter the cache or reach another view.
-  const decode = Effect.callback<Group, Error>((resume, signal) => {
-    void new GLTFLoader().parseAsync(data, LoaderUtils.extractUrlBase(url)).then(({scene}) => {
-      if (signal.aborted) disposeScene(scene);
-      else resume(Effect.succeed(scene));
-    }, error => resume(Effect.fail(asError(error))));
-  });
-  return Effect.acquireRelease(decode, scene => Effect.sync(() => disposeScene(scene)), {interruptible:true});
-}
+// The directory only needs the service. Fetch the decoder in parallel
+// with the first requested model, never while assembling the workspace.
+const codec = fromPromise(() => import('../models/gltf'));
 
 // Readers in a workspace share the original geometry. A viewport clones the
 // scene and mutable materials before applying colors, poses or simplification.
@@ -89,7 +56,9 @@ export const modelAssetsLayer = Layer.effect(ModelAssets, Effect.gen(function*()
   })));
   return {
     scene: url => read(Effect.suspend(() => {
-      const model = Effect.flatMap(bytes(url), data => Scope.provide(decodeScene(url, data), scope));
+      const model = Effect.all({data:bytes(url), codec}, {concurrency:'unbounded'}).pipe(
+        Effect.flatMap(({data, codec}) => Scope.provide(codec.decodeScene(url, data), scope)),
+      );
       return scenes.read(library.cacheKey(url), model);
     })),
     outlines: url => read(Effect.suspend(() => {
