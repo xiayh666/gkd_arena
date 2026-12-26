@@ -1,3 +1,4 @@
+import {sample} from '../core/sampling';
 import {workspaceResponse} from '../downloads/workspace';
 import {Box,Stack,Typography} from '@mui/material';
 import {useEffect,useId,useRef,useState,type PointerEvent,type MutableRefObject} from 'react';
@@ -19,18 +20,21 @@ export default function HeavyArmView({robot,side,enabled,connected,tool,drag}:Pr
  const reset=()=>{pointer.current=null;drag.current=null;setGesture(null);setHover(null);};
  useEffect(()=>{
   if(!enabled)return;
-  let stopped=false,timer=0;
-  const poll=async()=>{
-   try{
-    const r=await workspaceResponse('/api/v1/robots/'+encodeURIComponent(robot)+'/arm-positions',{signal:AbortSignal.timeout(240)});
-    const sample=await r.json();
-    const q=['base','shoulder','elbow','wrist'].map(j=>sample['arm_'+(side?'right':'left')+'_'+j]);
-    if(!stopped){received.current=performance.now();setAngles(r.ok&&q.every(Number.isFinite)?q:null);}
-   }catch{if(!stopped)setAngles(null);}
-   if(!stopped)timer=window.setTimeout(poll,80);
-  };
-  void poll();
-  return ()=>{stopped=true;clearTimeout(timer);drag.current=null;};
+  const cancel = sample<Record<string, number>>({
+   interval: 80, timeout: 240,
+   async read(signal) {
+    const r = await workspaceResponse('/api/v1/robots/' + encodeURIComponent(robot) + '/arm-positions', {signal});
+    if (!r.ok) throw Error('关节反馈不可用');
+    return r.json();
+   },
+   accept(data) {
+    const q = ['base','shoulder','elbow','wrist'].map(j => data['arm_' + (side ? 'right' : 'left') + '_' + j]);
+    received.current = performance.now();
+    setAngles(q.every(Number.isFinite) ? q : null);
+   },
+   unavailable: () => setAngles(null),
+  });
+  return () => { cancel(); drag.current = null; };
  },[enabled,robot,side,drag]);
  const ready=!!angles&&connected&&enabled;
  const points=angles?armPoints(angles):[];

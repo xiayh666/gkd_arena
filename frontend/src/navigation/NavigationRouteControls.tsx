@@ -1,3 +1,5 @@
+import {submitMission} from './mission';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import type {SimResponse} from '../simulation/runtime';
 import {workspaceResponse} from '../downloads/workspace';
 import {useEffect,useState} from 'react';
@@ -23,16 +25,31 @@ export default function NavigationRouteControls({robot,value,route,setRoute,edit
  const tuning=useNavigationTuning(robot,value,storageKey,response),[accepted,setAccepted]=useState(false);
  useEffect(()=>{onPreviewConfig?.(tuning.config);},[onPreviewConfig,tuning.config.radius,tuning.config.margin,tuning.config.obstacle_weight]);
  useEffect(()=>{setAccepted(false);},[robot,value?.runtime_generation,snapshot?.source_epoch,snapshot?.resets]);
+ const submission = useTaskSlot();
+ useEffect(() => {
+  setBusy(false);
+  return submission.cancel;
+ }, [robot, value?.runtime_generation, submission]);
  async function submit(enabled:boolean){
   if(!snapshot?.generation||!value?.runtime_generation)return;
   if(enabled&&Object.keys(tuning.errors).length){setTab('mppi');notify('请修正参数后再开始导航','warning');return;}
+  if (submission.busy) return;
   setBusy(true);
-  try{
-   const replyData=await (response??workspaceResponse)('/api/v1/robots/'+encodeURIComponent(robot)+'/navigation/mission',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({runtime_generation:value.runtime_generation,generation:snapshot.generation,source_epoch:snapshot.source_epoch??0,resets:snapshot.resets??0,enabled,route,config:tuning.config,...(response?{controller}:{})})});
-   const reply=await replyData.json();if(!replyData.ok)throw Error(reply.message||'规划任务被拒绝');
-   setAccepted(enabled);setEditing(false);if(enabled)tuning.markStarted(reply);notify(enabled?'导航已启动并申请接管':'导航已取消并释放接管','success');
-  }catch(error){notify(error instanceof Error?error.message:'任务请求失败','error');}
-  finally{setBusy(false);}
+  const request = submitMission(response ?? workspaceResponse, robot, {
+   runtime_generation: value.runtime_generation, generation: snapshot.generation,
+   source_epoch: snapshot.source_epoch ?? 0, resets: snapshot.resets ?? 0,
+   enabled, route, config: tuning.config, ...(response ? {controller} : {}),
+  });
+  await submission.start(request, {
+   success(reply) {
+    setAccepted(enabled);
+    setEditing(false);
+    if (enabled) tuning.markStarted(reply);
+    notify(enabled ? '导航已启动并申请接管' : '导航已取消并释放接管', 'success');
+   },
+   failure: error => notify(error.message || '任务请求失败', 'error'),
+   settled: () => setBusy(false),
+  });
  }
  const metrics=[['剩余距离',plan?.remaining_distance==null?'—':`${plan.remaining_distance.toFixed(2)} m`],['计算耗时',plan?.compute_ms==null?'—':`${plan.compute_ms.toFixed(1)} ms`],['指令速度',plan?.command_world?`${Math.hypot(...plan.command_world.slice(0,2)).toFixed(2)} m/s`:'—'],['安全样本',plan?.valid_samples==null?'尚未采样':`${plan.valid_samples}（共 ${plan.total_samples}）`]];
  const ess=plan?.effective_samples,total=plan?.total_samples,essRatio=ess!=null&&total?Math.min(100,100*ess/total):null;

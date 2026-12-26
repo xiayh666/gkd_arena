@@ -1,3 +1,4 @@
+import {sample as watchSamples} from '../core/sampling';
 import {workspaceResponse} from '../downloads/workspace';
 import {headGoal,headPose,seat} from './heavy-head';
 import {useEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
@@ -130,12 +131,14 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
    lockRef.current=null;setLock(null);setPairPreview(null);
    return;
   }
-  let ended=false,timer=0;
-  async function poll(){
-   try{
-    const reply=await (real ? fetch('/state',{signal:AbortSignal.timeout(220)}) : response('/api/v1/robots/'+encodeURIComponent(robot)+'/arm-positions',{signal:AbortSignal.timeout(220)}));
-    const data=await reply.json();
-    if(ended)return;
+  const cancel = watchSamples({
+   interval: 80, timeout: 220,
+   async read(signal) {
+    const reply = await (real ? fetch('/state', {signal})
+      : response('/api/v1/robots/' + encodeURIComponent(robot) + '/arm-positions', {signal}));
+    return {reply, data: await reply.json()};
+   },
+   accept({reply, data}) {
     if(real&&(!Array.isArray(data.joints)||data.joints.length!==4))throw Error();
     if(real){
      setStatus(data.message);
@@ -192,11 +195,13 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
       }
      }
     }
-   }catch{if(!ended){setSample(null);if(run.current)stop('反馈中断，已停止');}}
-   if(!ended)timer=window.setTimeout(poll,80);
-  }
-  void poll();
-  return ()=>{ended=true;clearTimeout(timer);run.current=null;};
+   },
+   unavailable() {
+    setSample(null);
+    if (run.current) stop('反馈中断，已停止');
+   },
+  });
+  return () => { cancel(); run.current = null; };
  },[robot,enabled,run,real,response]);
  useEffect(()=>{if(running&&(!connected||!enabled||!run.current))stop();},[connected,enabled,running,sample]);
  const q=sample?.[side]??zero,actual=fk(q),goal=plan?.goal??actual;

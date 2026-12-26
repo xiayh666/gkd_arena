@@ -1,13 +1,13 @@
-import {resourceResponse} from '../downloads/resources';
+import {binaries, initialExperiment, simulateExperiment} from './experiment';
+import {observe} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import {DownloadGate} from '../downloads/DownloadGate';
-import {loadBinary} from '../downloads/library';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Box,Button,Chip,CircularProgress,LinearProgress,Slider,TextField,IconButton,Stack,ToggleButton,ToggleButtonGroup,Tooltip,Typography} from '@mui/material';
 import {ArrowLeft,Focus,Minus,Plus,RotateCcw} from 'lucide-react';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-const BASE='/experiments/obstacles-v2/';
-import {decodeSimulation,validNoiseDensity,type ExperimentCell as Cell,type ExperimentData as Data,type ExperimentLoaded as Loaded} from './obstacle-simulation';
+import {validNoiseDensity,type ExperimentCell as Cell,type ExperimentData as Data,type ExperimentLoaded as Loaded} from './obstacle-simulation';
 import {useNotifications} from '../ui/notifications';
 type View={zoom:number;x:number;y:number};
 const INITIAL:View={zoom:1,x:.5,y:.5};
@@ -63,28 +63,32 @@ function Evidence({loaded,cell,mode,focus}:{loaded:Loaded;cell:Cell|undefined;mo
  useEffect(()=>{update.current(cell,mode);},[cell,mode,loaded]);useEffect(()=>{refocus.current();},[focus]);
  return <div ref={host} aria-label="候选三维证据" style={{width:'100%',height:'100%',minHeight:240}}/>;
 }
-const binaries = ['cloud.bin', 'patches.bin'].map(name => BASE+name);
 export default function ObstacleExperiment(){
  return <DownloadGate urls={binaries} subject="避障实验"><LocalExperiment/></DownloadGate>;
 }
 function LocalExperiment(){
- const notify=useNotifications(),request=useRef<AbortController|null>(null),busy=useRef(false);
+ const notify=useNotifications(),request=useTaskSlot();
  const [density,setDensity]=useState(40),[running,setRunning]=useState(false),[requestMs,setRequestMs]=useState<number|null>(null);
  const [loaded,setLoaded]=useState<Loaded|null>(null),[error,setError]=useState(''),[selected,setSelected]=useState(-1),[view,setView]=useState(INITIAL),[mode,setMode]=useState('local'),[focus,setFocus]=useState(0);
- useEffect(()=>{const abort=new AbortController();void(async()=>{try{const fetchPart=async(name:string)=>{const r=await resourceResponse(BASE+name,{signal:abort.signal});if(!r.ok)throw Error('实验数据加载失败');return r;};const [meta,cloud,patches]=await Promise.all([(async()=>await(await fetchPart('view.json')).json())(),loadBinary(binaries[0],data=>data,async()=> (await fetchPart('cloud.bin')).arrayBuffer()),loadBinary(binaries[1],data=>data,async()=> (await fetchPart('patches.bin')).arrayBuffer())]);if(!abort.signal.aborted){setLoaded({meta,cloud:new Float32Array(cloud),patches:new Float32Array(patches)});const preferred=meta.cells.find((c:Cell)=>!c.reference_obstacle&&meta.model[c.y*meta.width+c.x]===0)||meta.cells[0];if(preferred)setSelected(preferred.y*meta.width+preferred.x);}}catch(e){if(!abort.signal.aborted)setError(String(e));}})();return()=>abort.abort();},[]);
- useEffect(()=>()=>{const active=request.current;request.current=null;active?.abort();},[]);
- async function simulate(nextDensity:number,newRandom=false){
-  if(busy.current||!loaded)return;
+ useEffect(() => observe(initialExperiment, {
+  success({loaded, selected}) { setLoaded(loaded); setSelected(selected); },
+  failure: error => setError(String(error)),
+ }), []);
+ async function simulate(nextDensity:number,newRandom=false) {
+  if (request.busy || !loaded) return;
   if(!validNoiseDensity(nextDensity)){notify('噪点密度须在 0 至 200 点/平方米之间','error');return;}
   const seed=newRandom?crypto.getRandomValues(new Uint32Array(1))[0]:loaded.meta.generation?.seed??9811;
-  const started=performance.now(),abort=new AbortController();request.current=abort;busy.current=true;setRunning(true);
-  // Allow the server's 90 s cold start plus time to receive the point cloud.
-  const deadline=setTimeout(()=>abort.abort(),110_000);
-  try{const response=await resourceResponse('/api/v1/experiments/obstacles/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({density:nextDensity,seed}),signal:abort.signal});
-   if(!response.ok){const error=await response.json().catch(()=>({message:'推演请求失败'}));throw Error(error.message||'推演请求失败');}
-   const result=decodeSimulation(await response.arrayBuffer());if(!abort.signal.aborted){setLoaded(result);setDensity(nextDensity);setRequestMs(performance.now()-started);}
-  }catch(e){if(!abort.signal.aborted)notify(e instanceof Error?e.message:'推演失败','error');else if(request.current===abort)notify('推演已超时，请重试','error');}
-  finally{clearTimeout(deadline);if(request.current===abort){busy.current=false;setRunning(false);request.current=null;}}
+  const started = performance.now();
+  setRunning(true);
+  await request.start(simulateExperiment(nextDensity, seed), {
+   success(result) {
+    setLoaded(result);
+    setDensity(nextDensity);
+    setRequestMs(performance.now() - started);
+   },
+   failure: error => notify(error.name === 'TimeoutError' ? '推演已超时，请重试' : error.message, 'error'),
+   settled: () => setRunning(false),
+  });
  }
  const cell=useMemo(()=>loaded?.meta.cells.find(c=>c.y*loaded.meta.width+c.x===selected),[loaded,selected]);
  const data=loaded?.meta,x=selected>=0&&data?selected%data.width:0,y=selected>=0&&data?Math.floor(selected/data.width):0;

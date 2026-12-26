@@ -1,3 +1,4 @@
+import {sample} from '../core/sampling';
 import {offlineEditor} from '../simulation/engine';
 import type {SimResponse} from '../simulation/runtime';
 import {workspaceResponse} from '../downloads/workspace';
@@ -26,14 +27,18 @@ export default function NavigationView({robots,sceneId,active=true,embedded=fals
  const route=draft.key===key?draft.route:[];
  const setRoute=(route:[number,number][])=>{setDraft({key,route});try{localStorage.setItem('arena.navigation.route.'+key,JSON.stringify(route));}catch{}};
  useEffect(()=>{
-  if(!robot||!active){setResult(null);return;}let cancelled=false,timer:ReturnType<typeof setTimeout>,inflight:AbortController|null=null;
-  async function poll(){
-   let deadline:ReturnType<typeof setTimeout>|undefined;
-   try{if(!document.hidden){inflight=new AbortController();const request=inflight;deadline=setTimeout(()=>request.abort(),1500);const reply=await (response??workspaceResponse)('/api/v1/robots/'+encodeURIComponent(robot)+'/navigation',{cache:'no-store',signal:request.signal});if(!reply.ok)throw Error('navigation unavailable');const value:NavigationResult=await reply.json();if(!cancelled)setResult({key,value});}}
-   catch{if(!cancelled)setResult(null);}
-   finally{clearTimeout(deadline);inflight=null;}
-   if(!cancelled)timer=setTimeout(poll,100);
-  }void poll();return()=>{cancelled=true;inflight?.abort();clearTimeout(timer);};
+  if (!robot || !active) { setResult(null); return; }
+  return sample<NavigationResult>({
+   interval: 100, timeout: 1500, enabled: () => !document.hidden,
+   async read(signal) {
+    const path = '/api/v1/robots/' + encodeURIComponent(robot) + '/navigation';
+    const reply = await (response ?? workspaceResponse)(path, {cache:'no-store', signal});
+    if (!reply.ok) throw Error('navigation unavailable');
+    return reply.json();
+   },
+   accept: value => setResult({key, value}),
+   unavailable: () => setResult(null),
+  });
  },[key,robot,active,response]);
  const value=result?.key===key?result.value:null,snapshot=value?.available?value.snapshot:null;
  const actualCost=snapshot?.planning?.inflation_cost_grid??null;

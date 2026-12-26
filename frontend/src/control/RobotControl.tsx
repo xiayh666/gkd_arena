@@ -1,3 +1,8 @@
+import * as Effect from 'effect/Effect';
+import {remoteLease} from './lease';
+import {observe} from '../core/tasks';
+import {lifetime, listen} from '../core/lifetime';
+import {sample} from '../core/sampling';
 import {workspaceResponse} from '../downloads/workspace';
 import {armJoints as armNames} from '../robots/robot-definition';
 import type {Definition} from '../api';
@@ -32,7 +37,19 @@ export default function RobotControl({
  const [magnetMask,setMagnetMask]=useState(0),magnetRef=useRef(0);
  const setMagnets=(value:number)=>{magnetRef.current=value;setMagnetMask(value);focusPanel();};
  const [magnetStatus,setMagnetStatus]=useState<Record<string,{powered:boolean;aligned:boolean;attached:boolean}>>({});
- useEffect(()=>{if(!magnetsEnabled||!enabled){setMagnetStatus({});return;}let active=true;const sample=async()=>{try{const r=await response(`/api/v1/robots/${encodeURIComponent(robot)}/electromagnets`);if(r.ok&&active)setMagnetStatus(await r.json());}catch{}};void sample();const timer=window.setInterval(()=>void sample(),250);return()=>{active=false;clearInterval(timer);};},[magnetsEnabled,enabled,robot,response]);
+ useEffect(() => {
+  if (!magnetsEnabled || !enabled) { setMagnetStatus({}); return; }
+  return sample<typeof magnetStatus>({
+   interval: 250, timeout: 1500,
+   async read(signal) {
+    const reply = await response('/api/v1/robots/' + encodeURIComponent(robot) + '/electromagnets', {signal});
+    if (!reply.ok) throw Error('电磁铁反馈不可用');
+    return reply.json();
+   },
+   accept: setMagnetStatus,
+   unavailable: () => setMagnetStatus({}),
+  });
+ }, [magnetsEnabled, enabled, robot, response]);
  const scaleRef=useRef(scale);scaleRef.current=scale;
  const yawEnabledRef=useRef(yawEnabled);yawEnabledRef.current=yawEnabled;
  const toolAvailable=profile==='dual_arm'&&magnetsEnabled&&!yawEnabled&&!pitchEnabled&&armNames.every(name=>armJointNames?.includes(name));
@@ -47,6 +64,7 @@ export default function RobotControl({
   teaching.current=null;sources.current.clear();held.current.clear();setPressed([]);setArmAxis(value);focusPanel();
  };
  const sources=useRef(new Map<string,string>());
+ const release = useRef<() => void>();
  const session=useRef<Session|null>(null),held=useRef(new Set<string>()),epoch=useRef(0),alive=useRef(true),panel=useRef<HTMLDivElement>(null);
  const endpoint='/api/v1/robots/'+encodeURIComponent(robot)+'/remotes/'+encodeURIComponent(receiver);
  const send=useCallback(async(body:object)=>{
@@ -56,7 +74,9 @@ export default function RobotControl({
  const stop=useCallback(()=>{
   teaching.current=null;magnetRef.current=0;if(alive.current)setMagnetMask(0);
   epoch.current++;sources.current.clear();held.current.clear();if(alive.current)setPressed([]);const current=session.current;session.current=null;
-  if(current){clearTimeout(current.timer);void send({action:'release',lease:current.lease}).catch(()=>{});}
+  if (current) clearTimeout(current.timer);
+  release.current?.();
+  release.current = undefined;
   if(alive.current){setConnected(false);setClaiming(false);setGesture('idle');}
  },[send]);
  // Moving between docks clears held keys and any active trajectory. Viewing
@@ -70,19 +90,42 @@ export default function RobotControl({
   setPressed([]);
  }
  useLayoutEffect(()=>{selectSurface(teachingVisible);},[teachingVisible,remoteVisible]);
- useLayoutEffect(()=>{alive.current=true;const hidden=()=>{if(document.hidden)stop();};
-  window.addEventListener('blur',stop);window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',hidden);
-  return()=>{alive.current=false;stop();window.removeEventListener('blur',stop);window.removeEventListener('pagehide',stop);document.removeEventListener('visibilitychange',hidden);};
- },[stop]);
+ useLayoutEffect(() => lifetime(Effect.gen(function*() {
+  alive.current = true;
+  yield* Effect.addFinalizer(() => Effect.sync(() => { alive.current = false; stop(); }));
+  yield* listen(window, 'blur', stop);
+  yield* listen(window, 'pagehide', stop);
+  yield* listen(document, 'visibilitychange', () => { if (document.hidden) stop(); });
+ })), [stop]);
  useLayoutEffect(()=>{if(!enabled)stop();},[enabled,stop]);
- async function connect(){
-  if(!enabled||claiming||session.current)return;const currentEpoch=++epoch.current;setInterrupted(false);setClaiming(true);
-  try{
-   if(beforeClaim)await beforeClaim();
-   if(epoch.current!==currentEpoch||!alive.current)return;
-   const reply=await send({action:'claim'});if(!reply.lease)throw Error('未获得操控租约');
-   if(epoch.current!==currentEpoch||!alive.current){void send({action:'release',lease:reply.lease}).catch(()=>{});return;}
-   const current:Session={lease:reply.lease,sequence:0,timer:0,armStart:0,armEnd:0};session.current=current;setConnected(true);setClaiming(false);unlock();
+ function connect() {
+  if (!enabled || claiming || session.current || release.current) return;
+  const currentEpoch = ++epoch.current;
+  setInterrupted(false);
+  setClaiming(true);
+  const sessionTask = Effect.scoped(Effect.gen(function*() {
+   const lease = yield* remoteLease(send, beforeClaim);
+   if (epoch.current !== currentEpoch || !alive.current) return;
+   begin(lease);
+   yield* Effect.never;
+  }));
+  release.current = observe(sessionTask, {
+   success: () => {},
+   failure(error) {
+    if (epoch.current !== currentEpoch || !alive.current) return;
+    release.current = undefined;
+    setClaiming(false);
+    if (timedOut(error)) setInterrupted(true);
+    else notify(error.message || '接管失败', 'error');
+   },
+  });
+ }
+ function begin(lease: string) {
+   const current: Session = {lease, sequence:0, timer:0, armStart:0, armEnd:0};
+   session.current = current;
+   setConnected(true);
+   setClaiming(false);
+   unlock();
    // Keep publishing fresh samples when one response is slow. No queue:
    // the receiver accepts only increasing sequence numbers for this lease.
    let inFlight=0,lastAck=performance.now();
@@ -136,8 +179,8 @@ export default function RobotControl({
      if(timedOut(e)){interrupt();return;}
      stop();notify(message||'遥控连接已断开','error');
     }finally{inFlight--;}
-   };current.timer=window.setTimeout(()=>void tick(),0);
-  }catch(e){if(epoch.current===currentEpoch&&alive.current){setClaiming(false);if(timedOut(e))setInterrupted(true);else notify(e instanceof Error?e.message:'接管失败','error');}}
+   };
+   current.timer = window.setTimeout(() => void tick(), 0);
  }
  function unlock(){teaching.current=null;magnetRef.current=0;setMagnetMask(0);const current=session.current;if(!current)return;sources.current.clear();held.current.clear();setPressed(current=>current.length?[]:current);focusPanel();setGesture('sending');current.armStart=performance.now()+200;current.armEnd=current.armStart+300;}
  const press=useCallback((key:string,down:boolean,source=key)=>{
