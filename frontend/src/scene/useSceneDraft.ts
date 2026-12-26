@@ -2,7 +2,8 @@ import type * as Effect from 'effect/Effect';
 import {useEffect, useState} from 'react';
 import {workspaceTask} from '../application/workspace';
 import type {WorkspaceTransport} from '../core/http';
-import {run} from '../core/tasks';
+import {run, observe} from '../core/tasks';
+import {browserDownload} from '../core/browserDownload';
 import {offlineEditor} from '../simulation/engine';
 import {useCommand} from '../ui/useCommand';
 import {useNotifications} from '../ui/notifications';
@@ -67,12 +68,9 @@ export function useSceneDraft(initial: SceneSource, onLoaded?: () => void) {
   function exportScene(){
     if(!draft)return;
     const blob=new Blob([JSON.stringify({format:'arena.scene.v1',document:draft},null,2)],{type:'application/json'});
-    const url=URL.createObjectURL(blob);
-    const anchor=document.createElement('a');
-    anchor.href=url;
-    anchor.download=draft.id+'.arena.json';
-    anchor.click();
-    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    return observe(browserDownload(blob, draft.id + '.arena.json'), {
+      success: () => {}, failure: error => notify(error.message, 'error'),
+    });
   }
 
   return {

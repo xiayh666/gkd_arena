@@ -1,5 +1,6 @@
 import * as Effect from 'effect/Effect';
-import {attempt, fromPromise, poll} from '../core/tasks';
+import {browserDownload} from '../core/browserDownload';
+import {attempt, fromPromise, observe, poll} from '../core/tasks';
 import {useTaskSlot} from '../ui/useTaskSlot';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {busName,emptySnapshot,maxFileBytes,parseTrace,Trace,traceLine,validPacket,type Frame} from './can';
@@ -153,9 +154,10 @@ export function useMonitor(link:CaptureLink){
   function save(){
     const rows=record?.frames??(held.current??trace.current).frames();
     if(!rows.length)return;
-    const href=URL.createObjectURL(new Blob([rows.map(traceLine).join('\n')+'\n'],{type:'text/plain'}));
-    const a=document.createElement('a');a.download='arena-can-'+Date.now()+'.log';a.href=href;a.click();
-    window.setTimeout(()=>URL.revokeObjectURL(href),1000);
+    const blob = new Blob([rows.map(traceLine).join('\n') + '\n'], {type:'text/plain'});
+    observe(browserDownload(blob, 'arena-can-' + Date.now() + '.log'), {
+      success: () => {}, failure: error => setError(error.message),
+    });
   }
   return {snapshot,state,error,dismiss:()=>setError(''),active,connect,stop,stopReplay,paused,freeze,clear,openLog,save,
     series:(key:string)=>(held.current??trace.current).series(key),

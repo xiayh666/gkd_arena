@@ -1,6 +1,9 @@
+import * as Effect from 'effect/Effect';
+import {browserDownload} from '../core/browserDownload';
+import {lifetime, listen} from '../core/lifetime';
 import {fromPromise} from '../core/tasks';
 import {useTaskSlot} from '../ui/useTaskSlot';
-import {useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,Stack,Tooltip,Typography} from '@mui/material';
 import {Check,Copy,Download,RefreshCw} from 'lucide-react';
 import {hosted} from '../downloads/peer';
@@ -8,30 +11,36 @@ import PropertySection from '../ui/PropertySection';
 import {PropertyRow,PropertyRows} from '../ui/PropertyRows';
 import {AgentLink} from './agent';
 import type {Nuc} from './registry';
-import {agentFile,archName,checkAgent,installAgent,installers,type Arch,type Offer,type UpdateStatus} from './agentUpdate';
+import {agentFile,archName,checkAgent,installAgent,installers,uncertain,type Arch,type Offer,type UpdateStatus} from './agentUpdate';
 
 const steps={check:'读取设备版本',download:'获取更新程序',login:'核对设备信息',upload:'传至 NUC',commit:'校验并重启',verify:'重连并确认版本'};
 type Progress=UpdateStatus|{step:'check';fraction?:undefined};
 const mib=(bytes:number)=>(bytes/1048576).toFixed(2)+' MiB';
-function useTransfer(){
+function useTransfer() {
   const active = useTaskSlot();
   const [error, setError] = useState('');
-  useEffect(() => {
-    window.addEventListener('pagehide', active.cancel);
-    return () => window.removeEventListener('pagehide', active.cancel);
+  const pending = useRef<{finish(): void; committed: boolean}>();
+  const stop = useCallback(() => {
+    active.cancel();
+    if (pending.current?.committed) setError(uncertain);
+    pending.current?.finish();
+    pending.current = undefined;
   }, [active]);
-  async function run(action: (signal: AbortSignal) => Promise<void>, finish: () => void) {
+  useEffect(() => lifetime(listen(window, 'pagehide', stop)), [stop]);
+  function run<A>(task: Effect.Effect<A, Error>, success: (value: A) => void, finish: () => void) {
     if (active.busy) return;
     setError('');
-    try {
-      await active.start(fromPromise(action), {
-        failure: error => setError(error.message || '操作失败，请稍后再试。'),
-      });
-    } finally {
-      if (!active.busy) finish();
-    }
+    pending.current = {finish, committed:false};
+    return active.start(task, {
+      success, failure: error => setError(error.message || '操作失败，请稍后再试。'),
+      settled() {
+        pending.current = undefined;
+        finish();
+      },
+    });
   }
-  return {run, stop:active.cancel, error, clear:() => setError('')};
+  function committed() { if (pending.current) pending.current.committed = true; }
+  return {run, stop, error, committed, clear:() => setError('')};
 }
 
 export function AgentUpdate({scope,device}:{scope:string;device:Nuc}){
@@ -40,18 +49,23 @@ export function AgentUpdate({scope,device}:{scope:string;device:Nuc}){
   const [file,setFile]=useState<File>();
   const transfer=useTransfer();
   const open=()=>new AgentLink(scope,device);
-  const check=()=>transfer.run(async signal=>{
-    setProgress({step:'check'});setOffer(undefined);setFile(undefined);
-    const result=await checkAgent(open,signal);
-    if(!signal.aborted)setOffer(result);
-  },()=>setProgress(undefined));
-  const install=()=>transfer.run(async signal=>{
-    if(!offer?.available||!offer.info)return;
-    const previous=offer.info;
-    setOffer({...offer,available:false,notice:''});
-    const result=await installAgent(open,previous,signal,setProgress,file);
-    if(!signal.aborted)setOffer(result);
-  },()=>{setProgress(undefined);setFile(undefined);});
+  const check = () => transfer.run(Effect.suspend(() => {
+    setProgress({step:'check'});
+    setOffer(undefined);
+    setFile(undefined);
+    return checkAgent(open);
+  }), setOffer, () => setProgress(undefined));
+  const install = () => {
+    if (!offer?.available || !offer.info) return;
+    const previous = offer.info;
+    return transfer.run(Effect.suspend(() => {
+      setOffer({...offer, available:false, notice:''});
+      return installAgent(open, previous, status => {
+        if (status.step === 'commit') transfer.committed();
+        setProgress(status);
+      }, file);
+    }), setOffer, () => { setProgress(undefined); setFile(undefined); });
+  };
   const info=offer?.info,release=offer?.release;
   const arch=info&&Object.hasOwn(archName,info.arch)?archName[info.arch as Arch]:info?.arch;
   const fraction=progress?.fraction;
@@ -92,18 +106,15 @@ export function AgentInstaller(){
   const [saved,setSaved]=useState('');
   const transfer=useTransfer();
   const close=()=>{transfer.stop();show(false);};
-  const download=(arch:Arch)=>transfer.run(async signal=>{
-    report({arch,value:0});setSaved('');
-    const {installer}=installers[arch];
-    const bytes=await agentFile(arch,'installer',signal,n=>report({arch,value:100*n/installer.size}));
-    signal.throwIfAborted();
-    const link=document.createElement('a');
-    link.href=URL.createObjectURL(new Blob([bytes],{type:'application/gzip'}));
-    link.download='arena-agent-linux-'+arch+'.tar.gz';
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(link.href),30000);
-    setSaved(link.download+' 已通过校验，已交给浏览器下载。');
-  },()=>report(undefined));
+  const download = (arch: Arch) => transfer.run(Effect.gen(function*() {
+    report({arch, value:0});
+    setSaved('');
+    const {installer} = installers[arch];
+    const bytes = yield* fromPromise(signal => agentFile(arch, 'installer', signal,
+      n => report({arch, value:100 * n / installer.size})));
+    return yield* browserDownload(new Blob([bytes], {type:'application/gzip'}),
+      'arena-agent-linux-' + arch + '.tar.gz', 30000);
+  }), name => setSaved(name + ' 已通过校验，已交给浏览器下载。'), () => report(undefined));
   if(!hosted)return null;
   return <>
     <Button size="small" variant="outlined" startIcon={<Download size={16}/>} onClick={()=>{transfer.clear();setSaved('');setCopied(undefined);show(true);}}>Agent 安装包</Button>

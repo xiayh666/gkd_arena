@@ -1,3 +1,6 @@
+import {browserDownload} from '../core/browserDownload';
+import {observe} from '../core/tasks';
+import {useNotifications} from '../ui/notifications';
 import {sample} from '../core/sampling';
 import {offlineEditor} from '../simulation/engine';
 import type {SimResponse} from '../simulation/runtime';
@@ -22,7 +25,15 @@ export default function NavigationView({robots,sceneId,active=true,embedded=fals
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState<{key:string;route:[number,number][]}>({key:'',route:[]});
  const [selected,setSelected]=useState(''),[mode,setMode]=useState(denoise?'denoise':'map'),[result,setResult]=useState<{key:string;value:NavigationResult}|null>(null);
  const robot=candidates.some(r=>r.instance_id===selected)?selected:candidates[0]?.instance_id||'',key=sceneId+':'+robot;
- const saveCanvas=()=>{const canvas=canvasArea.current?.querySelector('canvas');if(!canvas)return;canvas.toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`navigation-${robot}-${new Date().toISOString().replace(/[:.]/g,'-')}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);},'image/png');};
+ const notify = useNotifications();
+ const saveCanvas = () => {
+  const canvas = canvasArea.current?.querySelector('canvas');
+  canvas?.toBlob(blob => {
+   if (!blob) return;
+   const filename = 'navigation-' + robot + '-' + new Date().toISOString().replace(/[:.]/g, '-') + '.png';
+   observe(browserDownload(blob, filename), {success: () => {}, failure: error => notify(error.message, 'error')});
+  }, 'image/png');
+ };
  useEffect(()=>{let route:[number,number][]=[];try{const value=JSON.parse(localStorage.getItem('arena.navigation.route.'+key)||'[]');if(Array.isArray(value)&&value.length<=256&&value.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)))route=value;}catch{}setDraft({key,route});setEditing(false);},[key]);
  const route=draft.key===key?draft.route:[];
  const setRoute=(route:[number,number][])=>{setDraft({key,route});try{localStorage.setItem('arena.navigation.route.'+key,JSON.stringify(route));}catch{}};

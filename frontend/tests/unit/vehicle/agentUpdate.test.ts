@@ -1,3 +1,4 @@
+import {run} from '@/core/tasks';
 import {afterEach,expect,test,vi} from 'vitest';
 import type {AgentEvent,AgentInfo,AgentLink,Status} from '@/vehicle/agent';
 import {peer} from '@/downloads/peer';
@@ -47,7 +48,7 @@ test('only a managed device with a supported architecture, matching signer and o
 
 test('checking a device reads its login response, disconnects and sends no commands',async()=>{
   const link=transport(current);
-  const result=await checkAgent(()=>link,signal());
+  const result=await run(checkAgent(()=>link),signal());
   expect(result.available).toBe(true);
   expect(link.send).not.toHaveBeenCalled();
   expect(link.disconnect).toHaveBeenCalledOnce();
@@ -114,9 +115,9 @@ test('commit is never replayed after a disconnect or timeout',async()=>{
 test('stops on corrupt data or a changed device before sending the first update message',async()=>{
   const link=transport({...current,arch:'arm64'}),open=vi.fn(()=>link);
   vi.mocked(peer.buffer).mockResolvedValueOnce(bytes('ab!')).mockResolvedValueOnce(bytes('abc'));
-  await expect(installAgent(open,current,signal(),vi.fn())).rejects.toThrow('摘要');
+  await expect(run(installAgent(open,current,vi.fn()),signal())).rejects.toThrow('摘要');
   expect(open).not.toHaveBeenCalled();
-  await expect(installAgent(open,current,signal(),vi.fn())).rejects.toThrow('设备或版本');
+  await expect(run(installAgent(open,current,vi.fn()),signal())).rejects.toThrow('设备或版本');
   expect(link.send).not.toHaveBeenCalled();
   expect(link.disconnect).toHaveBeenCalledOnce();
 });
@@ -133,7 +134,7 @@ test.each([true,false])('requires a second login to distinguish activation from 
     else if(msg.type==='update.commit')upload.update('restarting');
     return true;
   });
-  const result=installAgent(open,current,signal(),p=>events.push(p));
+  const result=run(installAgent(open,current,p=>events.push(p)),signal());
   const check=success?expect(result).resolves.toMatchObject({info:{version:target.version}}):expect(result).rejects.toThrow('回退');
   await vi.waitFor(()=>expect(events.at(-1)?.step).toBe('verify'));
   expect(verify.connect).not.toHaveBeenCalled();

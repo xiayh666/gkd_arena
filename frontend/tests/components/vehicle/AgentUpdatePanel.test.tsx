@@ -1,7 +1,8 @@
+import * as Effect from 'effect/Effect';
 import {afterEach,expect,test,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {AgentInstaller,AgentUpdate} from '@/vehicle/AgentUpdatePanel';
-import {agentFile,checkAgent,compareRelease,installAgent,installers} from '@/vehicle/agentUpdate';
+import {agentFile,checkAgent,compareRelease,installAgent,installers,uncertain} from '@/vehicle/agentUpdate';
 import type {Nuc} from '@/vehicle/registry';
 
 vi.mock('@/downloads/peer',()=>({hosted:true,peer:{buffer:vi.fn()}}));
@@ -17,8 +18,8 @@ const button=(name:string)=>screen.getByRole('button',{name});
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.resetAllMocks();});
 
 test('opening the component is passive and installation requires a separate operator action',async()=>{
-  vi.mocked(checkAgent).mockResolvedValue(compareRelease(agent));
-  vi.mocked(installAgent).mockResolvedValue(compareRelease({...agent,version:release.version}));
+  vi.mocked(checkAgent).mockReturnValue(Effect.succeed(compareRelease(agent)));
+  vi.mocked(installAgent).mockReturnValue(Effect.succeed(compareRelease({...agent,version:release.version})));
   render(<AgentUpdate device={device} scope="local"/>);
   expect(checkAgent).not.toHaveBeenCalled();
   expect(screen.queryByText('安装并重启')).toBeNull();
@@ -34,7 +35,7 @@ test('opening the component is passive and installation requires a separate oper
 });
 
 test('old or unmanaged agents show manual migration instructions and cannot be updated online',async()=>{
-  vi.mocked(checkAgent).mockResolvedValue(compareRelease());
+  vi.mocked(checkAgent).mockReturnValue(Effect.succeed(compareRelease()));
   render(<AgentUpdate device={device} scope="local"/>);
   fireEvent.click(button('检查更新'));
   await screen.findByText(/install\.sh --upgrade/);
@@ -44,8 +45,8 @@ test('old or unmanaged agents show manual migration instructions and cannot be u
 });
 
 test('a failed update requires a fresh check before another attempt',async()=>{
-  vi.mocked(checkAgent).mockResolvedValue(compareRelease(agent));
-  vi.mocked(installAgent).mockRejectedValue(Error('设备正在使用中'));
+  vi.mocked(checkAgent).mockReturnValue(Effect.succeed(compareRelease(agent)));
+  vi.mocked(installAgent).mockReturnValue(Effect.fail(Error('设备正在使用中')));
   render(<AgentUpdate device={device} scope="local"/>);
   fireEvent.click(button('检查更新'));
   fireEvent.click(await screen.findByRole('button',{name:'安装并重启'}));
@@ -53,6 +54,25 @@ test('a failed update requires a fresh check before another attempt',async()=>{
   expect(screen.queryByText('安装并重启')).toBeNull();
   expect(installAgent).toHaveBeenCalledTimes(1);
   expect(button('检查更新')).toBeEnabled();
+});
+
+test('leaving after commit requires a new version check and never repeats the install', async () => {
+  vi.mocked(checkAgent).mockReturnValue(Effect.succeed(compareRelease(agent)));
+  vi.mocked(installAgent).mockImplementation((_open, _previous, report) => Effect.gen(function*() {
+    report({step:'commit'});
+    return yield* Effect.never;
+  }));
+  render(<AgentUpdate device={device} scope="local"/>);
+  fireEvent.click(button('检查更新'));
+  fireEvent.click(await screen.findByRole('button',{name:'安装并重启'}));
+  await screen.findByText('校验并重启…');
+  fireEvent(window, new Event('pagehide'));
+  fireEvent(window, new Event('pageshow'));
+  await screen.findByText(uncertain);
+  expect(button('检查更新')).toBeEnabled();
+  expect(screen.queryByText('安装并重启')).toBeNull();
+  expect(installAgent).toHaveBeenCalledTimes(1);
+  expect(checkAgent).toHaveBeenCalledTimes(1);
 });
 
 test('package selection is explicit and closing the dialog cancels an outstanding transfer',async()=>{

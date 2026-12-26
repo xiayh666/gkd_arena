@@ -1,6 +1,6 @@
 import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
-import {attempt, fromPromise, run} from '../core/tasks';
+import {attempt, fromPromise} from '../core/tasks';
 import packages from '../../../deploy/site/agent.json';
 import {hosted,peer} from '../downloads/peer';
 import type {AgentInfo,AgentLink,AgentRelease} from './agent';
@@ -62,11 +62,8 @@ function withAgent<A>(open: Open, use: (link: Transport, info?: AgentInfo) => Ef
   );
 }
 
-const inspect = (open: Open) => withAgent(open, (_, info) => Effect.succeed(compareRelease(info)));
-
-export function checkAgent(open: Open, signal: AbortSignal) {
-  return run(inspect(open), signal);
-}
+export const checkAgent = (open: Open): Effect.Effect<Offer, Error> =>
+  withAgent(open, (_, info) => Effect.succeed(compareRelease(info)));
 
 const failure=new Map([
   ['busy','其他会话正在使用 NUC。断开终端和监视连接后再试。'],
@@ -77,7 +74,7 @@ const failure=new Map([
   ['mismatch','NUC 校验文件失败，当前程序保持不变。'],
   ['invalid','NUC 拒绝了更新数据，请重新检查版本。'],
 ]);
-const uncertain='已提交更新，尚未确认运行版本。请稍后重新检查。';
+export const uncertain='已提交更新，尚未确认运行版本。请稍后重新检查。';
 const chunkSize=256*1024;
 
 // One acknowledgement per batch. The agent link splits each batch into
@@ -142,9 +139,8 @@ function releaseBytes(target: AgentRelease, report: Report, local?: File) {
   });
 }
 
-export function installAgent(open: Open, prior: AgentInfo, signal: AbortSignal, report: Report, local?: File) {
-  let committed = false;
-  const update = Effect.gen(function*() {
+export function installAgent(open: Open, prior: AgentInfo, report: Report, local?: File): Effect.Effect<Offer, Error> {
+  return Effect.gen(function*() {
     const offer = compareRelease(prior);
     if (!offer.available || !offer.release) return yield* Effect.fail(Error(offer.notice));
     const target = offer.release;
@@ -154,23 +150,16 @@ export function installAgent(open: Open, prior: AgentInfo, signal: AbortSignal, 
       if (!current?.managed || current.version !== prior.version ||
           current.arch !== prior.arch || current.signer !== prior.signer)
         return Effect.fail(Error('设备或版本已变化，请重新检查。'));
-      return fromPromise(abort => sendRelease(link, target, bytes, abort, status => {
-        if (status.step === 'commit') committed = true;
-        report(status);
-      }));
+      return fromPromise(abort => sendRelease(link, target, bytes, abort, report));
     });
     report({step:'verify'});
     yield* Effect.sleep(2500);
     // A fresh session must confirm activation. Neither availability nor a
     // restarting acknowledgement is evidence of the installed version.
-    const result = yield* Effect.mapError(inspect(open), () => Error(uncertain));
+    const result = yield* Effect.mapError(checkAgent(open), () => Error(uncertain));
     if (!result.info?.managed || result.info.version !== target.version ||
         result.info.arch !== target.arch || result.info.signer !== target.signer)
       return yield* Effect.fail(Error('重连后未确认目标版本，设备可能已回退。请重新检查。'));
     return {...result, notice:'已重启并确认运行版本 ' + target.version + '。'};
-  });
-  return run(update, signal).catch(error => {
-    if (committed && signal.aborted) throw Error(uncertain);
-    throw error;
   });
 }

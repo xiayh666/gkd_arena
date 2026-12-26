@@ -100,7 +100,7 @@ test('cancel stops the current file and ignores buffered frames', async () => {
 
 test('a cached browser manifest is scoped to the account and validated before use', async () => {
   const data = [
-    { id: 'demo', name: 'Demo', files: [{ url: '/assets/robot.glb', sha256: hash('abc'), size: 3 }] },
+    { id: 'demo', name: 'Demo', category: '机器人', version: '1', files: [{ url: '/assets/robot.glb', sha256: hash('abc'), size: 3 }] },
   ];
   const raw = JSON.stringify(data);
   const cache = new Map<string, string>([
@@ -148,7 +148,7 @@ async function compressed(text: string) {
 }
 
 test('retry abandons a stalled index and starts a fresh direct read', async () => {
-  const valid = [{ id: 'demo', files: [{ url: '/assets/robot.glb', size: 3, sha256: hash('abc') }] }];
+  const valid = [{ id: 'demo', name: 'Demo', category: '机器人', version: '1', files: [{ url: '/assets/robot.glb', size: 3, sha256: hash('abc') }] }];
   const raw = JSON.stringify(valid);
   const load = vi.spyOn(peer, 'buffer')
     .mockImplementationOnce((_path, options) => new Promise((_, reject) => {

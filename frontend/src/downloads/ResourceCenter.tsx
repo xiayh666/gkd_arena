@@ -1,6 +1,6 @@
-import * as Effect from 'effect/Effect';
-import {fromPromise, observe} from '../core/tasks';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {observe} from '../core/tasks';
+import {useCommand} from '../ui/useCommand';
+import {busy, install as enqueue, localInstaller, needed, watchInstallation, type Catalog} from './installer';
 import {canDownload,useAccount} from "../accounts/account";
 import {ResourceLibrary} from "../accounts/ResourceLibrary";
 import {Tab,Tabs} from "@mui/material";
@@ -12,20 +12,12 @@ import {Alert, Box, Button, Chip, IconButton, InputAdornment, LinearProgress,
   Paper, Stack, TextField, Tooltip, Typography} from "@mui/material";
 import {Bot, Check, Cpu, Download, FlaskConical, Map, PackageOpen, RefreshCw, Search} from "lucide-react";
 
-const endpoint = "/api/v1/resources";
 const states = {
   installed: "已安装", missing: "未安装", queued: "等待下载",
   downloading: "下载中", failed: "下载失败", incomplete: "缺少依赖"
 };
-type Pack = {
-  id:string; name:string; category:string; version:string; requires:string[];
-  total:number; done:number; state:keyof typeof states; error?:string;
-};
-type Catalog = {required?:string[]; configured:boolean; packages:Pack[]};
 const size = (n:number) => n >= 1024**3 ? (n/1024**3).toFixed(2)+" GB" :
   n >= 1024**2 ? (n/1024**2).toFixed(1)+" MB" : Math.ceil(n/1024)+" KB";
-const busy = (p:Pack) => p.state==="queued" || p.state==="downloading";
-const needed = (p:Pack) => p.state!=="installed" && !busy(p);
 
 export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
   const [params,setParams] = useSearchParams();
@@ -43,7 +35,7 @@ export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
     return library?<ResourceLibrary navigation={navigation} switcher={switcher}/>:
       <DownloadCenter navigation={navigation} switcher={switcher}/>;
   }
-  const local = ['localhost' ,'127.0.0.1','[::1]'].includes(window.location.hostname);
+  const local = localInstaller(window.location.hostname);
   if (local && params.get('target')==='server') {
     return <ServerResources navigation={navigation} back={()=>setParams({})}/>;
   }
@@ -57,43 +49,19 @@ function ServerResources({navigation,back}:{navigation:ReactNode;back:()=>void})
   const [filter,setFilter]=useState("全部");
   const [query,setQuery]=useState("");
   const [refresh,setRefresh]=useState(0);
-  const [posting,setPosting]=useState(false);
-  const installation = useTaskSlot();
-  useEffect(() => {
-    const status = Effect.gen(function*() {
-      while (true) {
-        const data = yield* fromPromise(async signal => {
-          const response = await fetch(endpoint, {signal});
-          if (!response.ok) throw Error('资源服务不可用');
-          const catalog: Catalog = await response.json();
-          if (!Array.isArray(catalog.packages)) throw Error('资源清单格式无效');
-          return catalog;
-        });
-        setCatalog(data);
-        setError('');
-        if (!data.packages.some(busy)) return;
-        yield* Effect.sleep(900);
-      }
-    });
-    return observe(status, {
-      success: () => {},
-      failure: () => setError('无法连接仿真主机的资源服务，请检查 resources 服务后刷新。'),
-    });
-  }, [refresh]);
+  const installation = useCommand();
+  useEffect(() => observe(watchInstallation(data => {
+    setCatalog(data);
+    setError('');
+  }), {
+    success: () => {},
+    failure: () => setError('无法连接仿真主机的资源服务，请检查 resources 服务后刷新。'),
+  }), [refresh]);
 
-  async function install(ids: string[]) {
-    if (installation.busy) return;
-    setPosting(true);
-    await installation.start(fromPromise(async signal => {
-      const res = await fetch(endpoint, {
-        method:'POST', headers:{'Content-Type':'application/json', 'X-Arena-Action':'install'},
-        body:JSON.stringify(ids), signal,
-      });
-      if (!res.ok) throw Error((await res.json()).error);
-    }), {
+  function install(ids: string[]) {
+    return installation.submit(enqueue(ids), {
       success: () => setRefresh(n => n + 1),
       failure: error => setError(error.message),
-      settled: () => setPosting(false),
     });
   }
   const packs=catalog?.packages??[];
@@ -105,7 +73,7 @@ function ServerResources({navigation,back}:{navigation:ReactNode;back:()=>void})
   const visible=packs.filter(p=>(filter==="全部" || filter===p.category ||
     (filter==="未安装" && p.state!=="installed") || (filter==="已安装" && p.state==="installed")) &&
     (p.name+" "+p.version).toLowerCase().includes(query.trim().toLowerCase()));
-  const disabled=posting || !catalog?.configured;
+  const disabled=installation.busy || !catalog?.configured;
   return <Box sx={{display:"flex",height:"100dvh",bgcolor:"#fffbfe"}}>
     {navigation}
     <Box component="main" sx={{flex:1,minWidth:0,overflowY:"auto"}}>

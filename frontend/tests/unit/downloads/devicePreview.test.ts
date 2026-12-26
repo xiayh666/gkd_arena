@@ -64,7 +64,7 @@ test('each preview must be small and match the declared device name', async () =
   for (const preview of [file, { ...file, size: 524289 }, { ...file, url: '/assets/devices/motor.glb' },
     { ...file, url: '/device-previews/other.glb' }, { ...file, sha256: 'invalid' }]) {
     const raw = new TextEncoder().encode(JSON.stringify([{
-      id: 'devices', files: [{ ...file, url: '/assets/devices/motor.glb', preview }],
+      id: 'devices', name: 'Device', category: '设备', version: '1', files: [{ ...file, url: '/assets/devices/motor.glb', preview }],
     }]));
     buffer.mockResolvedValue(raw.buffer);
     const index = loadIndex(650, bytesToHex(sha256(raw)));
