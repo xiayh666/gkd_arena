@@ -5,7 +5,7 @@
 | 自动检查 | 源码 | 用例位置 | GitHub Actions 作业 |
 | --- | --- | --- | --- |
 | 测试发现和结果汇总 | tests/python/run.py | tests/python/ci | frontend |
-| 应用依赖方向、公开入口与工作台服务 | frontend/src/core、application、site.tsx | frontend/tests/unit/application | frontend |
+| 应用依赖方向、入口、工作台与项目全流程 | frontend/src/core、application、site.tsx | frontend/tests/unit/application | frontend |
 | 前端规则、数据转换、传输和缓存 | frontend/src/业务目录 | frontend/tests/unit/同名目录 | frontend |
 | React 组件与 Hook | frontend/src/业务目录 | frontend/tests/components/同名目录 | frontend |
 | 多面板流程、路由和仿真会话 | frontend/src | frontend/tests/integration | frontend |
@@ -13,7 +13,7 @@
 | 安装器、站点打包与部署回退 | services/arena-agent、deploy/site | tests/python/agent、tests/python/site | services |
 | 资源清单、下载器和回环服务 | deploy/resources、tools | tests/python/resources | resources |
 | 账号、Agent 和资源服务 | services 下各 Go 模块 | 包内的 *_test.go | services、resources |
-| 资源库网页的查询和版本快照 | services/resource-store/web/src | services/resource-store/web/tests/unit | resources |
+| 资源库网页的目录、查询、偏好和模型释放 | services/resource-store/web/src | services/resource-store/web/tests/unit | resources |
 | 资源库网页的浏览器交互 | services/resource-store/web/src | services/resource-store/web/tests/library.spec.ts | resources |
 | Rust 核心、配置、存储、运行时和 CLI | crates/各 crate | 模块内的 #[cfg(test)] 与各 crate 的 tests | backend |
 
@@ -22,7 +22,9 @@
 - 用最小输入复现一个行为。回归用例写出触发条件和可观察结果，覆盖失败后的状态、资源释放或数据保留。只在网络、时钟、Worker、设备等边界使用替身。
 - 前端使用 模块名.test.ts 或 组件名.test.tsx。源码导入以 @/ 开头，测试数据放在 frontend/tests/fixtures，DOM 公共配置放在 frontend/tests/setup。每个测试单独创建可变数据，结束时释放渲染树、定时器和全局替身。
 - Effect 任务在 frontend/tests/unit/core 内检查共享依赖、取消、资源释放和互斥。业务契约放在所属模块的目录。工作空间请求通过 WorkspaceTransport 提供内存替身，独立资源库通过 StoreTransport 注入只读响应。
-- 应用服务测试优先注入 Layer 和可控的请求、事件或 Worker，覆盖切换、取消、迟到结果及失败后是否会重复写入。组件测试检查界面是否仍能触发同一行为。动态入口和纯类型引用不计入 boundaries.test.ts 的静态运行时依赖。新增独立业务服务时将入口加入该用例。
+- 无界面流程通过 frontend/tests/fixtures/application.ts 的 startApplication、mount 和 value 启动真实应用层，按需注入可控的 Layer。结束时等待 close。frontend/tests/unit/application/workspace.test.ts 串联准备、首帧、开关、编辑、导出和退出。取消、迟到结果和失败后是否重复提交都在服务层断言。
+- 组件与集成测试从 frontend/tests/fixtures/render.tsx 获取 render 或 renderHook。每次渲染拥有独立应用。可用 overrides 替换具体服务。仿真切页、身份撤销与资源通道由 frontend/tests/integration 覆盖。
+- frontend/tests/unit/application/boundaries.test.ts 通过 TypeScript 语法树检查运行时依赖。新引入 Effect、Context 或 Layer 的业务模块会自动纳入检查。动态入口和纯类型引用不计入静态依赖。公开入口不得提前载入授权工作区。组件通过应用宿主执行任务，网络和浏览器存储由端口提供。
 - Python 使用 test_模块名.py，放在 tests/python/套件名 的直接下级。每个工具套件独占一个 Python 进程，自动导入对应的 tools/套件名。CI 中空套件和缺少依赖导致的跳过都会报错。
 - Go 保留同包测试。会启动 Linux 子进程的 Agent 升级回退用例使用 integration 构建标签和临时目录。Rust 持久化用例连接 Actions 临时提供的 PostgreSQL。机器人运行时使用内存报文、匿名套接字、伪终端和临时网格测试，不接触实际设备。
 - tests/python/ci 检查已提交的用例路径和汇总计数，避免文件放错目录后仍显示成功。

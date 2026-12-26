@@ -7,7 +7,7 @@ src 顶层保留应用入口、API 类型、主题和全局样式。按功能定
 | 要找的功能 | frontend/src 下的目录 |
 | --- | --- |
 | Effect 任务、依赖、作用域、互斥提交、自动保存和共享读取 | core |
-| 工作台服务、传输装配、目录、作业和跨业务契约 | application |
+| 工作区装配、共享工作台、路由权限、目录变更、作业和跨业务契约 | application |
 | 项目工作空间、编辑器和布局 | projects |
 | 场景对象、视口、历史和草稿 | scene |
 | 浏览器物理引擎、会话与资源预热 | simulation |
@@ -22,11 +22,17 @@ src 顶层保留应用入口、API 类型、主题和全局样式。按功能定
 
 测试分为 tests/unit、tests/components、tests/integration 和 tests/browser。前三组由 GitHub Actions 分别执行。浏览器检查按场景选用，生成资源和报告的脚本在 scripts。
 
+## 应用生命周期
+
+主站以 Effect 4.2.2 组织应用逻辑。src/core/application.ts 从入口 Layer 启动一个运行时。托管站点由 site.tsx 检查会话，授权后动态加载 Workspace.tsx。桌面版由 main.tsx 装配本地实现。src/application/workspace.ts 列出平台与工作区服务。进入需要目录的页面后，页面和编辑器借用同一工作台，最后一位使用者离开时停止轮询。
+
+业务层声明依赖，React 通过 ui/useService.ts、ui/useQuery.ts 和 ui/useCommand.ts 订阅状态或发出命令。组件只持有当前选择。工作区关闭时，连接、模型、预览图、订阅和在途任务由各自的作用域释放。无界面接入与失败恢复见 doc/frontend/effect.md。
+
 ## 打开工作空间内容
 
 项目、机器人和设备卡片在准备期间保留目录。项目先读取场景，缺少资源时弹出下载确认，首帧就绪后显示同一个编辑器。直接打开项目链接或刷新也要等首帧。启动仿真所需的程序并行预热。
 
-应用层使用 Effect 4.2.2。业务在 core/preparation.ts 提供的接口上声明目标和依赖，界面通过 ui/usePreparedView.ts 接收结果。返回纯数据可调用 prepare，需要持续持有资源时在作用域中调用 resolve。分层与示例见 doc/frontend/effect.md 和 doc/frontend/preparation.md。
+projects/open.ts 用 core/preparation.ts 声明目标和依赖，界面通过 ui/usePreparedView.ts 接收结果。返回纯数据可调用 prepare，需要持续持有资源时在作用域中调用 resolve。分层与示例见 doc/frontend/effect.md 和 doc/frontend/preparation.md。
 
 ## 开发与运行
 
