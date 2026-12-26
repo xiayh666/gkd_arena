@@ -1,5 +1,7 @@
 # Arena 公开源码
 
+2026-12-27 refactor/effect 第二轮将主站的账号和工作台服务、项目与场景编辑、装配和程序、设备、浏览器仿真、遥控、示教、导航、CAN 监视和 Agent 更新纳入 Effect 应用层。目录 frontend/src/core 提供通用能力，frontend/src/application 组织工作台，业务服务可脱离界面运行。项目、机器人和设备从准备起持有同一版清单，草稿保留账号和修订归属。独立资源站沿用单独的只读能力。新增契约、取消、重入和依赖方向回归用例。架构与接入见 doc/frontend/effect.md、doc/frontend/preparation.md 和 tests/README.md。分支仅跑 Actions，按最新提交核对结果，不合并或发布。未验收正式站、私有模型、实车或物理效果。
+
 2026-12-26 refactor/effect 分支将主站和独立 Resource Store 网页的应用流程迁移到 Effect 4.2.2。项目、机器人和设备沿用原有界面和首帧条件，准备、互斥提交、采样、文件共享和资源释放可复用。架构说明见 doc/frontend/effect.md 与 doc/frontend/preparation.md。分支只运行 GitHub Actions 的五组检查，不交付、不部署。提交对应的结果以 Actions 为准。未在生产环境、私有模型或真机上验收。
 
 2026-12-26 项目、机器人和设备共用准备流程。项目卡片等待场景首帧，刷新和直达链接也使用同一条件。准备执行器支持异步任务、开关、钩子和取消，独立于界面，没有引入第三方工作台。使用方法和自动测试边界见 doc/frontend/preparation.md。实际私有模型和实机效果未验收。
