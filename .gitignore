@@ -169,3 +169,9 @@ gkd-heavyctrl
 /services/arena-accounts/arena-accounts
 /services/arena-accounts/accounts/
 /services/arena-accounts/*.sqlite*
+
+# Private and generated local previews stay outside public source and artifacts.
+/frontend/src/downloads/thumbnails/
+/frontend/src/downloads/device-previews/
+/frontend/src/simulation/generated/
+/deploy/site/delivery/

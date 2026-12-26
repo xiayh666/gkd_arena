@@ -473,8 +473,11 @@ function exchange(
           return;
         }
         if (!started || !(data instanceof ArrayBuffer)) throw Error('传输数据格式无效');
-        if (writer) void writer.write(data).catch(invalidGzip);
-        else accept(new Uint8Array(data));
+        // Node 22's Web Streams implementation requires an ArrayBufferView.
+        // Use the same zero-copy view in browsers for both transport modes.
+        const chunk = new Uint8Array(data);
+        if (writer) void writer.write(chunk).catch(invalidGzip);
+        else accept(chunk);
       } catch (error) {
         finish(error);
       }
