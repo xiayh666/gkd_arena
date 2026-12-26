@@ -5,6 +5,7 @@ import PropertySection from '../PropertySection';
 import {PropertyRows,PropertyRow} from '../PropertyRows';
 import {mountedId,mountDevice,useDevices,type Nuc} from './registry';
 import NucDialog from './NucDialog';
+import {AgentUpdate} from './AgentUpdatePanel';
 
 // The binding follows the robot definition and version, independent of the
 // selected project, active scene, and any read-only PROTO currently on screen.
@@ -48,6 +49,7 @@ export function useRobotNuc(robot:string,active=true){
     </PropertySection>:!loading&&!error&&!selected&&<Typography variant="body2" color="text.secondary">
       {devices.length?'选择已有设备，或点「＋」添加新的 NUC。':'点「＋」添加 NUC，添加后会自动绑定到当前机器人版本。'}
     </Typography>}
+    {current&&<AgentUpdate key={JSON.stringify([scope,robot,current.id,current.revision])} scope={scope} device={current}/>}
   </Stack>;
   return {detail,properties};
 }

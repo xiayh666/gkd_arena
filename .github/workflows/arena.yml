@@ -37,7 +37,8 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run build
       - run: npm run build:site
-      - run: npm test -- --maxWorkers=2 --testTimeout=60000
+      - name: Run frontend unit and component tests including simulation and Agent updates
+        run: npm test -- --maxWorkers=2 --testTimeout=60000
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -70,18 +71,27 @@ jobs:
           cache-dependency-path: |
             services/arena-accounts/go.sum
             services/arena-agent/go.sum
-      - name: Test the account gateway and the NUC agent
+      - name: Run account gateway and Agent unit tests with the race detector
         run: |
           set -euo pipefail
           for module in arena-accounts arena-agent; do
             (cd "services/$module"
              test -z "$(gofmt -l .)"
              go vet -mod=readonly ./...
-             go test -mod=readonly -race ./...)
+             go test -mod=readonly -race -count=1 -skip '^TestManagedAgentLifecycle$' ./...)
           done
+      - name: Run Agent installer unit tests
+        run: python3 -m unittest discover -s services/arena-agent -v
+      - name: Check Agent activation and rollback on loopback
+        working-directory: services/arena-agent
+        run: |
+          test "$(id -u)" != 0
+          go test -mod=readonly -race -count=1 -timeout=3m -run '^TestManagedAgentLifecycle$' -v .
+      - name: Build the account gateway and both Linux Agent architectures
+        run: |
           (cd services/arena-accounts && CGO_ENABLED=1 go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/arena-accounts" .)
           (cd services/arena-agent && ./build.sh)
-      - name: Check the restricted production receiver
+      - name: Run package and deployment unit tests and validate delivery scripts
         run: |
           python3 -m unittest discover -s deploy/site -v
           bash -n deploy/site/install-delivery.sh

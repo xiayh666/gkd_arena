@@ -1,0 +1,30 @@
+{
+  "amd64": {
+    "release": {
+      "version": "1.1.1",
+      "arch": "amd64",
+      "size": 8126624,
+      "sha256": "d14dee76c833624511110ea5d6cb64dca7dc4b662b1236ba64027d1e5e850d54",
+      "signer": "e55daa595cbdee6ac8c7350efdc435c2",
+      "signature": "abe58ff130497f83db824869a9b9bb4169faa1111eabb73815e0963bb348213cfb7611942f84e480b0933bd2cae417ddd126f761fe7186d7e494b8858d704f08"
+    },
+    "installer": {
+      "size": 3371842,
+      "sha256": "ef3662b89439c3147d79e5b8668d7937c3d2e393c832d660f1488c7a22241555"
+    }
+  },
+  "arm64": {
+    "release": {
+      "version": "1.1.1",
+      "arch": "arm64",
+      "size": 7471264,
+      "sha256": "2eb7fb2021eb181c4a1e48b27131a816a6b677294e8fbf6a57a66f8b82bb26ca",
+      "signer": "e55daa595cbdee6ac8c7350efdc435c2",
+      "signature": "56a5b0a76b4c7b7ae5c32e40648cf5123e6b7ca1c16e14f42c29bf46bee7c4d9a190bd460dbdd55b17905b00da68cb2cbb86e7978ffa020d560fb902660a8e0d"
+    },
+    "installer": {
+      "size": 3030399,
+      "sha256": "c6c94b0320365c12b3443cde0cc5e6378ffea0785efe574027a6cd0d5ddb32c5"
+    }
+  }
+}

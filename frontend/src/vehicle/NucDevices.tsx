@@ -4,6 +4,7 @@ import {Cpu,Layers,Plus,Search,Trash2} from 'lucide-react';
 import WorkspaceModes from './WorkspaceModes';
 import {removeDevice,useDevices,type Nuc} from './registry';
 import NucDialog from './NucDialog';
+import {AgentInstaller} from './AgentUpdatePanel';
 
 export default function NucDevices({navigation,expanded}:{navigation:ReactNode;expanded:boolean}){
   const {devices,scope,error,loading}=useDevices();
@@ -26,6 +27,7 @@ export default function NucDevices({navigation,expanded}:{navigation:ReactNode;e
           <WorkspaceModes view="nuc"/>
           <TextField size="small" placeholder="搜索 NUC" value={query} onChange={e=>search(e.target.value)} sx={{mr:'auto'}}
             slotProps={{htmlInput:{'aria-label':'搜索 NUC'},input:{startAdornment:<Search size={18} style={{marginRight:8}}/>}}}/>
+          <AgentInstaller/>
           {!!devices.length&&add}
         </Stack>
         {(error||problem)&&<Alert severity="error">{error||problem}</Alert>}

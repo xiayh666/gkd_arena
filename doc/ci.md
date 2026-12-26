@@ -16,6 +16,16 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 
 带摘要的网页资源先安装，保留旧资源。只有二进制变化才会重启对应服务。Rust 程序由 Compose 重新挂载，同一网络命名空间内的代理和资源客户端会一起重建。PostgreSQL 和数据卷保持运行。账号服务更新会短暂中断网页连接。最后原子替换首页，探测源站、公开 HTTPS 页面、入口脚本和未登录访问限制。网页源代码中的 arena-revision 标记应与 Git 提交相同。
 
+## 自动化测试
+
+每次 main 推送和提交给 main 的合并请求都自动运行仓库测试，手动运行工作流也会执行。测试失败会阻止打包与部署。测试数据和临时密钥在 GitHub 执行器上生成，无需生产环境密钥、用户账号、模型库或真实设备。
+
+- frontend 使用 Vitest 和 Testing Library 运行浏览器仿真、缓存、资源传输和 Agent 更新的单元及组件测试。覆盖单独确认安装、架构与版本、传输进度、取消、断线和重连确认。
+- services 使用 Go 竞态检查覆盖资源权限、签名验证、独占更新和中断清理。单独的 TestManagedAgentLifecycle 在临时目录启动两个版本的 Agent 和回环模拟 SSH，检查激活、异常回退与重启保留。它不连接系统 SSH。
+- services 使用 Python unittest 检查安装器迁移与恢复、安装包内容、网页发行清单、增量还原、下载范围和上线回滚。安装器测试把 systemd 调用替换为模拟对象。
+
+若要发布车载 Agent，先在签发工作站按 services/arena-agent/README.md 生成已签名的两个架构，再运行 `python3 deploy/site/stage-agents.py <发行目录> --write-manifest`。将两套 .bin、.tar.gz 和 .json 与脚本、publish.py 及生成的 agent.json 经管理连接送到站点私有暂存目录，运行 `python3 deploy/site/stage-agents.py <发行目录>`。将 agent.json 与版本源码一同提交。只有程序摘要、签名和大小等公开元数据进入前端。源码签名密钥、车载安装包和在线升级程序都不进入 Git 仓库。
+
 ## 首次接入与密钥轮换
 
 1. 确认站点模板、账号、工作空间、隧道和资源库已经可用。受限服务要求 Linux、Python 3.11+、zstd 1.5+、OpenSSH、systemd 用户服务和站点部署用户的 Docker 权限。发布接收程序中的仓库及工作流编号固定，迁移仓库时需通过管理连接核对更新。勿在公开仓库注册能访问主机的自托管执行器。

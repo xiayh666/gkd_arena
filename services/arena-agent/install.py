@@ -15,6 +15,7 @@ BIN = Path('/usr/local/bin/arena-agent')
 UNIT = Path('/etc/systemd/system/arena-agent.service')
 CONFIG = Path('/etc/arena-agent/config.json')
 DROP = Path('/etc/systemd/system/arena-agent.service.d/tls.conf')
+STATE = DROP.with_name('arena-updates.conf')
 TLS_PORT = 17904
 PROXY_PORT = 17905
 
@@ -24,7 +25,7 @@ def arguments():
     mode = p.add_mutually_exclusive_group(required=True)
     mode.add_argument('--tailscale', action='store_true', help='仅在本机回环监听，通过 Tailscale Serve 提供 WSS')
     mode.add_argument('--tls', nargs=2, metavar=('CERT', 'KEY'), type=Path, help='直接使用受信任的证书和对应私钥')
-    mode.add_argument('--upgrade', action='store_true', help='只更新已安装的可执行文件并重启，保留配置')
+    mode.add_argument('--upgrade', action='store_true', help='更新已安装的程序和状态目录并重启，保留配置')
     p.add_argument('--user', help='允许登录 NUC 的普通 SSH 用户')
     p.add_argument('--origin', action='append', help='允许打开 Arena 的站点来源，可重复')
     p.add_argument('--ssh-port', type=int, default=22, help='NUC 本机 SSH 端口')
@@ -85,10 +86,26 @@ def main():
     if args.upgrade:
         if not CONFIG.is_file() or not UNIT.is_file():
             raise ValueError('尚未安装 Agent')
-        invoke(source, '--help')
+        invoke(source, '--version')
         if not args.check:
-            replace_file(BIN, source.read_bytes(), 0o755)
-            invoke('systemctl', 'restart', 'arena-agent.service')
+            # Early installations predate the unprivileged slot directory.
+            # A drop-in preserves operator-edited units and TLS credentials.
+            add_state = 'StateDirectory=arena-agent' not in UNIT.read_text() and not STATE.exists()
+            previous = BIN.read_bytes()
+            try:
+                if add_state:
+                    replace_file(STATE, b'[Service]\nStateDirectory=arena-agent\nStateDirectoryMode=0700\n', 0o644)
+                    invoke('systemctl', 'daemon-reload')
+                replace_file(BIN, source.read_bytes(), 0o755)
+                invoke('systemctl', 'restart', 'arena-agent.service')
+                invoke('systemctl', 'is-active', '--quiet', 'arena-agent.service')
+            except (OSError, subprocess.CalledProcessError):
+                replace_file(BIN, previous, 0o755)
+                if add_state:
+                    STATE.unlink(missing_ok=True)
+                    invoke('systemctl', 'daemon-reload')
+                invoke('systemctl', 'restart', 'arena-agent.service')
+                raise
         return
     if not args.check and any(path.exists() for path in [CONFIG, UNIT, DROP, BIN]):
         raise ValueError('已有安装或配置，请使用 --upgrade 或检查现有文件，未覆盖')

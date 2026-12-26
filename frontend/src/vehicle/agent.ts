@@ -1,21 +1,26 @@
 import {agentURL,loginPassword,type Nuc} from './registry';
 import {busName,type Packet} from './can';
 
+export type AgentInfo={version:string;arch:string;managed:boolean;signer?:string};
+export type AgentRelease={version:string;arch:string;size:number;sha256:string;signer:string;signature:string};
 export type Shortcut={id:string;name:string};
 export type Status={
   phase:'offline'|'connecting'|'connected';error?:string;
-  buses:string[];shortcuts:Shortcut[];
+  buses:string[];shortcuts:Shortcut[];agent?:AgentInfo;
 };
 type Message =
  | {type:'terminal.open'|'terminal.resize';cols:number;rows:number}
  | {type:'terminal.close'|'can.stop'|'shortcut.stop'|'ping'}
  | {type:'can.start';buses:string[]}
- | {type:'shortcut.run';id:string};
+ | {type:'shortcut.run';id:string}
+ | {type:'update.begin';release:AgentRelease}
+ | {type:'update.commit'};
 export type AgentEvent =
  | {type:'can'|'terminal'|'shortcut';state:string}
  | {type:'frames'}&Packet
  | {type:'binary';data:Uint8Array}
  | {type:'output';text:string}
+ | {type:'update';state:string;bytes?:number}
  | {type:'offline';reason?:string};
 type Listener=(e:AgentEvent)=>void;
 const offline:Status={phase:'offline',buses:[],shortcuts:[]};
@@ -98,10 +103,15 @@ export class AgentLink {
               !msg.buses.every((b:unknown)=>typeof b==='string'&&busName.test(b))||
               !Array.isArray(msg.shortcuts)||msg.shortcuts.length>32||
               !msg.shortcuts.every((s:Shortcut)=>typeof s?.id==='string'&&typeof s.name==='string'))throw Error();
-            this.update({phase:'connected',buses:msg.buses,shortcuts:msg.shortcuts});
+            const agent:AgentInfo|undefined=msg.agent;
+            if(agent!==undefined&&(!agent||typeof agent.version!=='string'||agent.version.length>32||
+              typeof agent.arch!=='string'||!/^[a-z0-9_]{1,16}$/.test(agent.arch)||typeof agent.managed!=='boolean'||
+              (agent.managed&&(typeof agent.signer!=='string'||!/^[a-f0-9]{32}$/.test(agent.signer)))))throw Error();
+            this.update({phase:'connected',buses:msg.buses,shortcuts:msg.shortcuts,agent});
             return;
           }
-          if(this.state.phase!=='connected'||!['terminal','frames','can','shortcut','output'].includes(msg.type)||
+          if(this.state.phase!=='connected'||!['terminal','frames','can','shortcut','output','update'].includes(msg.type)||
+            (msg.type==='update'&&(typeof msg.state!=='string'||(msg.bytes!==undefined&&!Number.isSafeInteger(msg.bytes))))||
             (msg.type==='output'&&typeof msg.text!=='string'))throw Error();
           this.notify(msg);
         }catch{this.disconnect('Agent 数据格式异常，已断开。');}

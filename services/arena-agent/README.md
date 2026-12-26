@@ -1,15 +1,15 @@
 # Arena Agent
 
-此程序只安装在需要 SSH 调试的 NUC 上。运行 Webots 使用电脑上的 Arena 本机服务，详见仓库的 `doc/vehicle-debug/README.md`。两者可以独立使用。
+此程序只安装在需要 SSH 调试的 NUC 上。浏览器仿真无需安装 Agent。调试工具见 doc/vehicle-debug/README.md。
 
 ## 在 NUC 上安装
 
 适用于 Linux、systemd、Python 3、OpenSSH Server。SSH 服务须允许目标普通用户使用密码登录本机回环地址。监测 CAN 还需安装 `can-utils`，并提前准备好需要读取的接口。安装器不会更改 SSH 配置、设置 CAN 波特率或启动电控。
 
-按 `uname -m` 选择压缩包。x86_64 使用 amd64，aarch64 使用 arm64。将包和同名的 `.sha256` 文件放在同一目录，解压后在该目录执行安装。下例假设用户名为 robot。
+在「设备 → NUC」的「Agent 安装包」中按 `uname -m` 选择压缩包。x86_64 使用 amd64，aarch64 使用 arm64。网页保存前自动校验压缩包。另行传到 NUC 后，可用 `sha256sum` 与网页给出的摘要核对。下例假设用户名为 robot。
 
 ```sh
-sha256sum -c arena-agent-linux-amd64.tar.gz.sha256
+sha256sum arena-agent-linux-amd64.tar.gz
 tar -xzf arena-agent-linux-amd64.tar.gz
 cd arena-agent-linux-amd64
 sudo ./install.sh --user robot --tailscale --check
@@ -35,6 +35,14 @@ sudo ./install.sh --user robot --tls /etc/arena-tls/cert.pem /etc/arena-tls/key.
 
 浏览器通过 WSS 直接连接 NUC。Agent 只连接该 NUC 的回环 SSH 服务，并核对配置的主机公钥。登录信息不会发往 Arena 工作空间或一体机。交互终端拥有该 SSH 账户本身的命令权限。监测工具仅通过登录后的 `candump -L` 读取帧。快捷指令只接受 `/etc/arena-agent/config.json` 中定义的 ID，默认提供系统负载、磁盘、内存和 CAN 接口查询。
 
+## 从网页更新
+
+在「机器人 → 组件 → 车载 NUC」选择已绑定的设备并点「检查更新」。核对设备、系统架构和新旧版本后，点「安装并重启」。更新只更换 Arena Agent，服务配置、SSH 和电控程序保持原样。更新前关闭该设备其他 SSH 终端和监视会话。正在更新时请保持页面打开。
+
+浏览器通过资源通道取得匹配的程序，校验 SHA-256 后通过已登录的独立 WSS 会话分块发送给 NUC。Agent 先用安装时固定的 Ed25519 公钥验证版本、架构、文件大小及摘要，拒绝降级、重复版本和其他签名来源。服务以非特权身份写入备用目录，候选程序监听成功并报告版本后才切换，启动失败时恢复上次运行版本。网页重连后核对实际版本，不会自动重新提交升级。
+
+没有内置验签公钥或未启用更新的旧版本需先用正式安装包在 NUC 上执行一次 `sudo ./install.sh --upgrade`。保留现有配置和 TLS 设置，旧服务缺少状态目录时由安装器补上。手动升级前请确认运行的用户与服务配置满足本安装包的要求。迁移发行签名也需管理员重新安装可信包。
+
 ## 维护
 
 ```sh
@@ -45,4 +53,4 @@ sudo ./install.sh --upgrade
 
 升级会中断会话并保留配置。若启用了 Tailscale，卸载时先撤销该端口上的 Serve 路由，再停用 `arena-agent.service`。避免重置其他服务的路由。`/health` 只表示 Agent 进程可达，SSH 登录、CAN 数据和电机物理动作需分别验证。
 
-在源码的 `services/arena-agent` 目录执行 `./build.sh` 生成两个架构的包，或执行 `./build.sh amd64`。构建产物位于仓库根目录的 `target/arena-agent`。
+在源码的 `services/arena-agent` 目录执行 `./build.sh` 生成两个架构的包，或执行 `./build.sh amd64`。构建产物位于仓库根目录的 target/arena-agent。未提供签名密钥的开发包仅支持手动更新。正式构建在受信工作站将 ARENA_AGENT_SIGNING_KEY 设为独立私钥文件路径，执行 ./build.sh，生成两种架构的 .tar.gz 安装包、.bin 更新程序及 .json 签名清单。首次发行可用 `go run ./cmd/release init <新文件路径>` 在源码目录之外创建专用密钥。密钥须按私有文件保管和备份，后续版本沿用同一把密钥并递增 internal/release/release.go 中的版本号。
