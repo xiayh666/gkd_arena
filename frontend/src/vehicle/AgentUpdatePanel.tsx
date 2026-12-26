@@ -1,4 +1,6 @@
-import {useEffect,useRef,useState} from 'react';
+import {fromPromise} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
+import {useEffect,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,Stack,Tooltip,Typography} from '@mui/material';
 import {Check,Copy,Download,RefreshCw} from 'lucide-react';
 import {hosted} from '../downloads/peer';
@@ -12,23 +14,24 @@ const steps={check:'读取设备版本',download:'获取更新程序',login:'核
 type Progress=UpdateStatus|{step:'check';fraction?:undefined};
 const mib=(bytes:number)=>(bytes/1048576).toFixed(2)+' MiB';
 function useTransfer(){
-  const active=useRef<AbortController|undefined>(undefined);
-  const [error,setError]=useState('');
-  useEffect(()=>{
-    const stop=()=>active.current?.abort();
-    window.addEventListener('pagehide',stop);
-    return ()=>{window.removeEventListener('pagehide',stop);stop();};
-  },[]);
-  async function run(action:(signal:AbortSignal)=>Promise<void>,finish:()=>void){
-    if(active.current)return;
+  const active = useTaskSlot();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    window.addEventListener('pagehide', active.cancel);
+    return () => window.removeEventListener('pagehide', active.cancel);
+  }, [active]);
+  async function run(action: (signal: AbortSignal) => Promise<void>, finish: () => void) {
+    if (active.busy) return;
     setError('');
-    const job=new AbortController();
-    active.current=job;
-    try{await action(job.signal);}
-    catch(error){if(!job.signal.aborted)setError(error instanceof Error?error.message:'操作失败，请稍后再试。');}
-    finally{active.current=undefined;finish();}
+    try {
+      await active.start(fromPromise(action), {
+        failure: error => setError(error.message || '操作失败，请稍后再试。'),
+      });
+    } finally {
+      if (!active.busy) finish();
+    }
   }
-  return {run,stop:()=>active.current?.abort(),error,clear:()=>setError('')};
+  return {run, stop:active.cancel, error, clear:() => setError('')};
 }
 
 export function AgentUpdate({scope,device}:{scope:string;device:Nuc}){

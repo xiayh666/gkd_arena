@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {poll} from '../core/tasks';
 import {agentURL,loginPassword,type Nuc} from './registry';
 import {busName,type Packet} from './can';
 
@@ -34,7 +36,7 @@ export class AgentLink {
   private state=offline;
   private generation=0;
   private socket?:WebSocket;
-  private timer?:number;
+  private stopHeartbeat?: () => void;
   private last=0;
   constructor(readonly scope:string,readonly device?:Nuc){}
   snapshot=()=>this.state;
@@ -44,7 +46,8 @@ export class AgentLink {
   private update(value:Status){this.state=value;for(const fn of this.changes)fn();}
   disconnect=(error?:string)=>{
     this.generation++;
-    window.clearInterval(this.timer);
+    this.stopHeartbeat?.();
+    this.stopHeartbeat = undefined;
     const socket=this.socket;
     this.socket=undefined;
     if(socket){
@@ -67,12 +70,13 @@ export class AgentLink {
       ws.binaryType='arraybuffer';
       this.socket=ws;
       this.last=performance.now();
-      this.timer=window.setInterval(()=>{
+      const heartbeat = Effect.sync(() => {
         if(this.socket!==ws)return;
         const online=this.state.phase==='connected';
         if(performance.now()-this.last>(online?65000:20000)){this.disconnect('NUC 未响应，连接已关闭。');return;}
         if(online)this.send({type:'ping'});
-      },10000);
+      });
+      this.stopHeartbeat = Effect.runCallback(Effect.delay(poll(heartbeat, 10000), 10000));
       ws.onopen=()=>{
         if(this.socket!==ws)return;
         // Login is always the first encrypted frame. No credentials in

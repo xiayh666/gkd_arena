@@ -1,4 +1,9 @@
-import {useCallback,useEffect,useState} from 'react';
+import * as Effect from 'effect/Effect';
+import {transaction as transact} from '../core/indexeddb';
+import {lifetime, listen} from '../core/lifetime';
+import {fromPromise, run} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
+import {useEffect,useState} from 'react';
 import {useAccount} from '../accounts/account';
 
 // NUC records belong to an operator's browser. No URL, user or credential
@@ -34,78 +39,89 @@ export function deviceIdentity(scope:string,d:Nuc) {
 export function accountScope(owner?:number){return owner===undefined?'local':'account-'+owner;}
 function database(){
   return new Promise<IDBDatabase>((resolve,reject)=>{
+    let blocked = false;
     const req=indexedDB.open('arena-vehicle',1);
     req.onupgradeneeded=()=>{
       const store=req.result.createObjectStore(table,{keyPath:['scope','device.id']});
       store.createIndex('by-owner','scope');
     };
-    req.onsuccess=()=>resolve(req.result);
+    req.onsuccess=()=>{if (blocked) req.result.close(); else resolve(req.result);};
     req.onerror=()=>reject(Error('浏览器未允许保存设备'));
-    req.onblocked=()=>reject(Error('请关闭其他 Arena 窗口后重试'));
+    req.onblocked=()=>{blocked=true;reject(Error('请关闭其他 Arena 窗口后重试'));};
   });
 }
-async function transaction<T>(mode:IDBTransactionMode,action:(store:IDBObjectStore)=>IDBRequest<T>){
-  const db=await database();
-  try{
-    return await new Promise<T>((resolve,reject)=>{
-      const tx=db.transaction(table,mode);
-      const req=action(tx.objectStore(table));
-      tx.oncomplete=()=>resolve(req.result);
-      tx.onabort=()=>reject(Error('设备保存失败，请检查浏览器存储空间'));
-    });
-  }finally{db.close();}
+function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>) {
+  return Effect.acquireUseRelease(
+    fromPromise(database),
+    db => transact(db, table, mode, action, () => Error('设备保存失败，请检查浏览器存储空间')),
+    db => Effect.sync(() => db.close()),
+  );
 }
 
 // Passwords are intentionally local plaintext, never part of a project,
 // shared account record, asset manifest or exported CAN trace.
-export async function loginPassword(scope:string,d:Nuc){
-  const row=await transaction<Row|undefined>('readonly',store=>store.get([scope,d.id]));
-  if(!row||row.device.revision!==d.revision||deviceIdentity(scope,row.device)!==deviceIdentity(scope,d))
-    throw Error('设备已更改，请重新选择。');
-  if(!row.password)throw Error('请在 NUC 设置中填写 SSH 密码。');
-  return row.password;
+function credential(scope: string, device: Nuc) {
+  return Effect.gen(function*() {
+    const row = yield* transaction<Row | undefined>('readonly', store => store.get([scope,device.id]));
+    if (!row || row.device.revision !== device.revision ||
+        deviceIdentity(scope, row.device) !== deviceIdentity(scope, device))
+      return yield* Effect.fail(Error('设备已更改，请重新选择。'));
+    if (!row.password) return yield* Effect.fail(Error('请在 NUC 设置中填写 SSH 密码。'));
+    return row.password;
+  });
 }
 
-export async function saveDevice(scope:string,d:Nuc,password:string,old?:Nuc) {
-  const error=validateDevice(d);
-  if(error)throw Error(error);
-  const unchanged=old&&deviceIdentity(scope,old)===deviceIdentity(scope,d);
-  const secret=password||(unchanged?await loginPassword(scope,old):'');
-  if(!secret)throw Error('请输入 SSH 密码');
-  if(new TextEncoder().encode(secret).length>1024)throw Error('SSH 密码过长');
-  const device={...d,revision:crypto.randomUUID()};
-  const row:Row={scope,device,password:secret};
-  await transaction('readwrite',store=>store.put(row));
-  updates.dispatchEvent(new Event('change'));
-  return device;
+export function loginPassword(scope: string, device: Nuc) {
+  return run(credential(scope, device));
 }
 
-export async function removeDevice(scope:string,d:Nuc){
-  await transaction('readwrite',store=>store.delete([scope,d.id]));
-  updates.dispatchEvent(new Event('change'));
+export function saveDevice(scope: string, d: Nuc, password: string, old?: Nuc) {
+  return Effect.gen(function*() {
+    const error = validateDevice(d);
+    if (error) return yield* Effect.fail(Error(error));
+    const unchanged = old && deviceIdentity(scope, old) === deviceIdentity(scope, d);
+    const secret = password || (unchanged ? yield* credential(scope, old) : '');
+    if (!secret) return yield* Effect.fail(Error('请输入 SSH 密码'));
+    if (new TextEncoder().encode(secret).length > 1024) return yield* Effect.fail(Error('SSH 密码过长'));
+    const device = {...d, revision:crypto.randomUUID()};
+    const row: Row = {scope, device, password:secret};
+    yield* transaction('readwrite', store => store.put(row));
+    updates.dispatchEvent(new Event('change'));
+    return device;
+  });
 }
+
+export function removeDevice(scope: string, device: Nuc) {
+  return Effect.map(transaction('readwrite', store => store.delete([scope,device.id])), () => {
+    updates.dispatchEvent(new Event('change'));
+  });
+}
+
 export function useDevices(enabled=true){
   const account=useAccount();
   const scope=accountScope(account?.user.id);
   const [result,setResult]=useState<{scope:string;devices:Nuc[];error?:string}>();
-  const load=useCallback(()=>{
-    let stale=false;
-    void transaction<Row[]>('readonly',store=>store.index('by-owner').getAll(scope))
-      .then(rows=>{
-        if(!stale)setResult({scope,devices:rows.map(r=>r.device).filter(d=>!validateDevice(d)).sort((a,b)=>a.name.localeCompare(b.name))});
-      }).catch(()=>{if(!stale)setResult({scope,devices:[],error:'无法读取本机设备，请允许浏览器使用 IndexedDB。'});});
-    return ()=>{stale=true;};
-  },[scope]);
-  useEffect(()=>{
-    if(!enabled)return;
-    let dispose=load();
-    const reload=()=>{dispose();dispose=load();};
-    updates.addEventListener('change',reload);
-    window.addEventListener('focus',reload);
-    window.addEventListener('storage',reload);
-    return ()=>{dispose();updates.removeEventListener('change',reload);window.removeEventListener('focus',reload);window.removeEventListener('storage',reload);};
-  },[enabled,load]);
-  return {scope,devices:result?.scope===scope?result.devices:[],loading:result?.scope!==scope,error:result?.error};
+  const listing = useTaskSlot();
+  useEffect(() => {
+    if (!enabled) return;
+    const devices = Effect.map(transaction<Row[]>('readonly', store => store.index('by-owner').getAll(scope)),
+      rows => rows.map(row => row.device).filter(device => !validateDevice(device))
+        .sort((a,b) => a.name.localeCompare(b.name)));
+    const reload = () => {
+      void listing.start(devices, {
+        success: devices => setResult({scope, devices}),
+        failure: () => setResult({scope, devices:[], error:'无法读取本机设备，请允许浏览器使用 IndexedDB。'}),
+      }, 'latest');
+    };
+    return lifetime(Effect.gen(function*() {
+      yield* Effect.addFinalizer(() => Effect.sync(listing.cancel));
+      yield* listen(updates, 'change', reload);
+      yield* listen(window, 'focus', reload);
+      yield* listen(window, 'storage', reload);
+      reload();
+    }));
+  }, [enabled, scope, listing]);
+  return {scope,devices:result?.scope===scope?result.devices:[],loading:result?.scope!==scope,error:result?.scope===scope?result.error:undefined};
 }
 
 // A mount belongs to a shared robot definition, never a scene or project.

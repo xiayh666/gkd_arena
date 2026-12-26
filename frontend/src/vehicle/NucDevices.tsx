@@ -1,3 +1,4 @@
+import {useTaskSlot} from '../ui/useTaskSlot';
 import {useState,type ReactNode} from 'react';
 import {Alert,AppBar,Box,Button,Card,CardActionArea,CardContent,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,Stack,TextField,Toolbar,Tooltip,Typography} from '@mui/material';
 import {Cpu,Layers,Plus,Search,Trash2} from 'lucide-react';
@@ -12,6 +13,13 @@ export default function NucDevices({navigation,expanded}:{navigation:ReactNode;e
   const [remove,setRemove]=useState<Nuc>();
   const [query,search]=useState('');
   const [problem,setProblem]=useState('');
+  const removal = useTaskSlot();
+  const confirmRemove = () => {
+    if (remove) void removal.start(removeDevice(scope, remove), {
+      failure: () => setProblem('无法移除设备'),
+      settled: () => setRemove(undefined),
+    });
+  };
   const visible=devices.filter(d=>[d.name,d.user,d.host].join(' ').toLowerCase().includes(query.toLowerCase().trim()));
   const width=expanded?240:80;
   const add=<Button variant="contained" startIcon={<Plus size={17}/>} onClick={()=>setEdit(null)}>添加 NUC</Button>;
@@ -55,7 +63,7 @@ export default function NucDevices({navigation,expanded}:{navigation:ReactNode;e
       <DialogTitle>移除 {remove?.name}？</DialogTitle>
       <DialogContent>此浏览器上保存的设备和密码会一并移除。关联的机器人需要重新选择 NUC。</DialogContent>
       <DialogActions><Button onClick={()=>setRemove(undefined)}>取消</Button>
-        <Button color="error" onClick={()=>{if(remove)void removeDevice(scope,remove).then(()=>setRemove(undefined)).catch(()=>{setProblem('无法移除设备');setRemove(undefined);});}}>移除</Button>
+        <Button color="error" onClick={confirmRemove}>移除</Button>
       </DialogActions>
     </Dialog>
   </Box>;

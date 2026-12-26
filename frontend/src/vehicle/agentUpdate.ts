@@ -1,3 +1,6 @@
+import * as Deferred from 'effect/Deferred';
+import * as Effect from 'effect/Effect';
+import {attempt, fromPromise, run} from '../core/tasks';
 import packages from '../../../deploy/site/agent.json';
 import {hosted,peer} from '../downloads/peer';
 import type {AgentInfo,AgentLink,AgentRelease} from './agent';
@@ -33,29 +36,36 @@ export function agentFile(arch:Arch,kind:'installer'|'release',signal:AbortSigna
   });
 }
 
-function login(link:Transport,signal:AbortSignal){
-  signal.throwIfAborted();
-  return new Promise<AgentInfo|undefined>((resolve,reject)=>{
-    const abort=()=>finish(Error('已取消连接。'));
-    const timer=setTimeout(()=>finish(Error('连接 NUC 超时，请确认设备在线。')),20000);
-    const unsubscribe=link.subscribe(()=>{
-      const status=link.snapshot();
-      if(status.phase==='connected')finish(undefined,status.agent);
-      else if(status.phase==='offline')finish(Error(status.error||'NUC 连接已断开。'));
-    });
-    function finish(error?:Error,info?:AgentInfo){
-      unsubscribe();clearTimeout(timer);signal.removeEventListener('abort',abort);
-      if(error)reject(error);else resolve(info);
-    }
-    signal.addEventListener('abort',abort,{once:true});
-    void link.connect().catch(finish);
+function login(link: Transport) {
+  const wait = Effect.gen(function*() {
+    const result = yield* Deferred.make<AgentInfo | undefined, Error>();
+    const subscribe = attempt(() => link.subscribe(() => {
+      const status = link.snapshot();
+      if (status.phase === 'connected') Deferred.doneUnsafe(result, Effect.succeed(status.agent));
+      else if (status.phase === 'offline')
+        Deferred.doneUnsafe(result, Effect.fail(Error(status.error || 'NUC 连接已断开。')));
+    }));
+    yield* Effect.acquireRelease(subscribe, unsubscribe => Effect.sync(unsubscribe));
+    yield* fromPromise(() => link.connect());
+    return yield* Deferred.await(result);
+  });
+  return Effect.timeoutOrElse(Effect.scoped(wait), {
+    duration: 20_000, orElse: () => Effect.fail(Error('连接 NUC 超时，请确认设备在线。')),
   });
 }
 
-export async function checkAgent(open:Open,signal:AbortSignal) {
-  const link=open();
-  try{return compareRelease(await login(link,signal));}
-  finally{link.disconnect();}
+function withAgent<A>(open: Open, use: (link: Transport, info?: AgentInfo) => Effect.Effect<A, Error>) {
+  return Effect.acquireUseRelease(
+    attempt(open),
+    link => Effect.flatMap(login(link), info => use(link, info)),
+    link => Effect.sync(() => link.disconnect()),
+  );
+}
+
+const inspect = (open: Open) => withAgent(open, (_, info) => Effect.succeed(compareRelease(info)));
+
+export function checkAgent(open: Open, signal: AbortSignal) {
+  return run(inspect(open), signal);
 }
 
 const failure=new Map([
@@ -117,40 +127,50 @@ export function sendRelease(link:Transport,release:AgentRelease,bytes:Uint8Array
   });
 }
 
-function waitForRestart(signal:AbortSignal){
-  signal.throwIfAborted();
-  return new Promise<void>((resolve,reject)=>{
-    const abort=()=>{clearTimeout(timer);reject(Error(uncertain));};
-    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},2500);
-    signal.addEventListener('abort',abort,{once:true});
+function releaseBytes(target: AgentRelease, report: Report, local?: File) {
+  return Effect.gen(function*() {
+    report({step:'download', fraction:0});
+    if (local && local.size !== target.size) return yield* Effect.fail(Error('请选择对应架构和版本的 .bin 文件。'));
+    const data = yield* fromPromise(signal => local ? local.arrayBuffer() :
+      agentFile(target.arch as Arch, 'release', signal,
+        count => report({step:'download', fraction:count / target.size})));
+    const digest = yield* fromPromise(() => crypto.subtle.digest('SHA-256', data));
+    const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    if (data.byteLength !== target.size || hash !== target.sha256)
+      return yield* Effect.fail(Error('程序摘要与发行清单不符。'));
+    return new Uint8Array(data);
   });
 }
 
-export async function installAgent(open:Open,prior:AgentInfo,signal:AbortSignal,report:Report,local?:File) {
-  const offer=compareRelease(prior);
-  if(!offer.available||!offer.release)throw Error(offer.notice);
-  const target=offer.release;
-  report({step:'download',fraction:0});
-  if(local&&local.size!==target.size)throw Error('请选择对应架构和版本的 .bin 文件。');
-  const data=local?await local.arrayBuffer():await agentFile(target.arch as Arch,'release',signal,
-    count=>report({step:'download',fraction:count/target.size}));
-  signal.throwIfAborted();
-  const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
-  if(data.byteLength!==target.size||Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('')!==target.sha256)
-    throw Error('程序摘要与发行清单不符。');
-  report({step:'login'});
-  const link=open();
-  try{
-    const current=await login(link,signal);
-    if(!current||!current.managed||current.version!==prior.version||current.arch!==prior.arch||current.signer!==prior.signer)
-      throw Error('设备或版本已变化，请重新检查。');
-    await sendRelease(link,target,new Uint8Array(data),signal,report);
-  }finally{link.disconnect();}
-  report({step:'verify'});
-  await waitForRestart(signal);
-  // A health endpoint or the "restarting" message cannot confirm activation.
-  const result=await checkAgent(open,signal).catch(()=>{throw Error(uncertain);});
-  if(!result.info?.managed||result.info.version!==target.version||result.info.arch!==target.arch||
-    result.info.signer!==target.signer)throw Error('重连后未确认目标版本，设备可能已回退。请重新检查。');
-  return {...result,notice:'已重启并确认运行版本 '+target.version+'。'};
+export function installAgent(open: Open, prior: AgentInfo, signal: AbortSignal, report: Report, local?: File) {
+  let committed = false;
+  const update = Effect.gen(function*() {
+    const offer = compareRelease(prior);
+    if (!offer.available || !offer.release) return yield* Effect.fail(Error(offer.notice));
+    const target = offer.release;
+    const bytes = yield* releaseBytes(target, report, local);
+    report({step:'login'});
+    yield* withAgent(open, (link, current) => {
+      if (!current?.managed || current.version !== prior.version ||
+          current.arch !== prior.arch || current.signer !== prior.signer)
+        return Effect.fail(Error('设备或版本已变化，请重新检查。'));
+      return fromPromise(abort => sendRelease(link, target, bytes, abort, status => {
+        if (status.step === 'commit') committed = true;
+        report(status);
+      }));
+    });
+    report({step:'verify'});
+    yield* Effect.sleep(2500);
+    // A fresh session must confirm activation. Neither availability nor a
+    // restarting acknowledgement is evidence of the installed version.
+    const result = yield* Effect.mapError(inspect(open), () => Error(uncertain));
+    if (!result.info?.managed || result.info.version !== target.version ||
+        result.info.arch !== target.arch || result.info.signer !== target.signer)
+      return yield* Effect.fail(Error('重连后未确认目标版本，设备可能已回退。请重新检查。'));
+    return {...result, notice:'已重启并确认运行版本 ' + target.version + '。'};
+  });
+  return run(update, signal).catch(error => {
+    if (committed && signal.aborted) throw Error(uncertain);
+    throw error;
+  });
 }

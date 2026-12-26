@@ -1,3 +1,6 @@
+import * as Effect from 'effect/Effect';
+import {attempt, fromPromise, poll} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {busName,emptySnapshot,maxFileBytes,parseTrace,Trace,traceLine,validPacket,type Frame} from './can';
 import type {CaptureLink} from './simulation';
@@ -18,7 +21,7 @@ export function useMonitor(link:CaptureLink){
   const trace=useRef(new Trace());
   const stream=useRef<{buses:string[];seq:number;ready:boolean}>();
   const held=useRef<Trace>();
-  const loading=useRef(0);
+  const loading = useTaskSlot();
   const [snapshot,publish]=useState(emptySnapshot);
   const [state,change]=useState<State>('idle');
   const [error,setError]=useState('');
@@ -69,17 +72,17 @@ export function useMonitor(link:CaptureLink){
       }
     });
     return ()=>{
-      unsubscribe();loading.current++;
+      unsubscribe();loading.cancel();
       if(stream.current)link.send({type:'can.stop'});
       stream.current=undefined;
     };
-  },[link,finish]);
+  },[link,finish,loading]);
   useEffect(()=>{
     if(!active)return;
-    const tick=window.setInterval(()=>{
-      if(stream.current?.ready&&!held.current)publish(trace.current.snapshot(performance.now()));
-    },100);
-    return ()=>window.clearInterval(tick);
+    const tick = Effect.sync(() => {
+      if (stream.current?.ready && !held.current) publish(trace.current.snapshot(performance.now()));
+    });
+    return Effect.runCallback(Effect.delay(poll(tick, 100), 100));
   },[active]);
   const connect=(buses:string[])=>{
     if(stream.current)return;
@@ -87,7 +90,7 @@ export function useMonitor(link:CaptureLink){
       setError('请选择 1 到 8 个有效总线接口。');return;
     }
     if(!link.send({type:'can.start',buses})){setError('当前数据来源暂不可用，请重新选择。');return;}
-    loading.current++;
+    loading.cancel();
     stream.current={buses,seq:0,ready:false};
     setError('');change('connecting');play(false);setRecord(undefined);
   };
@@ -128,21 +131,24 @@ export function useMonitor(link:CaptureLink){
   useEffect(()=>{
     if(!record||!playing)return;
     const start=performance.now()-playhead.current;
-    const timer=window.setInterval(()=>seek(performance.now()-start,record),50);
-    return ()=>window.clearInterval(timer);
+    const tick = Effect.sync(() => seek(performance.now() - start, record));
+    return Effect.runCallback(Effect.delay(poll(tick, 50), 50));
   },[record,playing,seek]);
   async function openLog(file:File){
     if(stream.current)return;
-    const id=++loading.current;
-    try{
-      if(file.size>maxFileBytes)throw Error('记录超过 24 MB，请截取一段再打开。');
-      const text=await file.text();
-      if(id!==loading.current)return;
-      const {frames,invalid}=parseTrace(text);
-      const source={file:file.name,frames,invalid,duration:(frames.at(-1)!.us-frames[0].us)/1000};
-      setError('');play(false);pause(false);held.current=undefined;
-      change('replay');setRecord(source);index.current=0;seek(source.duration,source);
-    }catch(e){if(id===loading.current)setError(e instanceof Error?e.message:'无法读取日志');}
+    const read = Effect.gen(function*() {
+      if (file.size > maxFileBytes) return yield* Effect.fail(Error('记录超过 24 MB，请截取一段再打开。'));
+      const text = yield* fromPromise(() => file.text());
+      const {frames, invalid} = yield* attempt(() => parseTrace(text));
+      return {file:file.name, frames, invalid, duration:(frames.at(-1)!.us - frames[0].us) / 1000};
+    });
+    await loading.start(read, {
+      success(source) {
+        setError(''); play(false); pause(false); held.current = undefined;
+        change('replay'); setRecord(source); index.current = 0; seek(source.duration, source);
+      },
+      failure: error => setError(error.message || '无法读取日志'),
+    }, 'latest');
   }
   function save(){
     const rows=record?.frames??(held.current??trace.current).frames();
