@@ -1,14 +1,12 @@
 import * as Effect from 'effect/Effect';
 import {fromPromise} from '../core/tasks';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
+import {authenticate, messageFor} from './repository';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Box, Button, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { ArrowRight, Clock3, KeyRound, Layers, LogIn, LogOut, RefreshCw, UserRoundPlus } from 'lucide-react';
 import {
-  accountTask,
   type Session,
-  announceSessionChange,
-  messageFor,
   passwordHint,
   passwordIssue,
   useAccount,
@@ -113,7 +111,6 @@ export function SignIn({ onSuccess }: { onSuccess: (session?: Session) => Promis
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState('');
   const [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
     [checked, setChecked] = useState(false);
   const nameProblem = !name.trim()
     ? '请输入用户名'
@@ -131,24 +128,14 @@ export function SignIn({ onSuccess }: { onSuccess: (session?: Session) => Promis
     if (['/', '/login', '/register'].includes(location.pathname))
       history.replaceState(null, '', next ? '/register' : '/login');
   }
-  const login = useTaskSlot();
+  const {busy, submit: login} = useCommand();
   async function submit(event: FormEvent) {
     event.preventDefault();
     setChecked(true);
     setError('');
     if (busy || nameProblem || passwordProblem || (register && password !== confirm)) return;
-    setBusy(true);
-    const submit = accountTask<Session | undefined>(register ? 'register' : 'login', {
-      method: 'POST', body: {username: name.trim(), password},
-    });
-    await login.start(Effect.flatMap(submit, session =>
-      // Admitting the session unmounts this form. Finish the cross-tab
-      // notification once the owner has accepted the new session.
-      Effect.uninterruptible(fromPromise(async () => {
-        await onSuccess(session);
-        announceSessionChange();
-      }))), {
-      failure(error) { setError(messageFor(error)); setBusy(false); },
+    await login(authenticate(register, name, password, onSuccess), {
+      failure: error => setError(messageFor(error)),
     });
   }
   return (
@@ -241,21 +228,18 @@ export function Waiting() {
   const [changing, setChanging] = useState(false),
     [changed, setChanged] = useState(false);
   const [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
     [checked, setChecked] = useState(false);
   useEffect(() => {
     if (!checked) return;
     return Effect.runCallback(Effect.delay(Effect.sync(() => setChecked(false)), 3500));
   }, [checked]);
-  const pending = useTaskSlot();
+  const {busy, submit: pending} = useCommand();
   const run = (action: () => Promise<void>, check = false) => {
-    if (pending.busy) return;
-    setBusy(true);
+    if (busy) return;
     setError('');
-    return pending.start(fromPromise(async () => action()), {
+    return pending(fromPromise(async () => action()), {
       success: () => { if (check) setChecked(true); },
       failure: error => setError(messageFor(error)),
-      settled: () => setBusy(false),
     });
   };
   return (

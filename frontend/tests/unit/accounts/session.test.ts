@@ -1,6 +1,11 @@
 import {afterEach, expect, test, vi} from 'vitest';
-import {accountRequest, type Member} from '@/accounts/account';
-import {transition} from '@/accounts/session';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import {accountTask} from '@/accounts/repository';
+import {isSession, type Member} from '@/accounts/identity';
+import {fromPromise, run} from '@/core/tasks';
+import {Sessions, SessionServices, sessionLayer, transition, type SessionHost} from '@/accounts/session';
 
 const user: Member = {
   id: 2, username: 'reader', owner: false, access: 'workspace', disabled: false,
@@ -21,9 +26,9 @@ test('unauthorized account responses preserve their status and only invalidate s
   const dispatchEvent = vi.fn();
   vi.stubGlobal('window', {dispatchEvent});
   vi.stubGlobal('fetch', async () => Response.json({message:'unauthorized'}, {status:401}));
-  await expect(accountRequest('login', {method:'POST'})).rejects.toMatchObject({status:401});
+  await expect(run(accountTask('login', {method:'POST'}))).rejects.toMatchObject({status:401});
   expect(dispatchEvent).not.toHaveBeenCalled();
-  await expect(accountRequest('members')).rejects.toMatchObject({status:401, message:'unauthorized'});
+  await expect(run(accountTask('members'))).rejects.toMatchObject({status:401, message:'unauthorized'});
   expect(dispatchEvent).toHaveBeenCalledOnce();
 });
 
@@ -31,6 +36,44 @@ test('a pre-canceled request never sends a login or logout', async () => {
   const send = vi.fn();
   vi.stubGlobal('fetch', send);
   const signal = AbortSignal.abort();
-  await expect(accountRequest('logout', {method:'POST', signal})).rejects.toMatchObject({name:'AbortError'});
+  await expect(run(accountTask('logout', {method:'POST'}), signal)).rejects.toMatchObject({name:'AbortError'});
   expect(send).not.toHaveBeenCalled();
+});
+
+test('the session boundary rejects incomplete, disabled and unrecognized identities', () => {
+  expect(isSession({user: {id: 2, access: 'workspace'}})).toBe(false);
+  expect(isSession({user: {...user, disabled: true}})).toBe(false);
+  expect(isSession({user: {...user, access: 'admin'}})).toBe(false);
+  expect(isSession({user: null})).toBe(true);
+});
+
+test('admission cancels an old check and sign-out retires the workspace before redirecting', async () => {
+  const events: string[] = [];
+  let old!: AbortSignal;
+  const host: SessionHost = {
+    read: fromPromise(signal => {
+      old = signal;
+      return new Promise<never>(() => {});
+    }),
+    logout: Effect.void,
+    visible: () => true,
+    warm: () => Effect.sync(() => { events.push('warm'); }),
+    clear: () => events.push('clear'), announce: () => events.push('broadcast'),
+    replace: authenticated => events.push(authenticated ? 'workspace' : 'login'),
+    watch: () => Effect.addFinalizer(() => Effect.sync(() => { events.push('unsubscribe'); })),
+  };
+  const runtime = ManagedRuntime.make(Layer.provide(sessionLayer, Layer.succeed(SessionServices, host)));
+  try {
+    const controller = await runtime.runPromise(Sessions);
+    expect(old.aborted).toBe(false);
+    await runtime.runPromise(controller.refresh({user}));
+    expect(old.aborted).toBe(true);
+    expect((await runtime.runPromise(controller.snapshot)).session).toEqual({user});
+    await runtime.runPromise(controller.signOut);
+    await runtime.runPromise(controller.refresh({user}));
+    expect(events).toEqual(['warm', 'clear', 'broadcast', 'login']);
+  } finally {
+    await runtime.dispose();
+  }
+  expect(events.at(-1)).toBe('unsubscribe');
 });

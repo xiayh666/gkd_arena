@@ -2,57 +2,31 @@
 // workspace stylesheet so opening a card does not wait on a second CSS preload.
 import 'flexlayout-react/style/light.css';
 import '../style.css';
-import * as Effect from 'effect/Effect';
-import {fromPromise, observe} from '../core/tasks';
+import {lifetime} from '../core/lifetime';
+import {useQuery} from '../ui/useQuery';
+import {openLibrary, restartIndex, watchRecovery} from '../downloads/access';
 import { LaunchProgress } from './LaunchProgress';
-import { useEffect, useState } from 'react';
+import {useEffect} from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import { RefreshCw, Unplug } from 'lucide-react';
 import App from '../App';
-import { downloads } from '../downloads/library';
-import { cancelIndex, loadIndex } from '../downloads/browserIndex';
-import { peer, offlineMessage } from '../downloads/peer';
-import { canDownload, useAccount } from './account';
+import {offlineMessage} from '../downloads/peer';
+import {useAccount} from './account';
 
 export default function Workspace({ index }: { index?: string }) {
   const { user } = useAccount()!;
-  const [ready, setReady] = useState(!canDownload(user) || downloads.enabled);
-  const [attempt, retry] = useState(0);
-  const [error, setError] = useState('');
+  const {status, error: failure, reload} = useQuery(
+    JSON.stringify([user.id, user.access, index]), () => openLibrary(user, index),
+  );
+  const ready = status === 'success';
+  const error = failure && (failure.name === 'Error' ? failure.message : offlineMessage);
   function reconnect() {
-    cancelIndex();
-    if (peer.snapshot() === 'connecting') peer.close();
-    retry((n) => n + 1);
+    restartIndex();
+    reload();
   }
   useEffect(() => {
-    if (ready) return;
-    setError('');
-    const open = Effect.gen(function*() {
-      if (!index) return yield* Effect.fail(Error('资源清单暂不可用，请刷新页面'));
-      const packs = yield* fromPromise(() => loadIndex(user.id, index));
-      if (!downloads.enabled) {
-        downloads.configure(packs);
-        // The asset gates also depend on the local installation snapshot.
-        yield* fromPromise(() => downloads.start(true, user.owner ? undefined : user.id));
-      }
-    });
-    return observe(open, {
-      success: () => setReady(true),
-      failure: error => setError(error.name === 'Error' ? error.message : offlineMessage),
-    });
-  }, [user.id, user.owner, ready, index, attempt]);
-  useEffect(() => {
-    if (ready || !error) return;
-    const resume = () => retry((n) => n + 1);
-    const unsubscribe = peer.subscribe(() => {
-      if (peer.snapshot() === 'connected') resume();
-    });
-    window.addEventListener('online', resume);
-    return () => {
-      window.removeEventListener('online', resume);
-      unsubscribe();
-    };
-  }, [error, ready]);
+    if (error) return lifetime(watchRecovery(reload));
+  }, [error, reload]);
   // Account administration and sign-out stay available even when the
   // appliance's data channel is unreachable or its first index is pending.
   const loading = !ready && (error ? (

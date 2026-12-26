@@ -3,11 +3,7 @@ import {
   lazy,
   StrictMode,
   Suspense,
-  useCallback,
-  useEffect,
   useMemo,
-  useRef,
-  useState,
   type ReactNode,
 } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -21,23 +17,12 @@ import {
 } from '@mui/material';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { makeTheme } from './theme';
-import {
-  AccountContext,
-  accountRequest,
-  accountTask,
-  pageSession,
-  announceSessionChange,
-  type Session,
-} from './accounts/account';
+import {AccountContext, pageSession} from './accounts/account';
+import {useSession} from './accounts/useSession';
 import { LaunchProgress } from './accounts/LaunchProgress';
 import { SignIn, Waiting } from './accounts/SignIn';
-import * as Effect from 'effect/Effect';
-import {clearSession, sessionWatch, transition, warmSession} from './accounts/session';
-import {useTaskSlot} from './ui/useTaskSlot';
-
 const Workspace = lazy(() => import('./accounts/Workspace'));
 const initial = pageSession();
-if (initial) warmSession(initial, true);
 
 function Unavailable() {
   return (
@@ -67,50 +52,7 @@ class LoadBoundary extends Component<{ children: ReactNode }, { failed: boolean 
 }
 
 function Site() {
-  const [session, setSession] = useState<Session | undefined>(initial);
-  const [failed, setFailed] = useState(false);
-  const current = useRef<Session | undefined>(initial);
-  const check = useTaskSlot();
-  const refresh = useCallback(async (received?: Session) => {
-    await check.start(received ? Effect.succeed(received) : accountTask<Session>('session'), {
-      success(value) {
-        const previous = current.current;
-        switch (transition(previous, value)) {
-          case 'replace':
-            clearSession();
-            location.replace(value.user
-              ? (['/login', '/register'].includes(location.pathname) ? '/' : location.href)
-              : '/login');
-            return;
-          case 'same': return;
-          case 'admit':
-            warmSession(value, !previous?.user);
-            current.current = value;
-            setSession(value);
-            setFailed(false);
-        }
-      },
-      failure(error) {
-        if (!current.current) setFailed(true);
-        throw error;
-      },
-    }, 'latest');
-  }, [check]);
-  const signOut = useCallback(async () => {
-    await accountRequest('logout', {method:'POST'});
-    check.cancel();
-    clearSession();
-    announceSessionChange();
-    location.replace('/login');
-  }, [check]);
-  useEffect(() => {
-    const invalidate = () => { void refresh().catch(() => {}); };
-    if (!current.current) invalidate();
-    return Effect.runCallback(Effect.scoped(sessionWatch(
-      () => { if (!document.hidden && !check.busy) invalidate(); },
-      invalidate, session?.user?.access === 'pending' ? 6000 : 15000,
-    )));
-  }, [refresh, check, session?.user?.access]);
+  const {session, failed, refresh, signOut} = useSession(initial);
   if (!session) return failed ? <Unavailable /> : <LaunchProgress done={1} total={2} label="正在检查登录状态" />;
   if (!session.user) return <SignIn onSuccess={refresh} />;
   return (

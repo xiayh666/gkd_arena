@@ -1,4 +1,6 @@
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
+import {messageFor} from './repository';
+import {updatePassword} from './browserSession';
 import {fromPromise} from '../core/tasks';
 import { useState, type FormEvent } from 'react';
 import {
@@ -25,15 +27,11 @@ import {
 import { ChevronUp, Eye, EyeOff, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import {
   accountLabel,
-  accountTask,
-  announceSessionChange,
-  messageFor,
   passwordHint,
   passwordIssue,
   useAccount,
 } from './account';
 import { useNotifications } from '../ui/notifications';
-import { peer } from '../downloads/peer';
 
 export function PasswordField({
   label = '密码',
@@ -98,24 +96,18 @@ export function PasswordDialog({ close }: { close: (changed: boolean) => void })
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState('');
   const [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
     [checked, setChecked] = useState(false);
   const account = useAccount();
   const issue = passwordIssue(password) || (password === current ? '新密码应与当前密码不同' : '');
-  const change = useTaskSlot();
+  const {busy, submit: change} = useCommand();
   async function submit(event: FormEvent) {
     event.preventDefault();
     setChecked(true);
     setError('');
     if (!current || issue || password !== confirm || busy) return;
-    setBusy(true);
-    await change.start(accountTask('password', {method:'POST', body:{current, password}}), {
-      success() {
-        peer.close();
-        announceSessionChange();
-        close(true);
-      },
-      failure(error) { setError(messageFor(error)); setBusy(false); },
+    await change(updatePassword(current, password), {
+      success: () => close(true),
+      failure: error => setError(messageFor(error)),
     });
   }
   return (
@@ -179,8 +171,7 @@ export function AccountMenu({ expanded = true }: { expanded?: boolean }) {
   const notify = useNotifications();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [changing, setChanging] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-  const logout = useTaskSlot();
+  const {busy: leaving, submit: logout} = useCommand();
   if (!account) return null;
   const { user, signOut } = account;
   const label = '账号菜单，' + user.username;
@@ -266,11 +257,9 @@ export function AccountMenu({ expanded = true }: { expanded?: boolean }) {
         <MenuItem
           onClick={() => {
             setAnchor(null);
-            setLeaving(true);
-            void logout.start(fromPromise(async () => signOut()), {
+            void logout(fromPromise(async () => signOut()), {
               failure(error) {
                 notify(messageFor(error), 'error');
-                setLeaving(false);
               },
             });
           }}

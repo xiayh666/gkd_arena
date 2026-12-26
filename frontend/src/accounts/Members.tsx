@@ -1,6 +1,6 @@
-import * as Effect from 'effect/Effect';
-import {observe} from '../core/tasks';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
+import {useQuery} from '../ui/useQuery';
+import {AccountError, editMember, historyOf, members, messageFor, type Filter} from './repository';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
@@ -44,11 +44,8 @@ import {
 } from 'lucide-react';
 import {
   accountLabel,
-  accountTask,
   accessDetails,
   accessLabels,
-  AccountError,
-  messageFor,
   useAccount,
   type Access,
   type Member,
@@ -56,9 +53,6 @@ import {
 import { useNotifications } from '../ui/notifications';
 
 const filters = { all: '全部', pending: '待授权', active: '已开通', disabled: '已停用' };
-type Filter = keyof typeof filters;
-type MembersPage = { counts: Record<Filter, number>; pageSize: number; users: Member[] };
-type Change = { actor: string; created: number; previous: string; current: string };
 const options: [Access, typeof Eye][] = [
   ['pending', Clock3],
   ['view', Eye],
@@ -102,15 +96,8 @@ function Identity({ user }: { user: Member }) {
   );
 }
 function AccessHistory({ member }: { member: Member }) {
-  const [items, setItems] = useState<Change[]>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    return observe(accountTask<{events: Change[]}>('members/' + member.id + '/events'), {
-      success: value => setItems(value.events),
-      failure: error => setError(messageFor(error)),
-    });
-  }, [member.id]);
-  if (error) return <Alert severity="error">{error}</Alert>;
+  const {data: items, error} = useQuery(String(member.id), () => historyOf(member.id));
+  if (error) return <Alert severity="error">{messageFor(error)}</Alert>;
   if (!items) return <LinearProgress />;
   return (
     <Stack divider={<Divider />}>
@@ -146,23 +133,18 @@ function EditMember({
   const [tab, setTab] = useState(0);
   const [access, setAccess] = useState<Access>(member.access);
   const [disabled, setDisabled] = useState(member.disabled);
-  const [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
+  const [error, setError] = useState(''),
     [stale, setStale] = useState(false);
   const changed = access !== member.access || disabled !== member.disabled;
   const notify = useNotifications();
   const cancel = () => {
     if (!busy) close(stale ? 'refresh' : 'cancel');
   };
-  const changes = useTaskSlot();
+  const {busy, submit} = useCommand();
   const save = async () => {
     if (busy || !changed || stale) return;
-    setBusy(true);
     setError('');
-    await changes.start(accountTask('members/' + member.id, {
-      method: 'PATCH',
-      body: {access, disabled, revision: member.revision},
-    }), {
+    await submit(editMember(member, access, disabled), {
       success() {
         notify(disabled ? '已停用 ' + member.username + '，所有会话均已退出' : member.username + ' 的权限已更新', 'success');
         close('saved');
@@ -170,7 +152,6 @@ function EditMember({
       failure(error) {
         setError(messageFor(error));
         setStale(error instanceof AccountError && error.status === 409);
-        setBusy(false);
       },
     });
   };
@@ -323,34 +304,19 @@ export function Members({ navigation }: { navigation: ReactNode }) {
   const [term, setTerm] = useState(''),
     [filter, setFilter] = useState<Filter>('all'),
     [page, setPage] = useState(1);
-  const [data, setData] = useState<MembersPage>(),
-    [error, setError] = useState(''),
-    [loading, setLoading] = useState(true);
-  const [editing, setEditing] = useState<Member>(),
-    [round, setRound] = useState(0);
+  const [editing, setEditing] = useState<Member>();
+  const {data, loading, error: failure, reload: retry} = useQuery(
+    JSON.stringify([term, filter, page, pending]), () => members(term, filter, page),
+  );
+  const error = failure ? messageFor(failure) : '';
   const reload = () => {
-    setRound((r) => r + 1);
+    retry();
     void refresh().catch(() => {});
   };
+  const pages = data?.pages ?? 0;
   useEffect(() => {
-    setLoading(true);
-    const params = new URLSearchParams({q: term.trim(), filter, page: String(page)});
-    const search = Effect.delay(accountTask<MembersPage>('members?' + params), term ? 240 : 0);
-    return observe(search, {
-      success(result) {
-        setLoading(false);
-        const last = Math.max(1, Math.ceil(result.counts[filter] / result.pageSize));
-        if (page > last) return setPage(last);
-        setData(result);
-        setError('');
-      },
-      failure(error) {
-        setLoading(false);
-        setError(messageFor(error));
-      },
-    });
-  }, [filter, page, term, round, pending]);
-  const pages = data ? Math.ceil(data.counts[filter] / data.pageSize) : 0;
+    if (pages && page > pages) setPage(pages);
+  }, [page, pages]);
   const columns = 'minmax(145px,1fr) minmax(112px,.6fr) 155px 155px 86px';
   return (
     <Box sx={{ display: 'flex', height: '100dvh', bgcolor: 'background.default' }}>

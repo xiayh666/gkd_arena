@@ -1,5 +1,5 @@
-import * as Effect from 'effect/Effect';
-import {fromPromise, observe} from '../core/tasks';
+import {useQuery} from '../ui/useQuery';
+import {assets, libraryPath, packs, type Pack} from './library';
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
@@ -42,77 +42,10 @@ import {
 } from 'lucide-react';
 import { downloads, formatSize } from '../downloads/library';
 import { useCovers } from '../downloads/covers';
-import { peer } from '../downloads/peer';
 import { useSaveResource } from '../downloads/PeerTransfer';
 import { canDownload, useAccount } from './account';
 import { LaunchProgress } from './LaunchProgress';
 import { DevicePreviewModel as Preview } from '../downloads/ModelPreview';
-
-type Pack = {
-  id: string;
-  series: string;
-  name: string;
-  category: string;
-  version: string;
-  description: string;
-  icon: string;
-  size: number;
-  file_count: number;
-  formats: string[];
-  tags: string[];
-  files_url: string;
-  download_url: string;
-};
-type Asset = {
-  name: string;
-  filename: string;
-  group: string;
-  format: string;
-  size: number;
-  sha256: string;
-  download_url: string;
-};
-type Page<T> = {
-  items: T[];
-  total: number;
-  limit: number;
-  revision: string;
-  facets: { categories?: string[]; groups?: string[]; formats?: string[] };
-};
-
-export function libraryPath(path: string) {
-  if (!path.startsWith('/api/v1/resources/')) throw Error('资源地址无效');
-  return path.replace('/api/v1/', '/api/library/');
-}
-
-function useCatalog<T>(url: string) {
-  const [data, setData] = useState<Page<T>>();
-  const [error, setError] = useState(''),
-    [loading, setLoading] = useState(true),
-    [round, setRound] = useState(0);
-  useEffect(() => {
-    setLoading(true);
-    const read = Effect.gen(function*() {
-      if (url.includes('q=')) yield* Effect.sleep(240);
-      const result = yield* fromPromise(signal => peer.json<Page<T>>(url, {signal}));
-      if (!Array.isArray(result.items) || !result.facets)
-        return yield* Effect.fail(Error('资源目录格式不正确'));
-      return result;
-    });
-    return observe(read, {
-      success(result) {
-        setData(result);
-        setError('');
-        setLoading(false);
-      },
-      failure(error) {
-        setError(error.name === 'Error' ? error.message : '资源库连接失败，请检查网络');
-        setLoading(false);
-      },
-    });
-  }, [url, round]);
-  return { data, loading, error, reload: () => setRound((n) => n + 1) };
-}
 
 function Cover({ pack }: { pack: Pack }) {
   const covers = useCovers();
@@ -226,9 +159,9 @@ function PackDetails({ pack, close, download }: { pack: Pack; close: () => void;
   if (query.trim()) params.set('q', query.trim());
   if (group) params.set('group', group);
   const base = libraryPath(pack.files_url);
-  const { data, loading, error, reload } = useCatalog<Asset>(
-    base + (base.includes('?') ? '&' : '?') + params,
-  );
+  const url = base + (base.includes('?') ? '&' : '?') + params;
+  const {data, loading, error: failure, reload} = useQuery(url, () => assets(url));
+  const error = failure?.message;
   const [groups, setGroups] = useState<string[]>([]);
   useEffect(() => {
     if (data && !query && !group && !loading) setGroups(data.facets.groups ?? []);
@@ -450,7 +383,9 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
   const params = new URLSearchParams({ limit: '24', offset: String((page - 1) * 24) });
   if (query.trim()) params.set('q', query.trim());
   if (category) params.set('category', category);
-  const { data, error, loading, reload } = useCatalog<Pack>('/api/library/resources?' + params);
+  const url = '/api/library/resources?' + params;
+  const {data, loading, error: failure, reload} = useQuery(url, () => packs(url));
+  const error = failure?.message;
   const [categories, setCategories] = useState<string[]>([]);
   useEffect(() => {
     if (data && !loading && !category && !query) setCategories(data.facets.categories ?? []);

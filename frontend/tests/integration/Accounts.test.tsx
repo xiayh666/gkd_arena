@@ -119,6 +119,7 @@ test('administrator can grant download access without changing workspace permiss
 const pack = {
   id: 'test',
   name: '测试资源包',
+  icon: 'boxes',
   series: 'test',
   category: '场地',
   version: '1.0.0',
@@ -147,6 +148,7 @@ test.each(['view', 'download'] as const)(
         async (url) =>
           new TextEncoder().encode(
             JSON.stringify({
+              revision: '1',
               items: [url.includes('/files?') ? file : pack],
               facets: { categories: ['场地'] },
               total: 1,

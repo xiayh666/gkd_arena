@@ -13,7 +13,10 @@ test('a fresh page consumes its account state once without storing it', () => {
   const tag = document.createElement('script');
   tag.type = 'application/json';
   tag.id = 'arena-session';
-  const data = { user: { id: 10, access: 'download' }, peer: { index: 'fixture' } };
+  const data = {
+    user: {id:10, username:'viewer', owner:false, disabled:false, created:1, lastLogin:1, revision:2, access:'download'},
+    peer: {index:'fixture', previews:'v1', stun:''},
+  };
   tag.textContent = JSON.stringify(data);
   document.body.append(tag);
   expect(pageSession()).toEqual(data);

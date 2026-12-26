@@ -1,10 +1,12 @@
+import * as Cause from 'effect/Cause';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
-import {listen, subscribe} from '../core/lifetime';
-import {fromPromise, poll} from '../core/tasks';
-import {cancelIndex, loadIndex} from '../downloads/browserIndex';
-import {clearCovers, prepareCovers} from '../downloads/covers';
-import {peer} from '../downloads/peer';
-import {tabId, type Session} from './account';
+import * as Fiber from 'effect/Fiber';
+import * as FiberHandle from 'effect/FiberHandle';
+import * as Layer from 'effect/Layer';
+import type * as Scope from 'effect/Scope';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
+import type {Session} from './identity';
 
 export function transition(previous: Session | undefined, next: Session) {
   // A protected workspace may hold private media. Tear down the document
@@ -22,42 +24,91 @@ export function transition(previous: Session | undefined, next: Session) {
   return 'admit';
 }
 
-export function clearSession() {
-  cancelIndex();
-  clearCovers();
-  peer.close();
+
+export interface SessionHost {
+  readonly initial?: Session;
+  readonly read: Effect.Effect<Session, Error>;
+  readonly logout: Effect.Effect<void, Error>;
+  readonly warm: (session: Session, preconnect: boolean) => Effect.Effect<void>;
+  readonly clear: () => void;
+  readonly announce: () => void;
+  readonly replace: (authenticated: boolean) => void;
+  readonly visible: () => boolean;
+  readonly watch: (check: () => void, invalidate: () => void) => Effect.Effect<void, never, Scope.Scope>;
+}
+export class SessionServices extends Context.Service<SessionServices, SessionHost>()('arena/SessionServices') {}
+
+export interface SessionState {
+  session?: Session;
+  failed: boolean;
 }
 
-export function warmSession({user, peer: config}: Session, warm: boolean) {
-  if (!user || user.access === 'pending' || !config) return;
-  peer.configure(user.id, config);
-  prepareCovers(user.id, config);
-  const hash = config.index;
-  const queue = [];
-  if (hash) queue.push(Effect.ignore(fromPromise(() => loadIndex(user.id, hash))));
-  if (warm && user.access === 'workspace' && !['/users', '/resources'].includes(location.pathname))
-    queue.push(Effect.ignore(fromPromise(() => peer.connect())));
-  // These are optional hints. The workspace joins the same index read.
-  Effect.runFork(Effect.all(queue, {concurrency: 'unbounded', discard: true}));
-}
+const makeSession = Effect.gen(function*() {
+  const host = yield* SessionServices;
+  const state = yield* SubscriptionRef.make<SessionState>({session: host.initial, failed: false});
+  const current = () => SubscriptionRef.getUnsafe(state).session;
+  const reads = yield* FiberHandle.make<void, Error>();
+  const check = yield* FiberHandle.runtime(reads)();
+  const preparation = yield* FiberHandle.make<void, never>();
+  const warm = yield* FiberHandle.runtime(preparation)();
+  let replacing = false;
 
-export function sessionWatch(check: () => void, invalidate: () => void, interval: number) {
-  return Effect.gen(function*() {
-    yield* listen(window, 'focus', check);
-    yield* listen(window, 'arena-session-refresh', check);
-    yield* listen(document, 'visibilitychange', check);
-    yield* listen(window, 'pageshow', event => { if ((event as PageTransitionEvent).persisted) check(); });
-    // Let controls release their input before closing the transport.
-    yield* listen(window, 'pagehide', () => queueMicrotask(() => peer.close()));
-    yield* subscribe(() => {
-      try {
-        const channel = new BroadcastChannel('arena-account');
-        channel.onmessage = event => { if (event.data?.source !== tabId) invalidate(); };
-        return () => channel.close();
-      } catch {
-        return () => {}; // Focus and visibility still cover restricted browsers.
-      }
-    });
-    yield* Effect.delay(poll(Effect.sync(check), interval), interval);
+  function leave(authenticated: boolean, announce: boolean) {
+    replacing = true;
+    host.clear();
+    if (announce) host.announce();
+    host.replace(authenticated);
+  }
+
+  const admit = (value: Session) => Effect.gen(function*() {
+    if (replacing) return;
+    const previous = current();
+    switch (transition(previous, value)) {
+      case 'replace':
+        replacing = true;
+        yield* FiberHandle.clear(preparation);
+        leave(!!value.user, false);
+        return;
+      case 'same':
+        return;
+      case 'admit':
+        warm(host.warm(value, !previous?.user));
+        yield* SubscriptionRef.set(state, {session: value, failed: false});
+    }
   });
-}
+  const read = host.read.pipe(
+    Effect.flatMap(admit),
+    Effect.tapError(() => current() ? Effect.void : SubscriptionRef.set(state, {failed: true})),
+  );
+  const background = (force = false) => {
+    if (!replacing && (force || host.visible())) check(Effect.ignore(read), {onlyIfMissing: !force});
+  };
+  if (host.initial) warm(host.warm(host.initial, true));
+  else background(true);
+  yield* host.watch(() => background(), () => background(true));
+  yield* Effect.forkScoped(Effect.forever(Effect.gen(function*() {
+    yield* Effect.sleep(current()?.user?.access === 'pending' ? 6000 : 15000);
+    background();
+  })));
+
+  // A newer admission supersedes an older check. Its caller must not turn
+  // the resulting interruption into a network error.
+  const refresh = Effect.fn('Session.refresh')(function*(received?: Session) {
+    if (replacing) return;
+    const result = yield* Fiber.await(check(received ? admit(received) : read));
+    if (result._tag === 'Failure' && !Cause.hasInterruptsOnly(result.cause))
+      return yield* Effect.failCause(result.cause);
+  });
+  const signOut = Effect.gen(function*() {
+    if (replacing) return;
+    yield* host.logout;
+    replacing = true;
+    yield* FiberHandle.clear(reads);
+    yield* FiberHandle.clear(preparation);
+    leave(false, true);
+  });
+  return {changes: SubscriptionRef.changes(state), snapshot: SubscriptionRef.get(state), refresh, signOut};
+});
+
+export class Sessions extends Context.Service<Sessions, Effect.Success<typeof makeSession>>()('arena/Sessions') {}
+export const sessionLayer = Layer.effect(Sessions, makeSession);
