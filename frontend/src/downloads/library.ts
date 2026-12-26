@@ -258,10 +258,3 @@ export function binaryTask<T>(
     return Effect.flatMap(data, bytes => fromPromise(() => Promise.resolve(read(bytes))));
   });
 }
-
-export function loadBinary<T>(
-  url: string, read: (data: ArrayBuffer) => Promise<T> | T, direct: (signal: AbortSignal) => Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  return run(binaryTask(url, read, direct), signal);
-}

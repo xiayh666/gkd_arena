@@ -15,16 +15,24 @@ export const directory = Effect.all({
 );
 
 // Submit exactly once. The only repeated operation is reading the returned job.
-export function operation(path: string, progress: () => void, delay = 500) {
+export function waitForOperation<R>(initial: Operation, read: (id: string) => Effect.Effect<Operation, Error, R>,
+                                    delay: number, progress?: () => void) {
   return Effect.gen(function*() {
-    let op = yield* exchange<Operation>(path, 'POST');
-    const id = op.id;
+    let op = initial;
+    const id = initial.id;
     while (op.state === 'queued' || op.state === 'running') {
-      progress();
+      if (!id) return yield* Effect.fail(Error('缺少操作标识，请刷新状态。'));
+      progress?.();
       yield* Effect.sleep(delay);
-      op = yield* exchange<Operation>('operations/' + encodeURIComponent(id));
+      op = yield* read(id);
       if (op.id !== id) return yield* Effect.fail(Error('操作标识已变更，请刷新状态。'));
     }
     if (op.state !== 'completed') return yield* Effect.fail(Error(op.message || '操作失败'));
   });
+}
+
+export function operation(path: string, progress: () => void, delay = 500) {
+  return Effect.flatMap(exchange<Operation>(path, 'POST'), op => waitForOperation(
+    op, id => exchange<Operation>('operations/' + encodeURIComponent(id)), delay, progress,
+  ));
 }

@@ -41,10 +41,6 @@ export interface Operation {
   state: string;
   message?: string;
 }
-// Promise entry points for event handlers and external callbacks.
-export function request<T>(path: string, method = "GET", signal?: AbortSignal) {
-  return run(workspaceTask(exchange<T>(path, method)), signal);
-}
 export const phase: Record<string, string> = {
   unknown: "未知",
   configured: "已配置",

@@ -1,14 +1,16 @@
 import * as Effect from 'effect/Effect';
 import {useEffect, useState} from 'react';
-import {workspaceTask, type SceneDocument, type SceneDraft} from '../api';
-import type {WorkspaceTransport} from '../core/http';
-import {run} from '../core/tasks';
+import {workspaceTask, type SceneDocument, type SceneDraft, type Status} from '../api';
+import {exchange, type WorkspaceTransport} from '../core/http';
+import {fromPromise, run} from '../core/tasks';
 import {useTaskSlot} from '../ui/useTaskSlot';
 import {sceneCommands} from './scene-commands';
 import {useSceneHistory} from "./useSceneHistory";
 import { useNotifications } from "../ui/notifications";
 import { offlineEditor } from "../simulation/engine";
 import {draftKey, type SceneSource} from './scene-source';
+
+export type Operate = (path: string, label: string) => Promise<boolean | void>;
 
 export function useSceneDraft(initial: SceneSource, onLoaded?: () => void) {
   const {scoped, workspace:{id:projectId}} = initial;
@@ -23,14 +25,15 @@ export function useSceneDraft(initial: SceneSource, onLoaded?: () => void) {
     !!draft &&
     (!saved?.revision ||
       JSON.stringify(draft) !== JSON.stringify(saved.document));
-  const checkRuntime = () => run(workspaceTask(Effect.gen(function*() {
+  const verifyRuntime = Effect.gen(function*() {
     const current = yield* commands.project;
     if (current.loaded_scene !== workspace.loaded_scene || current.loaded_revision !== workspace.loaded_revision) {
       setWorkspace(current);
       onLoaded?.();
       return yield* Effect.fail(Error('运行场景已变更，请核对加载版本后再操作。'));
     }
-  })));
+  });
+  const checkRuntime = () => run(workspaceTask(verifyRuntime));
   const refresh = Effect.map(commands.project, setWorkspace);
   useEffect(() => {
     if (!draft) return;
@@ -101,17 +104,39 @@ export function useSceneDraft(initial: SceneSource, onLoaded?: () => void) {
     }));
   }
   const load = () => loadScene();
-  async function prepareDocument() {
+  const prepared = Effect.gen(function*() {
     if (!draft) return;
-    return submit(Effect.gen(function*() {
-      const doc = dirty ? yield* persist(draft) : saved;
-      const {loaded, document} = yield* commands.prepare(doc);
-      if (loaded) {
-        yield* refresh;
-        onLoaded?.();
+    const doc = dirty ? yield* persist(draft) : saved;
+    const {loaded, document} = yield* commands.prepare(doc);
+    if (loaded) {
+      yield* refresh;
+      onLoaded?.();
+    }
+    return document;
+  });
+  const prepareDocument = () => submit(prepared);
+  async function startScene(restart: boolean, operate: Operate) {
+    // Hold the editor slot from the first check until the last command. An
+    // interrupted restart must never continue with a delayed second POST.
+    await submit(Effect.gen(function*() {
+      if (restart) {
+        yield* verifyRuntime;
+        const stopped = yield* fromPromise(() => operate('scene/stop', '停止故障场景'));
+        if (stopped === false) return;
+        const status = yield* exchange<Status>('status');
+        if (status.scene.phase !== 'stopped') return yield* Effect.fail(Error('场景尚未停止，请稍后重试'));
       }
-      return document;
-    }));
+      yield* commands.project;
+      const doc = yield* prepared;
+      if (!doc) return;
+      const current = yield* commands.project;
+      if (current.loaded_scene !== doc.key || current.loaded_revision !== doc.revision)
+        return yield* Effect.fail(Error('运行场景已变更，请核对加载版本后再操作。'));
+      yield* fromPromise(() => operate('scene/start', restart ? '重新启动场景' : '启动场景'));
+    }), false);
+  }
+  async function runOperation(path: string, label: string, operate: Operate) {
+    await submit(Effect.andThen(verifyRuntime, fromPromise(() => operate(path, label))), false);
   }
   async function create(id: string, sourceKey?: string | null) {
     if (slot.busy || !guardDraft()) return false;
@@ -166,7 +191,7 @@ export function useSceneDraft(initial: SceneSource, onLoaded?: () => void) {
     save,
     validate,
     load,
-    prepareDocument,
+    prepareDocument, startScene, runOperation,
     prepareRun: async () => !!await prepareDocument(),
     checkRuntime,
     loadScene,

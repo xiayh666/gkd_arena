@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 import {expect, test, vi} from 'vitest';
 import {WorkspaceTransport, exchange} from '@/core/http';
-import {directory, operation} from '@/core/workbench';
+import {directory, operation, waitForOperation} from '@/core/workbench';
 import {TaskSlot} from '@/core/TaskSlot';
 import {fromPromise, run} from '@/core/tasks';
 
@@ -34,6 +34,24 @@ test('a server error preserves status and message without resubmitting a write',
   expect(send).not.toHaveBeenCalled();
   await expect(execute(task, send)).rejects.toMatchObject({status:409, message:'revision conflict'});
   expect(send).toHaveBeenCalledOnce();
+});
+
+test('only the original operation can complete a pending command', async () => {
+  const read = vi.fn(() => Effect.succeed({id:'another', state:'completed'}));
+  await expect(run(waitForOperation({id:'first',state:'running'}, read, 1))).rejects.toThrow('操作标识');
+  expect(read).toHaveBeenCalledExactlyOnceWith('first');
+});
+
+test('a slot excludes synchronous re-entry before a command returns its first promise', async () => {
+  const slot = new TaskSlot();
+  const handler = {failure: vi.fn(), success: vi.fn()};
+  const inner = vi.fn();
+  await slot.start(Effect.sync(() => {
+    void slot.start(Effect.sync(inner), handler);
+    return 'submitted';
+  }), handler);
+  expect(inner).not.toHaveBeenCalled();
+  expect(handler.success).toHaveBeenCalledExactlyOnceWith('submitted');
 });
 
 test('a slot suppresses repeat clicks and interrupts old reads without reporting stale results', async () => {

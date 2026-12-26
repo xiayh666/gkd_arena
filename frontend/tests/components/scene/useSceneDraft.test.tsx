@@ -132,6 +132,28 @@ test("preparing run reloads the editor scene after a backend restart", async () 
   );
   expect(result.current.saved?.key).toBe("main");
 });
+test("an unsuccessful stop or changed workspace can never trigger a restart", async () => {
+  const server = setup();
+  const {result} = renderHook(() => useSceneDraft(server.initial), {wrapper: Notifications});
+  const operate = vi.fn(async () => false);
+  await act(() => result.current.startScene(true, operate));
+  expect(operate).toHaveBeenCalledExactlyOnceWith("scene/stop", "停止故障场景");
+  server.restartBackend();
+  await act(() => result.current.startScene(true, operate));
+  expect(operate).toHaveBeenCalledOnce();
+  expect(await screen.findByText(/运行场景已变更/)).toBeVisible();
+});
+
+test("repeated launch clicks share the foreground slot and submit one start", async () => {
+  const server = setup();
+  const {result} = renderHook(() => useSceneDraft(server.initial), {wrapper: Notifications});
+  const operate = vi.fn(async () => true);
+  await act(async () => {
+    await Promise.all([result.current.startScene(false, operate), result.current.startScene(false, operate)]);
+  });
+  expect(operate).toHaveBeenCalledExactlyOnceWith("scene/start", "启动场景");
+});
+
 // 保存冲突保留草稿，空的新场景也必须视为未保存。
 test("conflicts preserve edits and new empty scenes remain dirty", async () => {
   const server = setup();

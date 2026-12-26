@@ -425,11 +425,11 @@ function Workbench() {
   const cancelling = useRef(false);
   async function operate(path: string, label: string) {
     const stopping = webots && path === 'scene/stop' && status?.scene.phase === 'starting' && !cancelling.current;
-    if (hosted || (command.busy && !stopping) || !connected) return;
+    if (hosted || (command.busy && !stopping) || !connected) return false;
     cancelling.current = stopping;
     setBusy(true);
     const progress = () => { if (webots && path === 'scene/start') void refresh(); };
-    await command.start(workspaceTask(operation(path, progress)), {
+    const completed = await command.start(workspaceTask(Effect.as(operation(path, progress), true)), {
       success: () => notify(label + '：完成', 'success'),
       failure: error => notify(label + '：' + error.message, 'error'),
       settled() {
@@ -438,6 +438,7 @@ function Workbench() {
         void refresh();
       },
     }, stopping ? 'latest' : 'exclusive');
+    return completed === true;
   }
   const scene = hosted && workspace ? {
       id:workspace.loaded_scene, phase:'configured', physics_running:false, competition_enabled:false, robots:[],

@@ -23,7 +23,7 @@ import {sceneModels} from "../scene/scene-models";
 import {hosted} from "../downloads/peer";
 import {browserWorker, offlineEditor} from "../simulation/engine";
 import {useBrowserSimulation} from "../simulation/useBrowserSimulation";
-import { useSceneDraft } from "../scene/useSceneDraft";
+import { useSceneDraft, type Operate } from "../scene/useSceneDraft";
 import { useNotifications } from "../ui/notifications";
 import type {Preparation} from "../ui/usePreparedView";
 import type {SceneSource} from "../scene/scene-source";
@@ -77,7 +77,7 @@ import {
   FilePlus2,
   Copy, ClipboardPaste, Trash2, Pencil, RotateCcw, Move3D, Crosshair, Plus, Scissors, Redo2, Settings2, ChevronDown, ChevronRight,
 } from "lucide-react";
-import { request, type Catalog, type Status } from "../api";
+import type { Catalog, Status } from "../api";
 const SceneViewport = lazy(() => import("../scene/SceneViewport"));
 export interface ProjectEditorProps {
   browserSimulation?:boolean;
@@ -89,7 +89,7 @@ export interface ProjectEditorProps {
   scene: Status["scene"];
   catalog: Catalog | null;
   disabled: boolean;
-  operate: (path: string, label: string) => Promise<void>;
+  operate: Operate;
   onExit?: () => void;
   onRefresh?: () => void;
   connected?: boolean;
@@ -161,21 +161,8 @@ export default function ProjectEditor({
   const online = browser || connected !== false;
   const canStop = browser ? simulation.locked : !['configured','stopped'].includes(liveScene.phase);
   const canStart = !canStop || needsRestart;
-  const startScene = () => void (async()=>{
-    if (needsRestart) {
-      await editor.checkRuntime();
-      await operate("scene/stop","停止故障场景");
-      const status=await request<Status>("status");
-      if (status.scene.phase!=="stopped") {notify("场景尚未停止，请稍后重试","error");return;}
-    }
-    if(await editor.prepareRun()) await operate("scene/start",needsRestart?"重新启动场景":"启动场景");
-  })().catch(error=>notify(error instanceof Error?error.message:String(error),"error"));
-  async function runOperation(path:string,label:string){
-    try {
-      await editor.checkRuntime();
-      await operate(path,label);
-    } catch(e){notify(e instanceof Error?e.message:String(e),'warning');}
-  }
+  const startScene = () => void editor.startScene(needsRestart, operate);
+  const runOperation = (path:string, label:string) => editor.runOperation(path, label, operate);
   const run:RunActions=browser ? {
     scene:liveScene,online,
     response:simulation.session?.response,

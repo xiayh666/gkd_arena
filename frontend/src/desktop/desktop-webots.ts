@@ -1,3 +1,6 @@
+import * as Effect from 'effect/Effect';
+import {fromPromise, run as execute} from '../core/tasks';
+import {waitForOperation} from '../core/workbench';
 import type {Catalog, Operation, SceneDocument, Status} from '../api';
 
 const endpoint = 'http://127.0.0.1:17906/api/v1/';
@@ -41,43 +44,36 @@ async function json<T>(response: Response): Promise<T> {
   return data;
 }
 
-export async function desktopStatus(): Promise<Snapshot> {
-  const status = await json<Snapshot>(await localResponse('status', undefined, {signal: AbortSignal.timeout(2400)}));
-  const binding = status.binding;
-  if (status.protocol !== protocol || !Array.isArray(status.scene?.robots) ||
-      (binding !== null && (!binding?.run || !binding.project || !binding.key || !binding.revision))) throw new DesktopOffline();
-  return status;
+function local<T>(path: string, run?: string, options: RequestInit = {}, timeout = 4000) {
+  const read = fromPromise(async signal => json<T>(await localResponse(path, run, {...options, signal})));
+  return Effect.timeoutOrElse(read, {duration: timeout, orElse: () => Effect.fail(new DesktopOffline())});
 }
 
-export async function desktopCatalog(run: string) {
-  return json<Catalog>(await localResponse('catalog', run));
-}
-export async function startDesktop(project: string, doc: SceneDocument) {
-  return json<Operation>(await localResponse('scene/start', undefined, {
+export const statusTask = Effect.flatMap(local<Snapshot>('status', undefined, {}, 2400), status => {
+  const binding = status.binding;
+  if (status.protocol !== protocol || !Array.isArray(status.scene?.robots) ||
+      (binding !== null && (!binding?.run || !binding.project || !binding.key || !binding.revision)))
+    return Effect.fail(new DesktopOffline());
+  return Effect.succeed(status);
+});
+
+export const desktopStatus = () => execute(statusTask);
+export const desktopCatalog = (run: string) => local<Catalog>('catalog', run);
+export const startTask = (project: string, doc: SceneDocument) =>
+  local<Operation>('scene/start', undefined, {
     method: 'POST', body: JSON.stringify({project, key: doc.key, revision: doc.revision, document: doc.document}),
-    signal: AbortSignal.timeout(30000),
-  }));
+  }, 30000);
+export const stopTask = (run: string) => local<Operation>('scene/stop', run, {method:'POST'});
+export const startDesktop = (project: string, doc: SceneDocument) => execute(startTask(project, doc));
+export const stopDesktop = (run: string) => execute(stopTask(run));
+export function desktopProgram(run: string, path: string) {
+  if (!control.test(path) || !path.includes('/programs/')) return Effect.fail(Error('无效的程序操作'));
+  return local<Operation>(path, run, {method:'POST'});
 }
-export async function stopDesktop(run: string) {
-  return json<Operation>(await localResponse('scene/stop', run, {method:'POST'}));
-}
-export async function desktopProgram(run: string, path: string) {
-  if (!control.test(path) || !path.includes('/programs/')) throw Error('无效的程序操作');
-  return json<Operation>(await localResponse(path, run, {method:'POST'}));
-}
-export async function waitForDesktop(run: string, op: Operation, signal: AbortSignal) {
-  const id = op.id;
-  while (op.state === 'queued' || op.state === 'running') {
-    await new Promise(resolve => setTimeout(resolve, 350));
-    signal.throwIfAborted();
-    const response = await localResponse('operations/' + encodeURIComponent(id), run, {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
-    });
-    op = await json<Operation>(response);
-    signal.throwIfAborted();
-    if (op.id !== id) throw new DesktopOffline();
-  }
-  if (op.state !== 'completed') throw Error(op.message || '本机仿真操作失败');
+export function waitForDesktop(run: string, op: Operation) {
+  return waitForOperation(op, id => local<Operation>(
+    'operations/' + encodeURIComponent(id), run, {}, 4500,
+  ), 350);
 }
 
 // A single editor is mounted per tab. Its bound run is revoked immediately

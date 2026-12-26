@@ -1,6 +1,5 @@
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
-import * as Fiber from 'effect/Fiber';
 import {asError} from './tasks';
 
 export type Completion<A> = {
@@ -12,23 +11,26 @@ export type Completion<A> = {
 /** One foreground operation. Reads may replace older reads. Writes are
  * exclusive by default, so another click cannot resubmit a pending command. */
 export class TaskSlot {
-  private active?: Fiber.Fiber<unknown, unknown>;
+  private active?: AbortController;
 
   get busy() { return this.active !== undefined; }
 
   cancel = () => {
     const previous = this.active;
     this.active = undefined;
-    if (previous) Effect.runFork(Fiber.interrupt(previous));
+    previous?.abort();
   };
 
   async start<A, E>(task: Effect.Effect<A, E>, events: Completion<A>, policy: 'exclusive' | 'latest' = 'exclusive') {
     if (this.active && policy === 'exclusive') return;
-    this.cancel();
-    const fiber = Effect.runFork(task);
-    this.active = fiber;
-    const exit = await Effect.runPromise(Fiber.await(fiber));
-    if (this.active !== fiber) return;
+    const previous = this.active;
+    // Reserve before evaluating even a synchronous first step (it may
+    // synchronously dispatch another command or unmount the owner).
+    const owner = this.active = new AbortController();
+    previous?.abort();
+    if (this.active !== owner) return;
+    const exit = await Effect.runPromiseExit(task, {signal: owner.signal});
+    if (this.active !== owner) return;
     this.active = undefined;
     try {
       if (exit._tag === 'Success') {
