@@ -1,8 +1,8 @@
 import * as Effect from 'effect/Effect';
 import {expect, test, vi} from 'vitest';
 import {WorkspaceTransport, exchange} from '@/core/http';
-import {directory, operation, waitForOperation} from '@/application/operations';
-import {catalog, workspace} from '../../fixtures/workspace';
+import {directory, operation, runtimeStatus, waitForOperation} from '@/application/operations';
+import {catalog, data, workspace} from '../../fixtures/workspace';
 import {TaskSlot} from '@/core/TaskSlot';
 import {fromPromise, run} from '@/core/tasks';
 
@@ -27,6 +27,26 @@ test('operation sends a single command and only polls the returned id', async ()
     return Response.json({id:'a/b', state: states.shift()});
   });
   expect(requests).toEqual(['POST /api/v1/scene/start', 'GET /api/v1/operations/a%2Fb', 'GET /api/v1/operations/a%2Fb']);
+});
+
+test('an unknown receipt state fails at the boundary and is never polled or submitted again', async () => {
+  const send = vi.fn(async () => Response.json({id:'job', state:'later'}));
+  await expect(execute(operation('scene/start', vi.fn()), send)).rejects.toMatchObject({
+    _tag: 'InvalidResponse', message: '操作回执无效',
+  });
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test('a robot status cannot publish malformed isolation or scheduling data', async () => {
+  const robot = data.scene.robots[0];
+  for (const invalid of [
+    {isolation: {can_buses: ['can0'], serial_ports: 42}},
+    {programs: [{...robot.programs[0], scheduling: {degraded_reason: 42}}]},
+  ]) {
+    const response = {scene: {...data.scene, robots: [{...robot, ...invalid}]}};
+    await expect(execute(runtimeStatus, async () => Response.json(response)))
+      .rejects.toMatchObject({_tag: 'InvalidResponse', message: '运行状态响应无效'});
+  }
 });
 
 test('a server error preserves status and message without resubmitting a write', async () => {

@@ -23,12 +23,15 @@ export const member = S.Struct({
 });
 export type Member = typeof member.Type;
 
-const session = S.Struct({
+const sessionFields = S.Struct({
   user: S.NullOr(member), pending: S.optional(S.Int.check(S.isGreaterThanOrEqualTo(0))),
   peer: S.optional(S.Struct({
     stun: S.String, previews: S.String, index: S.optional(S.String), fallback: S.optional(S.Literal('wss')),
   })),
-}).check(S.makeFilter(value => value.user?.disabled ? '账号已停用' : undefined));
+});
+const session = sessionFields.check(S.makeFilter<typeof sessionFields.Type>(
+  value => value.user?.disabled ? '账号已停用' : undefined,
+));
 export type Session = typeof session.Type;
 export const isSession = S.is(session);
 export const sessionResponse = contract(session, '登录状态响应无效');

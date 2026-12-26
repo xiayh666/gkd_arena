@@ -53,22 +53,26 @@ const makeSession = Effect.gen(function*() {
   const warm = yield* FiberHandle.runtime(preparation)();
   let replacing = false;
 
-  function leave(authenticated: boolean, announce: boolean) {
+  // Navigation can be delayed or blocked. Revoke the old workspace locally
+  // before requesting a new document, even when the check is interrupted.
+  const leave = (authenticated: boolean, localLogout: boolean) => Effect.uninterruptible(Effect.gen(function*() {
+    if (replacing) return;
     replacing = true;
+    yield* SubscriptionRef.set(state, {failed: false});
+    // A server-side revocation is itself running in the reads handle.
+    if (localLogout) yield* FiberHandle.clear(reads);
+    yield* FiberHandle.clear(preparation);
     host.clear();
-    if (announce) host.announce();
+    if (localLogout) host.announce();
     host.replace(authenticated);
-  }
+  }));
 
   const admit = (value: Session) => Effect.gen(function*() {
     if (replacing) return;
     const previous = current();
     switch (transition(previous, value)) {
       case 'replace':
-        replacing = true;
-        yield* FiberHandle.clear(preparation);
-        leave(!!value.user, false);
-        return;
+        return yield* leave(!!value.user, false);
       case 'same':
         return;
       case 'admit':
@@ -99,14 +103,12 @@ const makeSession = Effect.gen(function*() {
     if (result._tag === 'Failure' && !Cause.hasInterruptsOnly(result.cause))
       return yield* Effect.failCause(result.cause);
   });
-  const signOut = Effect.gen(function*() {
+  // Concurrent clicks share one request. A failed attempt can be retried immediately.
+  const signOut = yield* Effect.cachedWithTTL(Effect.gen(function*() {
     if (replacing) return;
     yield* host.logout;
-    replacing = true;
-    yield* FiberHandle.clear(reads);
-    yield* FiberHandle.clear(preparation);
-    leave(false, true);
-  });
+    yield* leave(false, true);
+  }), 0);
   return {changes: SubscriptionRef.changes(state), snapshot: SubscriptionRef.get(state), refresh, signOut};
 });
 

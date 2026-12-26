@@ -71,9 +71,58 @@ test('admission cancels an old check and sign-out retires the workspace before r
     expect((await runtime.runPromise(controller.snapshot)).session).toEqual({user});
     await runtime.runPromise(controller.signOut);
     await runtime.runPromise(controller.refresh({user}));
+    expect((await runtime.runPromise(controller.snapshot)).session).toBeUndefined();
     expect(events).toEqual(['warm', 'clear', 'broadcast', 'login']);
   } finally {
     await runtime.dispose();
   }
   expect(events.at(-1)).toBe('unsubscribe');
+});
+
+function signedIn(logout: SessionHost['logout']) {
+  const host: SessionHost = {
+    initial: {user}, read: Effect.succeed({user}), logout, visible: () => false,
+    warm: vi.fn(() => Effect.void), clear: vi.fn(), announce: vi.fn(), replace: vi.fn(),
+    watch: () => Effect.void,
+  };
+  return {host, runtime: ManagedRuntime.make(Layer.provide(sessionLayer, Layer.succeed(SessionServices, host)))};
+}
+
+test('a role downgrade retires the previous session even if navigation is blocked', async () => {
+  const {host, runtime} = signedIn(Effect.void);
+  try {
+    const controller = await runtime.runPromise(Sessions);
+    await runtime.runPromise(controller.refresh({user: {...user, access: 'view'}}));
+    await runtime.runPromise(controller.refresh({user}));
+    expect((await runtime.runPromise(controller.snapshot)).session).toBeUndefined();
+    expect(host.warm).toHaveBeenCalledOnce();
+    expect(host.clear).toHaveBeenCalledOnce();
+    expect(host.announce).not.toHaveBeenCalled();
+    expect(host.replace).toHaveBeenCalledExactlyOnceWith(true);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test('concurrent sign-outs share a request and a failed logout permits an explicit retry', async () => {
+  let finish!: () => void;
+  const send = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  send.mockRejectedValueOnce(Error('offline'));
+  const {host, runtime} = signedIn(fromPromise(send));
+  try {
+    const controller = await runtime.runPromise(Sessions);
+    await expect(runtime.runPromise(controller.signOut)).rejects.toThrow('offline');
+    expect((await runtime.runPromise(controller.snapshot)).session).toEqual({user});
+    const first = runtime.runPromise(controller.signOut);
+    const second = runtime.runPromise(controller.signOut);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    finish();
+    await Promise.all([first, second]);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(host.clear).toHaveBeenCalledOnce();
+    expect(host.announce).toHaveBeenCalledOnce();
+    expect(host.replace).toHaveBeenCalledExactlyOnceWith(false);
+  } finally {
+    await runtime.dispose();
+  }
 });

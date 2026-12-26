@@ -27,7 +27,7 @@ export interface Snapshot {
   readonly status?: Status;
   readonly connection: 'pending' | 'online' | 'offline';
   readonly linkDown: boolean;
-  readonly command?: 'executing' | 'cancelling';
+  readonly command?: 'starting' | 'executing' | 'cancelling';
 }
 
 export const initialSnapshot: Snapshot = {connection: 'pending', linkDown: false};
@@ -96,10 +96,11 @@ const makeWorkbench = Effect.gen(function*() {
     // Reserve before invoking the transport. Only an explicit stop can
     // supersede the desktop's pending start, including during job polling.
     const accepted = yield* SubscriptionRef.modify(state, (before): [boolean, Snapshot] => {
-      const stopping = path === 'scene/stop' && before.status?.capabilities?.includes('webots_physics')
-        && before.status.scene.phase === 'starting' && before.command !== 'cancelling';
-      if (before.connection !== 'online' || (before.command && !stopping)) return [false, before];
-      return [true, {...before, command: stopping ? 'cancelling' : 'executing'}];
+      const cancelStart = before.command === 'starting' && path === 'scene/stop'
+        && before.status?.capabilities?.includes('webots_physics') && before.status.scene.phase === 'starting';
+      if (before.connection !== 'online' || (before.command && !cancelStart)) return [false, before];
+      const command = cancelStart ? 'cancelling' : path === 'scene/start' ? 'starting' : 'executing';
+      return [true, {...before, command}];
     });
     if (!accepted) return false;
     const progress = () => {

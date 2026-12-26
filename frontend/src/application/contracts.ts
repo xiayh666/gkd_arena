@@ -40,11 +40,18 @@ export const statusResponse = contract<Status>(S.Struct({
     robots: list(S.Struct({
       instance_id: text, definition_id: text, phase: text, environment_running: S.Boolean,
       devices_ready: S.Boolean, failure: S.optional(S.NullOr(text)),
-      programs: list(S.Struct({id, phase: text, restart_count: S.Int, error: S.NullOr(text)})),
+      isolation: S.optional(S.NullOr(S.Struct({
+        generation: S.optional(text), can_buses: names, serial_ports: names,
+      }))),
+      programs: list(S.Struct({
+        id, phase: text, restart_count: S.Int, error: S.NullOr(text),
+        last_exit_code: S.optional(S.NullOr(S.Int)),
+        scheduling: S.optional(S.NullOr(S.Struct({degraded_reason: S.optional(S.NullOr(text))}))),
+      })),
     })),
   }),
 }), '运行状态响应无效');
 
 export const operationResponse = contract<Operation>(S.Struct({
-  id, state: id, message: S.optional(S.NullOr(text)),
+  id, state: S.Literals(['queued', 'running', 'completed', 'failed']), message: S.optional(S.NullOr(text)),
 }), '操作回执无效');

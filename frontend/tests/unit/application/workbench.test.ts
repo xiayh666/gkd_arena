@@ -19,7 +19,7 @@ function open(host: Host, send: (path: string, init: RequestInit) => Promise<Res
   return {
     snapshot: () => runtime.runPromise(Effect.flatMap(Workbench, app => app.snapshot)),
     refresh: () => runtime.runPromise(Effect.flatMap(Workbench, app => app.refresh)),
-    operate: () => runtime.runPromise(Effect.flatMap(Workbench, app => app.operate('scene/start', '启动'))),
+    operate: (path = 'scene/start') => runtime.runPromise(Effect.flatMap(Workbench, app => app.operate(path, '启动'))),
     async close() { disposers.delete(runtime.dispose); await runtime.dispose(); },
   };
 }
@@ -87,4 +87,34 @@ test('a pending command excludes another submission and releases the slot after 
   expect(writes).toBe(1);
   expect((await session.snapshot()).command).toBeUndefined();
   expect(notify).toHaveBeenCalledExactlyOnceWith('启动：busy', 'error');
+});
+
+test('a stop may supersede a pending scene start but never an unrelated command', async () => {
+  const notify = vi.fn();
+  const writes: AbortSignal[] = [];
+  let finish!: () => void;
+  const session = open({mode:'local', hidden: () => true, notify}, async (path, init) => {
+    if (path.endsWith('/status')) return Response.json({
+      capabilities: ['webots_physics'], scene: {...data.scene, phase: 'starting'},
+    });
+    if (init.method !== 'POST') return answer(path);
+    writes.push(init.signal!);
+    const response = Response.json({id:'job', state:'completed'});
+    if (path.endsWith('/scene/stop')) return response;
+    return new Promise<Response>(resolve => { finish = () => resolve(response); });
+  });
+  await vi.waitFor(async () => expect((await session.snapshot()).connection).toBe('online'));
+  const program = session.operate('robots/robot-a/programs/control/start');
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  expect(await session.operate('scene/stop')).toBe(false);
+  expect(writes[0].aborted).toBe(false);
+  finish();
+  expect(await program).toBe(true);
+  const start = session.operate();
+  await vi.waitFor(() => expect(writes).toHaveLength(2));
+  expect(await session.operate('scene/stop')).toBe(true);
+  expect(await start).toBe(false);
+  expect(writes[1].aborted).toBe(true);
+  expect(writes).toHaveLength(3);
+  expect(notify).toHaveBeenCalledTimes(2);
 });
