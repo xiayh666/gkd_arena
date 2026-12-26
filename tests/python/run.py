@@ -27,6 +27,14 @@ def run(name):
     if not suite.countTestCases():
         raise SystemExit(f"No tests discovered in {name}")
     result = unittest.TextTestRunner(verbosity=2).run(suite)
+    if summary := os.getenv("GITHUB_STEP_SUMMARY"):
+        failed = len(result.failures) + len(result.errors) + len(result.unexpectedSuccesses)
+        skipped = len(result.skipped)
+        expected = len(result.expectedFailures)
+        passed = result.testsRun - failed - skipped - expected
+        with open(summary, "a", encoding="utf-8") as page:
+            page.write(f"- Python · {name}　{passed} 通过，{failed} 失败，{skipped} 跳过")
+            page.write(f"，{expected} 预期失败\n" if expected else "\n")
     if result.skipped and os.environ.get("GITHUB_ACTIONS") == "true":
         raise SystemExit(f"Missing CI prerequisites in {name}: {result.skipped}")
     return result.wasSuccessful()

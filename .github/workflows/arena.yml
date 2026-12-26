@@ -21,6 +21,8 @@ env:
 jobs:
   frontend:
     runs-on: ubuntu-24.04
+    env:
+      VITEST_REPORTERS: --reporter=default --reporter=github-actions --reporter=./tests/setup/actions.mjs
     timeout-minutes: 15
     defaults:
       run:
@@ -40,13 +42,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
         id: dependencies
       - name: Unit tests
-        run: npm run test:unit -- --maxWorkers=2
+        run: npm run test:unit -- $VITEST_REPORTERS --maxWorkers=2
       - name: Component and hook tests
         if: "!cancelled() && steps.dependencies.outcome == 'success'"
-        run: npm run test:components -- --maxWorkers=2 --testTimeout=60000
+        run: npm run test:components -- $VITEST_REPORTERS --maxWorkers=2 --testTimeout=60000
       - name: Workspace integration tests
         if: "!cancelled() && steps.dependencies.outcome == 'success'"
-        run: npm run test:integration -- --maxWorkers=2 --testTimeout=60000
+        run: npm run test:integration -- $VITEST_REPORTERS --maxWorkers=2 --testTimeout=60000
       - run: npm run build
       - run: npm run build:site
       - if: github.event_name != 'pull_request'
@@ -152,7 +154,8 @@ jobs:
           persist-credentials: false
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --locked -p arena-core -p arena-config -p arena-devices -p arena-storage -p arena-cli
-      - run: cargo test --locked -p arena-runtime --lib
+      - name: Run application and robot runtime unit tests
+        run: cargo test --locked -p arena-runtime -p arena-robot-runtime --lib
       - name: Test PostgreSQL persistence on an empty database
         env:
           ARENA_TEST_DATABASE_URL: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} user=postgres password=disposable-ci-only dbname=arena_test

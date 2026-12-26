@@ -1,6 +1,6 @@
 # Arena 公开源码
 
-2026-12-26 前端源码按业务归类，Vitest 拆分为单元、组件和集成三组，浏览器脚本单独保留。Python 自动用例集中在 tests/python，六个工具模块接入 GitHub Actions。私有模型和实测姿态对照保留在 tests/private。Agent 进程升级与回退采用 integration 构建标签。新增用例位置、运行边界和 CI 对应关系见 tests/README.md。
+2026-12-26 前端源码按业务归类，Vitest 拆分为单元、组件和集成三组，浏览器脚本单独保留。Python 自动用例集中在 tests/python，六个工具模块和 Rust 机器人运行时单元测试接入 GitHub Actions。私有模型和实测姿态对照保留在 tests/private。Agent 进程升级与回退采用 integration 构建标签。新增用例位置、运行边界和 CI 对应关系见 tests/README.md。
 
 2026-12-26 GitHub Actions 已在 70cdecc 实测增量发布。源站从 GitHub 取 301010 字节，传输 8.67 秒，deploy 作业 48 秒，服务和首页摘要与完整包一致。禁止经 SSH 重发完整站点包。Arena Agent 1.1.1 的 amd64 和 arm64 发行包独立预置，登记设备后在「机器人 → 组件 → 车载 NUC」检查更新。单元测试和回环升级验证纳入 Actions，发布网页不会操作车辆。未在实车验收。详见 doc/ci.md 和 doc/vehicle-debug/README.md。
 

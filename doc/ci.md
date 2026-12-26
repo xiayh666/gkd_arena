@@ -20,7 +20,7 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 
 每次 main 推送和提交给 main 的合并请求都自动运行仓库测试，手动运行工作流也会执行。测试失败会阻止打包与部署。测试数据和临时密钥在 GitHub 执行器上生成，无需生产环境密钥、用户账号、模型库或真实设备。
 
-所有自动检查的路径和单独运行方法见 tests/README.md。deliver 等待 frontend、backend、tools、services、resources 五个作业全部成功。
+前端与 Python 测试按组写入 Actions 运行摘要。所有自动检查的路径和单独运行方法见 tests/README.md。deliver 等待 frontend、backend、tools、services、resources 五个作业全部成功。
 
 - frontend 检查测试文件归属，按 Vitest 的 unit、components、integration 三个项目分步执行。单元测试默认使用 Node，组件和工作空间集成使用 jsdom。仿真用例替换 Worker 接口，检查预热、重复启动、切换会话和退出清理。测试源码也参加 TypeScript 类型检查。
 - tools 使用独立 Python 环境执行数据库、启动器、导航、模型预览、机器人和场地工具测试。STEP 与 STL 使用临时几何体，跨圈和限位使用合成读数。tests/private 中的实测数据比对单独保留。
@@ -45,7 +45,7 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 向 main 提交、提交以 main 为目标的合并请求，或在 Actions 中手动运行 Arena CI and delivery 会触发检查。普通分支通过合并请求验证。拉取请求仅执行只读检查，不发布产物。
 
 - 前端使用锁定依赖执行 TypeScript、Vite 和 Vitest。
-- Rust 执行配置、设备、存储、核心、CLI、运行服务单元测试及临时 PostgreSQL 16 设备持久化测试。只使用本次作业创建的服务，不连接现有数据库。
+- Rust 执行配置、设备、存储、核心、CLI、应用与机器人运行时单元测试及临时 PostgreSQL 16 设备持久化测试。机器人运行时覆盖 CAN 监视、模拟串口、反馈超时、传感器和碰撞几何，完整私有网格的两项比对单独保留。只使用本次作业创建的服务，不连接现有数据库。
 - 资源服务单独构建 React 和 Material UI 网页，执行 Go 格式检查、静态分析、竞态测试和三份 Compose 校验。使用纯程序包内的真实服务在回环地址运行 Playwright、Python 下载器和清单转换测试。测试样例在临时目录生成，CI 不需要真实模型或一体机连接。
 
 全部通过后，main 和手动运行会生成保留 14 天的 arena-linux-x86_64 组件包。在 Actions 对应运行的 Artifacts 中下载，解压外层文件后校验。

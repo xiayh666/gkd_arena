@@ -19,12 +19,12 @@
 - 用最小输入复现一个行为。回归用例写出触发条件和可观察结果，覆盖失败后的状态、资源释放或数据保留。只在网络、时钟、Worker、设备等边界使用替身。
 - 前端使用 模块名.test.ts 或 组件名.test.tsx。源码导入以 @/ 开头，测试数据放在 frontend/tests/fixtures，DOM 公共配置放在 frontend/tests/setup。每个测试单独创建可变数据，结束时释放渲染树、定时器和全局替身。
 - Python 使用 test_模块名.py，放在 tests/python/套件名 的直接下级。每个工具套件独占一个 Python 进程，自动导入对应的 tools/套件名。CI 中空套件和缺少依赖导致的跳过都会报错。
-- Go 保留同包测试。会启动 Linux 子进程的 Agent 升级回退用例使用 integration 构建标签和临时目录。Rust 持久化用例连接 Actions 临时提供的 PostgreSQL。
+- Go 保留同包测试。会启动 Linux 子进程的 Agent 升级回退用例使用 integration 构建标签和临时目录。Rust 持久化用例连接 Actions 临时提供的 PostgreSQL。机器人运行时使用内存报文、匿名套接字、伪终端和临时网格测试，不接触实际设备。
 - tests/check_layout.py 在 CI 检查受版本控制的测试路径，避免文件放错目录后仍显示成功。
 
 ## 按范围定位失败
 
-推送 main 或向 main 提交拉取请求后，先看对应作业和失败步骤。以下命令与 CI 使用同一套入口。
+推送 main 或向 main 提交拉取请求后，可在 Actions 运行摘要中查看前端各层与 Python 各套件的通过、失败和跳过数量。具体错误见对应作业的失败步骤。以下命令与 CI 使用同一套入口。
 
 | 范围 | 命令 |
 | --- | --- |
@@ -33,6 +33,7 @@
 | 指定业务 | npm --prefix frontend run test:unit -- tests/unit/simulation |
 | 组件和 Hook | npm --prefix frontend run test:components |
 | 工作空间集成 | npm --prefix frontend run test:integration |
+| Rust 运行时单元测试 | cargo test --locked -p arena-runtime -p arena-robot-runtime --lib |
 | Python 工具 | python3 tests/python/run.py tools |
 | 单独运行一个 Python 套件 | python3 tests/python/run.py robots |
 
@@ -42,4 +43,8 @@
 
 frontend/tests/browser 按业务保存浏览器脚本。它们可能要求独立运行服务、场景数据或浏览器，有些会修改项目和启动场景。沿用原调用方的工作目录和隔离条件，不由 Vitest 扫描。截图、报告和资源生成工具放在 frontend/scripts。
 
-tests/private 保留与实测姿态和原始场地 STL 对照的两项检查。它们只读取已安装的数据，不随公开 CI 执行。对应算法在 tests/python/robots 和 tests/python/stage3 中使用合成输入验证。自动检查通过不能证明真实控制器已上电或机构已运动。
+tests/private 保留与实测姿态和原始场地 STL 对照的两项检查。它们只读取已安装的数据，不随公开 CI 执行。对应算法在 tests/python/robots 和 tests/python/stage3 中使用合成输入验证。
+
+crates/arena-robot-runtime/src/visual_batches/tests.rs 中两项完整网格比对带有 ignore 标记，需要另行安装旧版 Heavy 或 Infantry 的网格。装好对应资源后，可用 cargo test --locked -p arena-robot-runtime --lib visual_batches -- --ignored 运行。arena-webots 的编译依赖 Webots SDK，未纳入无 SDK 的作业。
+
+自动检查通过不能证明真实控制器已上电或机构已运动。
