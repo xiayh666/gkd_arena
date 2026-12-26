@@ -1,5 +1,26 @@
 # GKD Arena 前端
 
+## 代码入口
+
+src 顶层保留应用入口、API 类型、主题和全局样式。按功能定位实现与测试，详细约定见 tests/README.md（仓库根目录）。
+
+| 要找的功能 | frontend/src 下的目录 |
+| --- | --- |
+| 项目工作空间、编辑器和布局 | projects |
+| 场景对象、视口、历史和草稿 | scene |
+| 浏览器物理引擎、会话与资源预热 | simulation |
+| 机器人、装配和程序编辑 | robots |
+| 电机、传感器和型号库 | devices |
+| 遥控器、末端示教和导航 | control、teaching、navigation |
+| 车载 NUC、Agent 更新和 CAN 调试 | vehicle |
+| 账号、资源下载和缓存 | accounts、downloads |
+| 共享模型工具和界面控件 | models、ui |
+| 旧桌面环境兼容 | desktop |
+
+测试分为 tests/unit、tests/components、tests/integration 和 tests/browser。前三组由 GitHub Actions 分别执行。浏览器检查按场景选用，生成资源和报告的脚本在 scripts。
+
+## 开发与运行
+
 React + TypeScript + Vite，组件使用 MUI，Material Design 风格。左侧导航依次为项目、机器人、设备。
 
 日常在仓库根目录执行 `./start.sh`（或 `./arena up`）即可启动数据库、后端与前端，打开 http://127.0.0.1:15173 。已有服务会复用。关闭时执行 `./stop.sh`（或 `./arena down`），会先正常停止场景再关闭各项服务，保留数据库数据。
@@ -38,27 +59,29 @@ npm run build
 
 构建后运行 Rust 服务，打开 http://127.0.0.1:17900/。Rust直接提供frontend/dist，不需要独立前端服务。部署到其他目录可用ARENA_WEB_DIST指定构建目录。
 
-```bash
-npm test
-```
+## 自动化测试
+
+在 frontend 下，npm test 运行完整的 Vitest 测试。npm run test:unit、npm run test:components、npm run test:integration 分别执行单元、组件和集成用例。通过目录定位单个模块，例如 npm run test:unit -- tests/unit/vehicle。
+
+## 本地运行服务与浏览器联调
 
 项目页展示场景和当前电脑的启动、停止操作；机器人页展示定义版本、硬件组成与程序声明，程序操作位于项目里对应实例的属性；设备页通过后端内容目录API展示内置型号目录。已支持工程多场景、新建场景、实例增删、初始位姿和程序选择，保存与显式加载分离。机器人PROTO编辑与自定义电机型号管理已接入PostgreSQL；内置型号只读，可右键复制后编辑。
 
 页面路由为`/projects`、`/projects/项目标识`、`/robots`、`/robots/定义标识与版本`、`/devices`和`/devices/型号名称`。生产部署需要Rust服务的SPA回退，反向代理不得把未知API改写成HTML。编辑器布局可拖拽调节、停靠，本地版按场景、站点版按项目保存布局；重置布局可恢复默认分区。
 
-浏览器交互验证：运行预览服务后执行`node docking-check.mjs`，默认连接15173端口和debug示例，不启动场景。
+浏览器交互验证：运行预览服务后执行`node tests/browser/projects/docking-check.mjs`，默认连接15173端口和debug示例，不启动场景。
 
 
 场景修改后依次执行“校验”“保存”，停止当前场景后执行“加载场景”，最后启动。保存不会替换当前运行配置；冲突会保留草稿，“放弃修改”读取最新保存版本。服务重启后先加载配置默认场景，需要重新选择并加载保存版本。保存数据在后端state-directory的editor子目录，原始工程文件保持不变。
 
-`node scene-editor-check.mjs`需预先启动独立测试runtime（17901，场景editor-test，单个sleep程序机器人fixture）以及Vite（15173）；脚本会编辑并启动/停止该测试场景，不得指向实际控制配置。
+`node tests/browser/scene/scene-editor-check.mjs`需预先启动独立测试runtime（17901，场景editor-test，单个sleep程序机器人fixture）以及Vite（15173）；脚本会编辑并启动/停止该测试场景，不得指向实际控制配置。
 
 
-场景视图支持点选、XYZ移动和绕Z旋转；W/E切换工具，F聚焦，1俯视，0重置，Escape取消当前拖动。右键环绕、中键平移、滚轮缩放；吸附为0.1米与15度。当前显示机器人代理外形，编辑初始位姿并复用保存、加载流程，不代表实时仿真。`node viewport-check.mjs`使用独立17901的editor-test测试fixture及15173预览，修改测试场景的位姿并保存。
+场景视图支持点选、XYZ移动和绕Z旋转；W/E切换工具，F聚焦，1俯视，0重置，Escape取消当前拖动。右键环绕、中键平移、滚轮缩放；吸附为0.1米与15度。当前显示机器人代理外形，编辑初始位姿并复用保存、加载流程，不代表实时仿真。`node tests/browser/scene/viewport-check.mjs`使用独立17901的editor-test测试fixture及15173预览，修改测试场景的位姿并保存。
 
-项目层级面板的“添加”和右键菜单支持选择当前机器人PROTO，以及箱体、球体、圆柱。物体右侧属性可编辑位姿、尺寸、颜色和固定状态；取消固定后设置质量。对象沿用场景保存、加载、启动链路，几何与碰撞体在Webots使用相同参数。`node scene-content-check.mjs`通过fixture拦截场景写入验证添加与保存恢复，不启动仿真。机器人自身刚体物理属性编辑尚未实现。
+项目层级面板的“添加”和右键菜单支持选择当前机器人PROTO，以及箱体、球体、圆柱。物体右侧属性可编辑位姿、尺寸、颜色和固定状态；取消固定后设置质量。对象沿用场景保存、加载、启动链路，几何与碰撞体在Webots使用相同参数。`node tests/browser/scene/scene-content-check.mjs`通过fixture拦截场景写入验证添加与保存恢复，不启动仿真。机器人自身刚体物理属性编辑尚未实现。
 
-设备与接口管理：机器人详情“接口”支持右键创建和删除，属性及绑定自动保存到选中PROTO；设备页支持自定义电机型号库。内置配置只读，需添加PROTO或复制型号后编辑。完整步骤与运行边界见[使用指南](../doc/interface-management/使用指南.md)。复验脚本为`node interface-management-check.mjs`和`node device-management-check.mjs`，两者均拦截正式写入。
+设备与接口管理：机器人详情“接口”支持右键创建和删除，属性及绑定自动保存到选中PROTO；设备页支持自定义电机型号库。内置配置只读，需添加PROTO或复制型号后编辑。完整步骤与运行边界见[使用指南](../doc/interface-management/使用指南.md)。复验脚本为`node tests/browser/robots/interface-management-check.mjs`和`node tests/browser/devices/device-management-check.mjs`，两者均拦截正式写入。
 
 障碍区域去噪实验入口 `/experiments/obstacles`：可调噪点密度并实时重新推演。运行条件、接口与耗时口径见 `doc/obstacle-map/live-simulation.md` 和 `performance.md`；需要现有Python/PyTorch、RoboNav实验模块及D2模型/证据文件。
 

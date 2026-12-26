@@ -7,7 +7,10 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "build:site": "tsc --noEmit && vite build --mode site",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:components": "vitest run --project components",
+    "test:integration": "vitest run --project integration"
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

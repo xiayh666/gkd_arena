@@ -50,7 +50,7 @@ import {
   type Access,
   type Member,
 } from './account';
-import { useNotifications } from '../notifications';
+import { useNotifications } from '../ui/notifications';
 
 const filters = { all: '全部', pending: '待授权', active: '已开通', disabled: '已停用' };
 type Filter = keyof typeof filters;

@@ -5,8 +5,8 @@
 ## 通用能力
 
 - crates/arena-config/src/lib.rs 定义 RobotDefinition。crates/arena-runtime/src/catalog.rs 只投影公开字段。已有数据库未声明 operator_profile 时兼容旧布局。
-- frontend/src/robot-definition.ts 的 robotKey 统一生成定义键。resolveRobot 接收生效定义、可选的 PROTO 配置和已加载的网格信息，输出部件、外观、网格关联和控制能力。显式空关联保留为空。
-- frontend/src/robot-materials.ts 创建独立显示材质，禁止修改缓存模型。Webots 颜色默认用编辑器 sRGB 通道，原生线性 glTF 可声明 color_encoding 为 linear。网格覆盖优先于部件覆盖和源色。标签由机器人页面绘制，项目场景不插入文字标签。
+- frontend/src/robots/robot-definition.ts 的 robotKey 统一生成定义键。resolveRobot 接收生效定义、可选的 PROTO 配置和已加载的网格信息，输出部件、外观、网格关联和控制能力。显式空关联保留为空。
+- frontend/src/robots/robot-materials.ts 创建独立显示材质，禁止修改缓存模型。Webots 颜色默认用编辑器 sRGB 通道，原生线性 glTF 可声明 color_encoding 为 linear。网格覆盖优先于部件覆盖和源色。标签由机器人页面绘制，项目场景不插入文字标签。
 
 ## 新车型示例
 

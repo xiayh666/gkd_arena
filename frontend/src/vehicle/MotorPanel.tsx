@@ -1,6 +1,6 @@
 import {Box,Stack,Table,TableBody,TableCell,TableContainer,TableHead,TableRow,Typography} from '@mui/material';
 import {Activity} from 'lucide-react';
-import {partName} from '../robot-definition';
+import {partName} from '../robots/robot-definition';
 import {hexId} from './can';
 import {identify,type Binding} from './feedback';
 import type {DebugTools} from './useDebugTools';

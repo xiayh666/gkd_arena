@@ -13,7 +13,7 @@ def definitions(root=ROOT):
 
 
 def device_names(root):
-    folder = root / "frontend/src"
+    folder = root / "frontend/src/devices"
     dm = folder / "damiao-products.json"
     names = {d["key"]: d["name"] for d in json.loads(dm.read_bytes())} if dm.exists() else {}
     products = folder / "device-products.ts"

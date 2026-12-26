@@ -1,4 +1,4 @@
-import {isSimulationPath} from '../desktop-webots';
+import {isSimulationPath} from '../desktop/desktop-webots';
 import { isClosed, isOpen, SiteConnection, type Link, type OrderedChannel } from './siteChannel';
 import { hosted, peer, ConnectionLost, opened, abortable } from './peer';
 

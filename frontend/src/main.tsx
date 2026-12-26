@@ -3,7 +3,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { CssBaseline, ThemeProvider, useMediaQuery } from "@mui/material";
 import App from "./App";
-import {RealTeaching} from "./ArmTeaching";
+import {RealTeaching} from "./teaching/ArmTeaching";
 import {makeTheme} from "./theme";
 import "./style.css";
 function ThemedApp(){

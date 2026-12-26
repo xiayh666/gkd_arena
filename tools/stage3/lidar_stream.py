@@ -155,7 +155,7 @@ while True:time.sleep(1)
         result['lidar_pipeline_passed']=True
         result['docker_ros2_test']=args.docker
         # UI verification runs after physics stopped, against this disposable backend only.
-        if not args.skip_browser:subprocess.run(['node','lidar-config-check.mjs',f'http://127.0.0.1:{port}',str(root)],cwd=REPO/'frontend',check=True,timeout=90)
+        if not args.skip_browser:subprocess.run(['node','tests/browser/devices/lidar-config-check.mjs',f'http://127.0.0.1:{port}',str(root)],cwd=REPO/'frontend',check=True,timeout=90)
 
         result['passed']=True
     except Exception as error:

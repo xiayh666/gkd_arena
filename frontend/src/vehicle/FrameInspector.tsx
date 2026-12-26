@@ -2,13 +2,13 @@ import {lazy,Suspense,useMemo,useState} from 'react';
 import {Box,Button,ButtonBase,Divider,LinearProgress,Stack,Tooltip,Typography} from '@mui/material';
 import {Box as Cube} from 'lucide-react';
 import {DownloadGate} from '../downloads/DownloadGate';
-import {includedParts} from '../model-parts';
+import {includedParts} from '../models/model-parts';
 import type {Definition} from '../api';
 import {byte,identify,type Binding} from './feedback';
 import {bytes,idText,traceLine,type Reading} from './can';
 import type {Monitor} from './useMonitor';
 import SignalPlot from './SignalPlot';
-const RobotModel=lazy(()=>import('../RobotModel'));
+const RobotModel=lazy(()=>import('../robots/RobotModel'));
 
 function PartView({robot,binding}:{robot:Definition;binding:Binding}){
   const [show,open]=useState(false);

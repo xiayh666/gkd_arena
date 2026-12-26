@@ -1,5 +1,5 @@
 import {Group, Matrix4, Object3D, Quaternion, Vector3} from 'three';
-import {armJoints} from '../robot-definition';
+import {armJoints} from '../robots/robot-definition';
 import type {BodyPose} from './runtime';
 
 const axes = ['wheel_fl','wheel_fr','wheel_br','wheel_bl',...armJoints];

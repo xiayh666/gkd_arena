@@ -1,8 +1,8 @@
 import {createContext,lazy,Suspense,useContext,useEffect,type ReactNode} from 'react';
 import {Alert,Box,Button,LinearProgress,MenuItem,Stack,TextField,Typography} from '@mui/material';
 import {Plug,Unplug} from 'lucide-react';
-import RobotStatusButton from '../RobotStatusButton';
-import type {RobotIssue} from '../robot-issues';
+import RobotStatusButton from '../robots/RobotStatusButton';
+import type {RobotIssue} from '../robots/robot-issues';
 import {useMonitor,type Monitor} from './useMonitor';
 import type {DebugTools} from './useDebugTools';
 import {type DebugTool,debugTools} from './tools';

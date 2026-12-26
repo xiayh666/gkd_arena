@@ -2,7 +2,7 @@
 
 ## 正式站
 
-推送 main 或在 main 手动运行 Arena CI and delivery。GitHub 托管执行器并行检查前端、Rust、独立资源服务、账号网关、Arena Agent 和发布接收程序。全部成功后，deliver 打包，deploy 通过受限 SSH 通知 https://arena.xiayh.com.cn 的源站取用制品。在 Actions 和 Environments → production 可以查看记录。拉取请求和标签都不能部署正式站。标签继续发布独立的版本包。
+推送 main 或在 main 手动运行 Arena CI and delivery。GitHub 托管执行器并行检查前端、Rust、Python 工具、独立资源服务、账号网关、Arena Agent 和发布接收程序。全部成功后，deliver 打包，deploy 通过受限 SSH 通知 https://arena.xiayh.com.cn 的源站取用制品。在 Actions 和 Environments → production 可以查看记录。拉取请求和标签都不能部署正式站。标签继续发布独立的版本包。
 
 站点包 arena-site-<提交号>.tar.gz 含托管网页、账号程序、Rust 服务、提交号、资源目录摘要及仿真版本清单。包在 GitHub 保留 14 天，任何人都可下载。包中不包含用户数据、实际模型、电控、导航程序、服务密码和个人密钥。资源库与独立 Resource Store 不随主站升级。CI 会构建和测试车载 Agent，不会向车辆发出升级或控制指令。
 
@@ -20,8 +20,11 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 
 每次 main 推送和提交给 main 的合并请求都自动运行仓库测试，手动运行工作流也会执行。测试失败会阻止打包与部署。测试数据和临时密钥在 GitHub 执行器上生成，无需生产环境密钥、用户账号、模型库或真实设备。
 
-- frontend 使用 Vitest 和 Testing Library 运行浏览器仿真、缓存、资源传输和 Agent 更新的单元及组件测试。覆盖单独确认安装、架构与版本、传输进度、取消、断线和重连确认。
-- services 使用 Go 竞态检查覆盖资源权限、签名验证、独占更新和中断清理。单独的 TestManagedAgentLifecycle 在临时目录启动两个版本的 Agent 和回环模拟 SSH，检查激活、异常回退与重启保留。它不连接系统 SSH。
+所有自动检查的路径和单独运行方法见 tests/README.md。deliver 等待 frontend、backend、tools、services、resources 五个作业全部成功。
+
+- frontend 检查测试文件归属，按 Vitest 的 unit、components、integration 三个项目分步执行。单元测试默认使用 Node，组件和工作空间集成使用 jsdom。仿真用例替换 Worker 接口，检查预热、重复启动、切换会话和退出清理。测试源码也参加 TypeScript 类型检查。
+- tools 使用独立 Python 环境执行数据库、启动器、导航、模型预览、机器人和场地工具测试。STEP 与 STL 使用临时几何体，跨圈和限位使用合成读数。tests/private 中的实测数据比对单独保留。
+- services 使用 Go 竞态检查覆盖资源权限、签名验证、独占更新和中断清理。带 integration 构建标签的 TestManagedAgentLifecycle 在临时目录启动两个版本的 Agent 和回环模拟 SSH，检查激活、异常回退与重启保留。它不连接系统 SSH。
 - services 使用 Python unittest 检查安装器迁移与恢复、安装包内容、网页发行清单、增量还原、下载范围和上线回滚。安装器测试把 systemd 调用替换为模拟对象。
 
 若要发布车载 Agent，先在签发工作站按 services/arena-agent/README.md 生成已签名的两个架构，再运行 `python3 deploy/site/stage-agents.py <发行目录> --write-manifest`。将两套 .bin、.tar.gz 和 .json 与脚本、publish.py 及生成的 agent.json 经管理连接送到站点私有暂存目录，运行 `python3 deploy/site/stage-agents.py <发行目录>`。将 agent.json 与版本源码一同提交。只有程序摘要、签名和大小等公开元数据进入前端。源码签名密钥、车载安装包和在线升级程序都不进入 Git 仓库。

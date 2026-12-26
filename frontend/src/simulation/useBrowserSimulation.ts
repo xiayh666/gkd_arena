@@ -1,6 +1,6 @@
 import {useLayoutEffect, useReducer, useRef, useState} from 'react';
 import type {Catalog, SceneDocument, SceneDraft, Status, Workspace} from '../api';
-import {useNotifications} from '../notifications';
+import {useNotifications} from '../ui/notifications';
 import {browserWorker,ProjectModules} from './engine';
 import {browserDocument, BrowserSimulation} from './runtime';
 

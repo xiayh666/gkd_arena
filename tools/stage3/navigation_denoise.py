@@ -60,7 +60,7 @@ def main():
         wait(online,10)
         if args.browser:
             browser_log=(root/'browser.log').open('w')
-            browser=subprocess.Popen(['node','navigation-denoise-check.mjs'],cwd=REPO/'frontend',env=dict(os.environ,ARENA_DENOISE_ORIGIN=origin,ARENA_DENOISE_OUTPUT=str(root/'browser'),ARENA_DENOISE_READY=str(root/'browser-ready')),stdout=browser_log,stderr=subprocess.STDOUT)
+            browser=subprocess.Popen(['node','tests/browser/navigation/navigation-denoise-check.mjs'],cwd=REPO/'frontend',env=dict(os.environ,ARENA_DENOISE_ORIGIN=origin,ARENA_DENOISE_OUTPUT=str(root/'browser'),ARENA_DENOISE_READY=str(root/'browser-ready')),stdout=browser_log,stderr=subprocess.STDOUT)
             wait(lambda:(root/'browser-ready').exists(),120)
         operation('scene/start')
         print('Scene started, waiting for model...',flush=True)

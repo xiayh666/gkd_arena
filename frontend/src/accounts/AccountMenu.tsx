@@ -30,7 +30,7 @@ import {
   passwordIssue,
   useAccount,
 } from './account';
-import { useNotifications } from '../notifications';
+import { useNotifications } from '../ui/notifications';
 import { peer } from '../downloads/peer';
 
 export function PasswordField({

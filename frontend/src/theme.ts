@@ -1,5 +1,5 @@
 import { createTheme } from '@mui/material';
-import { materialMenuPaper, materialMenuList } from './material-menu';
+import { materialMenuPaper, materialMenuList } from './ui/material-menu';
 
 export const makeTheme = (reduced: boolean) =>
   createTheme({

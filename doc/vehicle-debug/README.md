@@ -14,6 +14,8 @@
 
 更新范围仅限 Arena Agent。发布网页不会更新 NUC，也不会操作电控、SSH 服务或 CAN 配置。
 
+更新逻辑和组件交互分别由 frontend/tests/unit/vehicle 和 frontend/tests/components/vehicle 验证。services/arena-agent/lifecycle_integration_test.go 在 GitHub Actions 的临时环境中检查进程切换、失败回退和重启。仿真会话、暂停和虚拟 CAN 的跨场景隔离见 frontend/tests/integration/browserSimulation.test.ts。
+
 ## 调试工具
 
 - 选中层级中的机器人或对应设备打开工具，可以直接定位该实例。右键标签页选择关闭。「视图 → 调试」可以再次打开各项工具。

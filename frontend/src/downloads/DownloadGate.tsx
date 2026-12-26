@@ -4,7 +4,7 @@ import {
   DialogTitle, LinearProgress, Stack, Typography,
 } from '@mui/material';
 import {Box as Cube, Check, Download, HardDriveDownload, LoaderCircle, TriangleAlert} from 'lucide-react';
-import {deviceProducts} from '../device-products';
+import {deviceProducts} from '../devices/device-products';
 import {bytes, downloads, formatSize, type Asset} from './library';
 
 export function useDownloads() {

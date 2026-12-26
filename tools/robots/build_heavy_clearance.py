@@ -51,4 +51,4 @@ for side in ('left', 'right'):
         parent = anchor
     arms.append(links)
 data = json.dumps(dict(fixed=fixed, arms=arms), default=float)
-(root/'frontend/src/heavy-clearance.json').write_text(re.sub(r'-?\d+\.\d+(?:e[+-]?\d+)?',lambda m:str(round(float(m[0]),6)),data)+'\n')
+(root/'frontend/src/teaching/heavy-clearance.json').write_text(re.sub(r'-?\d+\.\d+(?:e[+-]?\d+)?',lambda m:str(round(float(m[0]),6)),data)+'\n')

@@ -1,8 +1,8 @@
 import { lazy, type ComponentProps } from 'react';
 import { DownloadGate } from './DownloadGate';
 
-const RobotRenderer = lazy(() => import('../RobotModel'));
-const DeviceRenderer = lazy(() => import('../DeviceModelViewport'));
+const RobotRenderer = lazy(() => import('../robots/RobotModel'));
+const DeviceRenderer = lazy(() => import('../devices/DeviceModelViewport'));
 
 // Keep the download prompt in the small directory bundle. Load the 3D
 // renderer only after the user has the requested model on this device.

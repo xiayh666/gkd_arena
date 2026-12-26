@@ -33,7 +33,7 @@ try:
     if runtime.poll() is not None:raise RuntimeError('demo runtime startup failed; log kept locally')
     time.sleep(.1)
   else:raise RuntimeError('demo runtime not ready')
-  run(['node','frontend/defense-demo-check.mjs'],cwd=ROOT,env=env)
+  run(['node','frontend/tests/browser/demo/defense-demo-check.mjs'],cwd=ROOT,env=env)
 finally:
  if runtime:
   runtime.terminate()

@@ -233,7 +233,7 @@ def main():
                 return None
         wait(online, 10)
         if args.editor_x is not None:
-            subprocess.run(['node', 'control-loop-start.mjs'], cwd=REPO / 'frontend', check=True,
+            subprocess.run(['node', 'scripts/control-loop-start.mjs'], cwd=REPO / 'frontend', check=True,
                 env={**os.environ, 'ARENA_CONTROL_URL': f'http://127.0.0.1:{port}',
                     'ARENA_CONTROL_X': str(args.editor_x), 'ARENA_CONTROL_SCREENSHOT': str(root / 'editor.png'),
                     **({'ARENA_CONTROL_EXECUTABLE': str(binary), 'ARENA_CONTROL_CONFIGURATION': next(m['source'] for m in read(root / 'robot.json')['read_only_mounts'] if m['target'] == '/opt/robot/native/config.json')} if args.editor_program else {})}, timeout=150)

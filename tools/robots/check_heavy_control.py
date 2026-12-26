@@ -223,7 +223,7 @@ def main():
   if '--browser' in sys.argv:
    api(endpoint,{'action':'release','lease':lease});lease=None
    environment=dict(os.environ,ARENA_HEAVY_TEST_API=f'http://127.0.0.1:{port}',ARENA_HEAVY_TELEMETRY=str(telemetry))
-   result=subprocess.run(['node','frontend/heavy-control-check.mjs'],cwd=REPO,env=environment,capture_output=True,text=True,timeout=180)
+   result=subprocess.run(['node','frontend/tests/browser/simulation/heavy-control-check.mjs'],cwd=REPO,env=environment,capture_output=True,text=True,timeout=180)
    (root/'browser.log').write_text(result.stdout+result.stderr)
    assert result.returncode==0,result.stderr
    report['browser']=read(Path('/tmp/arena-heavy-operator-verification.json'))

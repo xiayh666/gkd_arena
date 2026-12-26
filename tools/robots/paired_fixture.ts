@@ -1,7 +1,7 @@
-import {headGoal} from '../../frontend/src/heavy-head';
+import {headGoal} from '../../frontend/src/teaching/heavy-head';
 // Generate a physical fixture from the browser planner without a hardware session.
-import {fk,solvePose} from '../../frontend/src/arm-se3';
-import {grasp,pairedPlan,pairAt,pairedFrame} from '../../frontend/src/paired-arm';
+import {fk,solvePose} from '../../frontend/src/teaching/arm-se3';
+import {grasp,pairedPlan,pairAt,pairedFrame} from '../../frontend/src/teaching/paired-arm';
 const left=[0,.6,.9,.1];
 const mate=fk(left);
 mate.p.z+=.003;

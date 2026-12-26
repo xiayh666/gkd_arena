@@ -55,4 +55,4 @@ def sweep(side):
 
 if __name__ == '__main__':
     data = [sweep(side) for side in ('left','right')]
-    (ROOT/'frontend/src/heavy-fold.json').write_text(json.dumps(data,allow_nan=False)+'\n')
+    (ROOT/'frontend/src/teaching/heavy-fold.json').write_text(json.dumps(data,allow_nan=False)+'\n')

@@ -155,7 +155,7 @@ python3 deploy/site/previews.py "$SITE_BUILD/previews" \
 python3 deploy/site/previews.py frontend/src/downloads/device-previews --devices-only \
   --models "${DEVICE_MODELS:-frontend/public/assets/devices}" \
   --gltfpack "$SITE_BUILD/tools/node_modules/.bin/gltfpack"
-node frontend/capture-device-posters.mjs
+node frontend/scripts/capture-device-posters.mjs
 ```
 
 在服务器将站点程序安装到 `bin/arena-accounts`，将 web 和 previews 分别安装到 `site/web/` 和 `site/previews/`。账号服务启动时读取 `app/deploy/resources/catalog.json` 和封面目录，确保它们与已发布的资源版本一致。不要将封面、清单或大模型复制到网页目录，也不要把隧道入口指向 Compose 的未鉴权监听地址。

@@ -3,11 +3,11 @@ import {useState} from 'react';
 import {Box,IconButton} from '@mui/material';
 import {Actions,TabNode,type Model} from 'flexlayout-react';
 import {Columns2,Gamepad2,Move3d,Menu,PanelTop,ScanLine,X} from 'lucide-react';
-import EditorContextMenu,{type EditorMenuEntry} from '../EditorContextMenu';
-import {editorTabs,openEditorTab} from '../editor-layout';
+import EditorContextMenu,{type EditorMenuEntry} from '../projects/EditorContextMenu';
+import {editorTabs,openEditorTab} from '../projects/editor-layout';
 import {debugTools,isDebugTool} from './tools';
 import type {DebugTools} from './useDebugTools';
-import type {RobotEntity} from '../scene-objects';
+import type {RobotEntity} from '../scene/scene-objects';
 
 export function debugMenu(v:DebugTools,target?:RobotEntity,motor?:string):EditorMenuEntry{
   return {id:'debug',label:'调试',icon:<ScanLine size={19}/>,children:debugTools.filter(tool=>!offlineEditor||!tool.ssh).map(({id,label,Icon,ssh},index)=>({

@@ -1,8 +1,8 @@
 import {useState} from 'react';
 import {Alert,IconButton,MenuItem,Stack,TextField,Tooltip,Typography} from '@mui/material';
 import {Pencil,Plus} from 'lucide-react';
-import PropertySection from '../PropertySection';
-import {PropertyRows,PropertyRow} from '../PropertyRows';
+import PropertySection from '../ui/PropertySection';
+import {PropertyRows,PropertyRow} from '../ui/PropertyRows';
 import {mountedId,mountDevice,useDevices,type Nuc} from './registry';
 import NucDialog from './NucDialog';
 import {AgentUpdate} from './AgentUpdatePanel';

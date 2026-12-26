@@ -59,7 +59,7 @@ python3 tools/database/local.py run -- target/debug/examples/register_robot infa
 加载新部署定义需要按 `./arena` 入口重启主服务。只读页面验收：
 
 ```bash
-node frontend/assembly27-check.mjs
+node frontend/tests/browser/robots/assembly27-check.mjs
 ```
 
 原始总装 STL、生成的分件 STL、GLB、边线和预览图保留本机，按用户要求不提交大型资源。

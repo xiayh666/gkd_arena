@@ -1,5 +1,5 @@
 import type {Definition,DeviceModel} from '../api';
-import {partName,robotKey} from '../robot-definition';
+import {partName,robotKey} from '../robots/robot-definition';
 import type {Frame} from './can';
 type Motor=Definition['motors'][number];
 declare const __ARENA_LEGACY_FEEDBACK__:(Motor&{robot:string})[];

@@ -197,7 +197,7 @@ def planner_output(native):
         if 'measured_range_rad' in axis:
             lo,hi = axis.get('effective_range_rad',axis['measured_range_rad'])
             planner[axis['index']]['soft_limits_rad'] = [lo+.02,hi-.02]
-    frontend = ROOT / 'frontend/src/heavy-planner.json'
+    frontend = ROOT / 'frontend/src/teaching/heavy-planner.json'
     return frontend, planner
 
 

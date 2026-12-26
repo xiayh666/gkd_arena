@@ -41,7 +41,7 @@ try:
   ready=ROOT/'browser-ready'
   environment=dict(os.environ,ARENA_NAVIGATION_TEST_API=f'http://127.0.0.1:{port}',ARENA_NAVIGATION_TEST_OUTPUT=str(ROOT/'browser'),ARENA_NAVIGATION_TEST_READY=str(ready))
   browser_log=(ROOT/'browser.log').open('w')
-  browser_process=subprocess.Popen(['node','navigation-view-check.mjs'],cwd=REPO/'frontend',env=environment,stdout=browser_log,stderr=subprocess.STDOUT)
+  browser_process=subprocess.Popen(['node','tests/browser/navigation/navigation-view-check.mjs'],cwd=REPO/'frontend',env=environment,stdout=browser_log,stderr=subprocess.STDOUT)
   wait(lambda:ready.exists(),90)
  operation('scene/start');scene=api('status')['scene'];assert scene['physics_running']
  generation=scene['robots'][0]['isolation']['generation']

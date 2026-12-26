@@ -1,0 +1,45 @@
+# Arena 测试地图
+
+按行为找测试。改电机反馈解码时看 frontend/tests/unit/vehicle，改更新按钮交互时看 frontend/tests/components/vehicle，改项目切换时看 frontend/tests/integration。所有路径从仓库根目录算起。
+
+| 自动检查 | 源码 | 用例位置 | GitHub Actions 作业 |
+| --- | --- | --- | --- |
+| 前端规则、数据转换、传输和缓存 | frontend/src/业务目录 | frontend/tests/unit/同名目录 | frontend |
+| React 组件与 Hook | frontend/src/业务目录 | frontend/tests/components/同名目录 | frontend |
+| 多面板流程、路由和仿真会话 | frontend/src | frontend/tests/integration | frontend |
+| 数据库脚本、启动器、导航、模型、机器人、场地几何 | tools/模块名 | tests/python/同名目录 | tools |
+| 安装器、站点打包与部署回退 | services/arena-agent、deploy/site | tests/python/agent、tests/python/site | services |
+| 资源清单、下载器和回环服务 | deploy/resources、tools | tests/python/resources | resources |
+| 账号、Agent 和资源服务 | services 下各 Go 模块 | 包内的 *_test.go | services、resources |
+| 资源库网页 | services/resource-store/web | 同目录下的 tests | resources |
+| Rust 核心、配置、存储、运行时和 CLI | crates/各 crate | 模块内的 #[cfg(test)] 与各 crate 的 tests | backend |
+
+## 新增用例
+
+- 用最小输入复现一个行为。回归用例写出触发条件和可观察结果，覆盖失败后的状态、资源释放或数据保留。只在网络、时钟、Worker、设备等边界使用替身。
+- 前端使用 模块名.test.ts 或 组件名.test.tsx。源码导入以 @/ 开头，测试数据放在 frontend/tests/fixtures，DOM 公共配置放在 frontend/tests/setup。每个测试单独创建可变数据，结束时释放渲染树、定时器和全局替身。
+- Python 使用 test_模块名.py，放在 tests/python/套件名 的直接下级。每个工具套件独占一个 Python 进程，自动导入对应的 tools/套件名。CI 中空套件和缺少依赖导致的跳过都会报错。
+- Go 保留同包测试。会启动 Linux 子进程的 Agent 升级回退用例使用 integration 构建标签和临时目录。Rust 持久化用例连接 Actions 临时提供的 PostgreSQL。
+- tests/check_layout.py 在 CI 检查受版本控制的测试路径，避免文件放错目录后仍显示成功。
+
+## 按范围定位失败
+
+推送 main 或向 main 提交拉取请求后，先看对应作业和失败步骤。以下命令与 CI 使用同一套入口。
+
+| 范围 | 命令 |
+| --- | --- |
+| 前端全部自动用例 | npm --prefix frontend test |
+| 单元测试 | npm --prefix frontend run test:unit |
+| 指定业务 | npm --prefix frontend run test:unit -- tests/unit/simulation |
+| 组件和 Hook | npm --prefix frontend run test:components |
+| 工作空间集成 | npm --prefix frontend run test:integration |
+| Python 工具 | python3 tests/python/run.py tools |
+| 单独运行一个 Python 套件 | python3 tests/python/run.py robots |
+
+前端依赖由 frontend/package-lock.json 锁定。Python 工具依赖见 tools/preview/requirements.txt 和 tools/preview/requirements-cad.txt。安装、发布、资源套件分别用 agent、site、resources。资源作业把刚构建的 Resource Store 可执行文件路径传给 RESOURCE_STORE_BIN。
+
+## 需要专用环境的检查
+
+frontend/tests/browser 按业务保存浏览器脚本。它们可能要求独立运行服务、场景数据或浏览器，有些会修改项目和启动场景。沿用原调用方的工作目录和隔离条件，不由 Vitest 扫描。截图、报告和资源生成工具放在 frontend/scripts。
+
+tests/private 保留与实测姿态和原始场地 STL 对照的两项检查。它们只读取已安装的数据，不随公开 CI 执行。对应算法在 tests/python/robots 和 tests/python/stage3 中使用合成输入验证。自动检查通过不能证明真实控制器已上电或机构已运动。

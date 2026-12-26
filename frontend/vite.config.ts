@@ -95,6 +95,19 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: { '/api/v1/resources': 'http://127.0.0.1:17901', '/api': { target: 'http://127.0.0.1:17900' } },
     },
-    test: { environment: 'jsdom', setupFiles: ['./src/test-setup.ts'] },
+    test: {
+      alias: {
+        '@': decodeURIComponent(new URL('./src', import.meta.url).pathname).replace(/^\/(?=[a-z]:\/)/i, ''),
+      },
+      projects: ['unit', 'components', 'integration'].map((name) => ({
+        extends: true as const,
+        test: {
+          name,
+          include: ['tests/' + name + '/**/*.test.{ts,tsx}'],
+          environment: name === 'unit' ? 'node' : 'jsdom',
+          setupFiles: name === 'unit' ? [] : ['./tests/setup/dom.ts'],
+        },
+      })),
+    },
   };
 });

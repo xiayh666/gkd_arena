@@ -23,7 +23,7 @@ import {
   Typography,
 } from '@mui/material';
 import { Cable, PlugZap, RefreshCw, Unplug } from 'lucide-react';
-import { useNotifications } from '../notifications';
+import { useNotifications } from '../ui/notifications';
 import { retryCovers } from './covers';
 import { formatSize } from './library';
 import { peer, offlineMessage } from './peer';

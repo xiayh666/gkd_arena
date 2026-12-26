@@ -1,0 +1,193 @@
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  renderHook,
+  waitFor,
+  screen,
+} from "@testing-library/react";
+import { Notifications } from "@/ui/notifications";
+import { useSceneDraft } from "@/scene/useSceneDraft";
+import type { SceneDocument, Workspace } from "@/api";
+afterEach(() => {
+  cleanup();
+  window.sessionStorage.clear();
+  vi.restoreAllMocks();
+});
+function setup() {
+  let document: SceneDocument = {
+    key: "main",
+    revision: "one",
+    document: {
+      id: "main",
+      robots: [
+        {
+          id: "a",
+          template: "robot",
+          translation_m: [0, 0, 0],
+          yaw_rad: 0,
+          programs: null,
+        },
+      ],
+    },
+  };
+  const workspace: Workspace = {
+    id: "project",
+    loaded_scene: "main",
+    loaded_revision: "one",
+    scenes: [{ key: "main", id: "main", robot_count: 1, revision: "one" }],
+    templates: [
+      {
+        key: "robot",
+        definition_id: "robot",
+        version: "1.0.0",
+        programs: ["control"],
+      },
+    ],
+  };
+  let conflict = false;
+  const fetch = vi.fn(async (url: RequestInfo | URL, options?: RequestInit) => {
+    const path = String(url);
+    if (path.endsWith("/project"))
+      return { ok: true, json: async () => structuredClone(workspace) };
+    if (path.endsWith("/load")) {
+      workspace.loaded_scene = document.key;
+      workspace.loaded_revision = document.revision;
+      return { ok: true, json: async () => ({ loaded: true }) };
+    }
+    if (options?.method === "PUT") {
+      if (conflict)
+        return {
+          ok: false,
+          json: async () => ({ message: "revision conflict" }),
+        };
+      const body = JSON.parse(String(options.body));
+      document = {
+        key: path.split("/").at(-1)!,
+        revision: "two",
+        document: body.document,
+      };
+      return { ok: true, json: async () => structuredClone(document) };
+    }
+    return { ok: true, json: async () => structuredClone(document) };
+  });
+  vi.stubGlobal("fetch", fetch);
+  return {
+    fetch,
+    restartBackend: () => {
+      workspace.loaded_scene = "default-scene";
+      workspace.loaded_revision = "default-revision";
+    },
+    fail: () => {
+      conflict = true;
+    },
+  };
+}
+// 保存与应用分离，位置修改不改变当前运行版本；保存后须显式加载。
+test("editing, saving and loading have independent states", async () => {
+  const server = setup(),
+    onLoaded = vi.fn();
+  const { result } = renderHook(() => useSceneDraft(onLoaded), {
+    wrapper: Notifications,
+  });
+  await waitFor(() => expect(result.current.applied).toBe(true));
+  act(() =>
+    result.current.setDraft((d) =>
+      d
+        ? {
+            ...d,
+            robots: d.robots.map((r) => ({ ...r, translation_m: [1, 2, 3] })),
+          }
+        : d,
+    ),
+  );
+  expect(result.current.dirty).toBe(true);
+  await act(() => result.current.save());
+  expect(result.current.dirty).toBe(false);
+  expect(result.current.applied).toBe(false);
+  expect(server.fetch).toHaveBeenCalledWith(
+    "/api/v1/project/scenes/main",
+    expect.objectContaining({
+      method: "PUT",
+      body: expect.stringContaining('"translation_m":[1,2,3]'),
+    }),
+  );
+  await act(() => result.current.load());
+  expect(result.current.applied).toBe(true);
+  expect(onLoaded).toHaveBeenCalledOnce();
+});
+
+test("preparing run reloads the editor scene after a backend restart", async () => {
+  const server = setup();
+  const { result } = renderHook(() => useSceneDraft(), { wrapper: Notifications });
+  await waitFor(() => expect(result.current.applied).toBe(true));
+  server.restartBackend();
+  let prepared = false;
+  await act(async () => { prepared = await result.current.prepareRun(); });
+  expect(prepared).toBe(true);
+  expect(server.fetch).toHaveBeenCalledWith(
+    "/api/v1/project/scenes/main/load",
+    expect.objectContaining({ method: "POST", body: JSON.stringify({ revision: "one" }) }),
+  );
+  expect(result.current.saved?.key).toBe("main");
+});
+// 保存冲突保留草稿，空的新场景也必须视为未保存。
+test("conflicts preserve edits and new empty scenes remain dirty", async () => {
+  const server = setup();
+  const { result } = renderHook(() => useSceneDraft(), {
+    wrapper: Notifications,
+  });
+  await waitFor(() => expect(result.current.saved).not.toBeNull());
+  await act(() => result.current.create("second"));
+  expect(result.current.dirty).toBe(true);
+  server.fail();
+  await act(() => result.current.save());
+  expect(result.current.draft?.id).toBe("second");
+  expect(result.current.dirty).toBe(true);
+  expect(await screen.findByText("revision conflict")).toBeVisible();
+  await act(() => result.current.discard());
+  expect(result.current.dirty).toBe(false);
+  expect(result.current.saved?.revision).toBe("one");
+  expect(result.current.draft?.id).toBe("main");
+});
+
+// 直接运行时先保存当前草稿，再加载保存版本；冲突必须阻止运行准备成功。
+test('preparing run applies the current edit and rejects conflicts',async()=>{
+ const server=setup();
+ const {result}=renderHook(()=>useSceneDraft(),{wrapper:Notifications});
+ await waitFor(()=>expect(result.current.saved).not.toBeNull());
+ act(()=>result.current.setDraft(d=>d?{...d,robots:d.robots.map(r=>({...r,translation_m:[2,3,.02]}))}:d));
+ let prepared=false;await act(async()=>{prepared=await result.current.prepareRun();});
+ expect(prepared).toBe(true);expect(result.current.applied).toBe(true);
+ const writes=server.fetch.mock.calls.map(([url,options])=>({url:String(url),method:options?.method}));
+ expect(writes.findIndex(c=>c.method==='PUT')).toBeLessThan(writes.findIndex(c=>c.url.endsWith('/load')));
+ act(()=>result.current.setDraft(d=>d?{...d,id:'changed'}:d));server.fail();
+ await act(async()=>{prepared=await result.current.prepareRun();});
+ expect(prepared).toBe(false);expect(result.current.dirty).toBe(true);
+ expect(result.current.draft?.id).toBe('changed');
+});
+
+// 场景复制读取指定源；保持固定PROTO、程序和位姿，原场景不被修改。
+test('copy scene creates a separate unsaved draft from the requested source',async()=>{
+  const server=setup();
+  const {result}=renderHook(()=>useSceneDraft(),{wrapper:Notifications});
+  await waitFor(()=>expect(result.current.saved).not.toBeNull());
+  await act(()=>result.current.create('copy','main'));
+  expect(result.current.saved?.key).toBe('copy');
+  expect(result.current.saved?.revision).toBe('');
+  expect(result.current.draft?.robots[0].id).toBe('a');
+  expect(result.current.draft?.id).toBe('copy');
+  expect(result.current.dirty).toBe(true);
+  expect(server.fetch.mock.calls.every(call=>!call[1]?.method||call[1]?.method==='GET')).toBe(true);
+  await act(()=>result.current.discard());
+  expect(result.current.draft?.id).toBe('main');
+});
+
+test('saving retains undo history and undo marks the saved scene dirty again',async()=>{
+  setup();const {result}=renderHook(()=>useSceneDraft(),{wrapper:Notifications});
+  await waitFor(()=>expect(result.current.saved).not.toBeNull());
+  act(()=>result.current.setDraft(d=>d?{...d,robots:[]}:d));
+  await act(()=>result.current.save());expect(result.current.dirty).toBe(false);
+  act(()=>result.current.undo());expect(result.current.draft?.robots).toHaveLength(1);expect(result.current.dirty).toBe(true);
+  act(()=>result.current.redo());expect(result.current.dirty).toBe(false);
+});

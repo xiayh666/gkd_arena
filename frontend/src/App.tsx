@@ -6,16 +6,16 @@ import {Members} from './accounts/Members';
 import {LaunchProgress} from './accounts/LaunchProgress';
 import {Badge, useMediaQuery} from '@mui/material';
 import {Users} from 'lucide-react';
-import {robotKey} from './robot-definition';
+import {robotKey} from './robots/robot-definition';
 import {createContext, lazy, Suspense, useContext, useSyncExternalStore, type ReactNode} from "react";
 import {browserWorker} from "./simulation/engine";
-const ObstacleExperiment=lazy(()=>import("./ObstacleExperiment"));
-import ResourceCenter from "./ResourceCenter";
+const ObstacleExperiment=lazy(()=>import("./navigation/ObstacleExperiment"));
+import ResourceCenter from "./downloads/ResourceCenter";
 const NucDevices=lazy(()=>import("./vehicle/NucDevices"));
-const DeviceWorkspace=lazy(()=>import("./DeviceWorkspace"));
-import {robotRouteMotion} from "./route-motion";
+const DeviceWorkspace=lazy(()=>import("./devices/DeviceWorkspace"));
+import {robotRouteMotion} from "./navigation/route-motion";
 import {flushSync} from "react-dom";
-import RobotWorkspace from "./RobotWorkspace";
+import RobotWorkspace from "./robots/RobotWorkspace";
 import {
   createBrowserRouter,
   RouterProvider,
@@ -28,8 +28,8 @@ import {
   useParams,
   useLocation,
 } from "react-router-dom";
-import { Notifications, useNotifications } from "./notifications";
-import ProjectWorkspace from "./ProjectWorkspace";
+import { Notifications, useNotifications } from "./ui/notifications";
+import ProjectWorkspace from "./projects/ProjectWorkspace";
 import {
   AppBar,
   IconButton,

@@ -154,7 +154,7 @@ while True:time.sleep(1)
                 doc=api('project/scenes/'+key);doc['document']['objects'][0]['color']='#00ff00';saved=api('project/scenes/'+key,{'revision':doc['revision'],'document':doc['document']},'PUT');api('project/scenes/'+key+'/load',{'revision':saved['revision']},'POST')
         result['image_pipeline_passed']=True
         # UI verification runs after physics stopped, against this disposable backend only.
-        if not args.skip_browser:subprocess.run(['node','camera-capture-check.mjs',f'http://127.0.0.1:{port}',str(root)],cwd=REPO/'frontend',check=True,timeout=60)
+        if not args.skip_browser:subprocess.run(['node','tests/browser/devices/camera-capture-check.mjs',f'http://127.0.0.1:{port}',str(root)],cwd=REPO/'frontend',check=True,timeout=60)
         result['passed']=True
     except Exception as error:
         result['passed']=False

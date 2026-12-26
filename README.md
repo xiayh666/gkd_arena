@@ -16,6 +16,8 @@ GKD Arena 是面向机器人仿真与设备调试的工作空间。前端提供�
 
 ## 在项目中运行和调试
 
+源码分区见 frontend/README.md。新增用例和各作业覆盖范围见 tests/README.md，发布流程见 doc/ci.md。
+
 在「项目」中选择场景，点击「启动仿真」。浏览器用 MuJoCo 计算物理状态，用 WebAssembly 运行电控核心和虚拟设备。用户电脑无需安装 Arena、Webots 或浏览器扩展。首次使用需要工作空间权限，并按提示下载场景和机器人资源。
 
 - 当前站点支持 Heavy 1.0.6、1.0.7 和 Infantry 1.0.3 的指定装配。场景选择直接生效。仿真运行或暂停时，切换页面前先点「停止仿真」。刷新会结束仿真并释放控制，保留当前标签页的项目与场景选择。
@@ -50,7 +52,8 @@ npm test -- --maxWorkers=2 --testTimeout=60000
 
 | 目录 | 用途 |
 | --- | --- |
-| frontend | React、TypeScript、Three.js 编辑器 |
+| frontend | React、TypeScript、Three.js 编辑器，测试按层放在 frontend/tests |
+| tests | 测试地图、Python 套件和专用环境检查 |
 | crates | Rust 运行服务、CLI、设备、存储和仿真适配 |
 | configs、assets | 运行配置、模型定义和测试夹具 |
 | deploy | 容器、资源分发与部署工具 |

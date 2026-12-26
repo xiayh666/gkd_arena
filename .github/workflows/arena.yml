@@ -34,11 +34,21 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - name: Check test discovery paths
+        working-directory: .
+        run: python3 tests/check_layout.py
       - run: npm ci --no-audit --no-fund
+        id: dependencies
+      - name: Unit tests
+        run: npm run test:unit -- --maxWorkers=2
+      - name: Component and hook tests
+        if: "!cancelled() && steps.dependencies.outcome == 'success'"
+        run: npm run test:components -- --maxWorkers=2 --testTimeout=60000
+      - name: Workspace integration tests
+        if: "!cancelled() && steps.dependencies.outcome == 'success'"
+        run: npm run test:integration -- --maxWorkers=2 --testTimeout=60000
       - run: npm run build
       - run: npm run build:site
-      - name: Run frontend unit and component tests including simulation and Agent updates
-        run: npm test -- --maxWorkers=2 --testTimeout=60000
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -57,6 +67,21 @@ jobs:
           path: frontend/dist-site/
           if-no-files-found: error
           retention-days: 2
+
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install geometry and CAD dependencies in an isolated environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tools-venv"
+          "$RUNNER_TEMP/tools-venv/bin/python" -m pip install --only-binary=:all: \
+            -r tools/preview/requirements.txt -r tools/preview/requirements-cad.txt
+      - name: Test database, launcher, navigation, CAD, robot and field tools
+        run: '"$RUNNER_TEMP/tools-venv/bin/python" tests/python/run.py tools'
 
   services:
     runs-on: ubuntu-24.04
@@ -78,22 +103,22 @@ jobs:
             (cd "services/$module"
              test -z "$(gofmt -l .)"
              go vet -mod=readonly ./...
-             go test -mod=readonly -race -count=1 -skip '^TestManagedAgentLifecycle$' ./...)
+             go test -mod=readonly -race -count=1 ./...)
           done
       - name: Run Agent installer unit tests
-        run: python3 -m unittest discover -s services/arena-agent -v
+        run: python3 tests/python/run.py agent
       - name: Check Agent activation and rollback on loopback
         working-directory: services/arena-agent
         run: |
           test "$(id -u)" != 0
-          go test -mod=readonly -race -count=1 -timeout=3m -run '^TestManagedAgentLifecycle$' -v .
+          go test -mod=readonly -race -count=1 -tags=integration -timeout=3m -run '^TestManagedAgentLifecycle$' -v .
       - name: Build the account gateway and both Linux Agent architectures
         run: |
           (cd services/arena-accounts && CGO_ENABLED=1 go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/arena-accounts" .)
           (cd services/arena-agent && ./build.sh)
       - name: Run package and deployment unit tests and validate delivery scripts
         run: |
-          python3 -m unittest discover -s deploy/site -v
+          python3 tests/python/run.py site
           bash -n deploy/site/install-delivery.sh
           bash -n deploy/site/ssh-publish.sh
           node --check deploy/site/proxy.mjs
@@ -179,7 +204,7 @@ jobs:
           tar xzf resource-store-linux-amd64.tar.gz -C "$RUNNER_TEMP"
           test -z "$(ls -A "$RUNNER_TEMP/resource-store/store")"
           export RESOURCE_STORE_BIN="$RUNNER_TEMP/resource-store/resource-store"
-          python3 -m unittest discover -s deploy/resources -v
+          python3 tests/python/run.py resources
           (cd services/resource-store/web && npm test)
           cd "$RUNNER_TEMP/resource-store"
           export STORE_BIND=127.0.0.1 STORE_PORT=19090
@@ -201,7 +226,7 @@ jobs:
           if-no-files-found: error
 
   deliver:
-    needs: [frontend, backend, resources, services]
+    needs: [frontend, backend, resources, services, tools]
     permissions:
       contents: read
       actions: read

@@ -1,6 +1,6 @@
 import type {Catalog, Definition, SceneDocument, Status, Workspace} from '../api';
 import {controllers,infantryVersion,navigationWorkers} from './engine';
-import {parseTuning,tuningDraft} from '../navigation-tuning';
+import {parseTuning,tuningDraft} from '../navigation/navigation-tuning';
 import {feedbackDefaults} from '../vehicle/feedback';
 
 export type SimResponse = (path:string, init?:RequestInit) => Promise<Response>;
