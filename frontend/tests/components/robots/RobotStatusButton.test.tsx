@@ -23,11 +23,43 @@ test('does not treat optional, recovering or previously stopped programs as robo
   ]});
   const previous = robot('previous', {phase: 'stopped', environment_running: false, failure: 'old error'});
   expect(robotIssues(scene([safe]), true)).toEqual([]);
-  for (const phase of ['configured','stopping','stopped'])
+  for (const phase of ['unknown','configured','stopping','stopped'])
     expect(robotIssues(scene([previous], phase), true)).toEqual([]);
   for (const phase of ['starting', 'software_running'])
     expect(robotIssues(scene([robot('sim', {devices_ready: false})], phase), true)).toEqual([]);
   expect(robotIssues(scene([previous]), false)).toEqual([]);
+});
+
+test('identifies missing controllers only on their exact bound instance and preserves stronger errors', () => {
+  const heavy = robot('heavy-1', {programs:[program('stopped', {id:'heavyctrl', error:'old failure'})]});
+  const other = robot('infantry-1', {programs:[]});
+  const current = scene([heavy, other]);
+  const bindings = [
+    {runtime:heavy, programs:['heavyctrl', 'observer']},
+    {runtime:other, programs:['roboctrl']},
+  ];
+  const locate = vi.fn(() => ({label:'查看实例程序', run:vi.fn()}));
+  const issues = robotIssues(current, true, locate, bindings);
+  expect(issues.map(({key, details}) => [key, details])).toEqual([
+    ['sim:heavy-1', ['heavyctrl · 电控未运行']],
+    ['sim:infantry-1', ['roboctrl · 电控未上报状态']],
+  ]);
+  expect(locate).toHaveBeenCalledWith(heavy, true);
+  expect(locate).toHaveBeenCalledWith(other, true);
+  expect(robotIssues(scene([heavy]), true, undefined, [{runtime:{...heavy}, programs:['heavyctrl']}])).toEqual([]);
+  expect(robotIssues(scene([heavy]), true, undefined, [{runtime:heavy, programs:['observer']}])).toEqual([]);
+  expect(robotIssues(current, false, undefined, bindings)).toEqual([]);
+  for (const phase of ['configured','starting','stopping','stopped'])
+    expect(robotIssues(scene([heavy], phase), true, undefined, bindings)).toEqual([]);
+  heavy.programs = [program('exited', {id:'heavyctrl', last_exit_code:3})];
+  const report = () => robotIssues(scene([heavy]), true, undefined, bindings);
+  expect(report()[0].details).toEqual(['heavyctrl · 退出码 3']);
+  heavy.programs[0].last_exit_code = 0;
+  expect(report()[0].details).toEqual(['heavyctrl · 电控未运行']);
+  heavy.programs[0].phase = 'starting';
+  expect(report()).toEqual([]);
+  heavy.programs[0].phase = 'running';
+  expect(report()).toEqual([]);
 });
 
 test('shows concrete program, environment and feedback failures only once per affected robot', () => {
@@ -55,22 +87,24 @@ test('counts affected robots, links to the affected object and updates the open 
     programs ? {label: '查看实例程序', run: () => select(r.instance_id)} : undefined);
   const {rerender} = render(<RobotStatusButton issues={issues}/>);
   const button = screen.getByRole('button', {name: '机器人状态 · 2 台异常'});
-  expect(button).toHaveTextContent('2');
+  expect(button).toHaveTextContent('2 台异常');
   fireEvent.click(button);
   const dialog = await screen.findByRole('dialog', {name:'机器人异常'});
   expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
   expect(dialog).not.toHaveTextContent('other');
   expect(dialog).toHaveTextContent('critical program stopped');
   expect(dialog).toHaveTextContent('control · bad input');
+  expect(dialog).toHaveTextContent('查看实例程序');
   fireEvent.click(within(dialog).getByRole('button', {name:/alpha/}));
   expect(select).toHaveBeenCalledWith('alpha');
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   fireEvent.click(button);
   rerender(<RobotStatusButton issues={[]}/>);
-  expect(button.textContent).toBe('');
+  expect(button).toHaveTextContent('暂无异常');
   expect(screen.getByRole('dialog')).toHaveTextContent('暂无机器人异常');
   expect(screen.queryByText('alpha')).not.toBeInTheDocument();
   rerender(<RobotStatusButton issues={[]} unavailable="连接已断开"/>);
+  expect(button).toHaveTextContent('暂不可用');
   expect(screen.getByRole('dialog')).toHaveTextContent('连接已断开');
   expect(screen.queryByText('暂无机器人异常')).not.toBeInTheDocument();
 });

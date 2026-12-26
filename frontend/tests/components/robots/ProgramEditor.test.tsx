@@ -16,7 +16,8 @@ test('adds and saves image program while preserving source entry',async()=>{
  await screen.findByRole('treeitem',{name:'程序 control'});
  fireEvent.click(screen.getByRole('treeitem',{name:'程序 control'}));
  expect(screen.getByLabelText('启动入口')).toHaveValue('源配置');
- fireEvent.contextMenu(screen.getByRole('region',{name:'程序列表'}).firstElementChild!);
+ fireEvent.contextMenu(screen.getByRole('tree',{name:'模块目录'}));
+ expect(screen.getAllByRole('menuitem')).toHaveLength(1);
  fireEvent.click(screen.getByRole('menuitem',{name:'添加程序'}));
  fireEvent.change(await screen.findByLabelText('程序标识'),{target:{value:'navigation'}});
  fireEvent.keyDown(screen.getByLabelText('程序标识'),{key:'Enter'});
@@ -70,20 +71,22 @@ test('an online event and reopening do not resubmit an ambiguous program save', 
 test('validates inline names and supports cancel blur rename and context delete',async()=>{
  vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify(initial),{status:200}));
  render(<Notifications><Harness/></Notifications>);
- const control=await screen.findByRole('treeitem',{name:'程序 control'});
- fireEvent.contextMenu(control);fireEvent.click(screen.getByRole('menuitem',{name:'添加程序'}));
+ fireEvent.click(await screen.findByRole('button',{name:'添加程序'}));
  let input=await screen.findByLabelText('程序标识');
  fireEvent.change(input,{target:{value:'control'}});fireEvent.keyDown(input,{key:'Enter'});
  expect(input).toHaveAttribute('aria-invalid','true');
  fireEvent.keyDown(input,{key:'Escape'});
  expect(screen.queryByLabelText('程序标识')).not.toBeInTheDocument();
  expect(screen.queryByText('请填写可执行文件的绝对路径')).not.toBeInTheDocument();
- fireEvent.contextMenu(control);fireEvent.click(screen.getByRole('menuitem',{name:'添加程序'}));
+ fireEvent.click(screen.getByRole('button',{name:'添加程序'}));
  input=await screen.findByLabelText('程序标识');fireEvent.change(input,{target:{value:'vision'}});fireEvent.blur(input);
  const vision=screen.getByRole('treeitem',{name:'程序 vision'});
  fireEvent.doubleClick(vision);input=screen.getByLabelText('程序标识');fireEvent.change(input,{target:{value:'perception'}});fireEvent.keyDown(input,{key:'Enter'});
  expect(screen.queryByRole('treeitem',{name:'程序 vision'})).not.toBeInTheDocument();
- fireEvent.contextMenu(screen.getByRole('treeitem',{name:'程序 perception'}));fireEvent.click(screen.getByRole('menuitem',{name:'删除程序'}));
+ fireEvent.contextMenu(screen.getByRole('treeitem',{name:'程序 perception'}));
+ expect(screen.queryByRole('menuitem',{name:'添加程序'})).toBeNull();
+ expect(screen.getByRole('menuitem',{name:'重命名'})).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('menuitem',{name:'删除程序'}));
  expect(screen.queryByRole('treeitem',{name:'程序 perception'})).not.toBeInTheDocument();
  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
@@ -114,7 +117,7 @@ test('serializes automatic writes without replacing newer input',async()=>{
 test('restores incomplete local changes and syncs after completing them',async()=>{
  const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>new Response(JSON.stringify(options?.method==='PUT'?{revision:'second',programs:JSON.parse(String(options.body)).programs}:initial)));
  const view=render(<Notifications><Harness/></Notifications>);
- fireEvent.contextMenu(await screen.findByRole('treeitem',{name:'程序 control'}));fireEvent.click(screen.getByRole('menuitem',{name:'添加程序'}));
+ fireEvent.click(await screen.findByRole('button',{name:'添加程序'}));
  const input=await screen.findByLabelText('程序标识');fireEvent.change(input,{target:{value:'vision'}});fireEvent.keyDown(input,{key:'Enter'});
  expect(screen.queryByText('请填写可执行文件的绝对路径')).not.toBeInTheDocument();
  view.unmount();
@@ -142,4 +145,14 @@ test('configures host executable and configuration without manual sandbox paths'
  await waitFor(()=>expect(writes.length).toBeGreaterThan(0));
  expect(writes.at(-1)?.programs[0].native_launch).toEqual({executable:'/tmp/control',configuration:'/tmp/control.json',arguments:['--log','info']});
  expect(screen.queryByText('/opt/robot/programs/control/executable')).not.toBeInTheDocument();
+});
+
+test('a saved program menu offers only the supported entry actions',async()=>{
+ vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json(initial));
+ render(<Notifications><Harness/></Notifications>);
+ expect(await screen.findByRole('button',{name:'添加程序'})).toBeEnabled();
+ fireEvent.contextMenu(screen.getByRole('treeitem',{name:'程序 control'}));
+ expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+ expect(screen.getByRole('menuitem',{name:'修改启动入口'})).toBeInTheDocument();
+ expect(screen.getByRole('menuitem',{name:'删除程序'})).toBeInTheDocument();
 });

@@ -12,6 +12,11 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import {STLLoader} from "three/addons/loaders/STLLoader.js";
 import type { SceneInstance, SceneObject, VisualModel, SceneWorld } from "../api";
+export type SceneMarker = {
+  robot: string;
+  meshes?: readonly string[];
+  element: HTMLElement;
+};
 export type Pose = Pick<SceneInstance, "translation_m" | "yaw_rad">;
 export class SceneView {
   readonly scene = new T.Scene();
@@ -35,6 +40,8 @@ export class SceneView {
   private objects = new Map<string, T.Group>();
   private poseBindings = new Map<T.Group,ReturnType<typeof bindPose>>();
   private simulation?:SimulationFrame;
+  private markers: readonly SceneMarker[] = [];
+  private readonly markerPosition = new T.Vector3();
   private tracking?:string;
   private trackedPosition?:T.Vector3;
   private observer: ResizeObserver;
@@ -500,8 +507,45 @@ export class SceneView {
     this.camera.position.set(target.x, target.y - 0.001, target.z + distance);
     this.orbit.update();
   }
+  setMarkers(markers: readonly SceneMarker[]) {
+    this.markers = markers;
+    this.renderNeeded = true;
+  }
+
+  private positionMarkers() {
+    const position = this.markerPosition;
+    for (const {robot, meshes, element} of this.markers) {
+      const group = this.objects.get(robot);
+      if (!group) {
+        element.hidden = true;
+        continue;
+      }
+      const part = meshes?.map(name => group.getObjectByName(name)).find(Boolean);
+      if (meshes && !part) {
+        element.hidden = true;
+        continue;
+      }
+      if (part instanceof T.Mesh) {
+        if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+        part.geometry.boundingBox!.getCenter(position);
+        part.localToWorld(position);
+      } else if (part) part.getWorldPosition(position);
+      else {
+        group.getWorldPosition(position);
+        position.z += (group.userData.visualBounds?.[2] ?? .55) + .14;
+      }
+      position.project(this.camera);
+      element.hidden = Math.abs(position.x) > .99 || Math.abs(position.y) > .99 || Math.abs(position.z) > 1;
+      if (!element.hidden) {
+        element.style.left = ((position.x + 1) * 50) + '%';
+        element.style.top = ((1 - position.y) * 50) + '%';
+      }
+    }
+  }
+
   private renderScene() {
     this.renderer.render(this.scene,this.camera);
+    if (this.markers.length) this.positionMarkers();
     if (!this.selected || this.colors.preview || this.transform.dragging || this.gesture ||
         (this.simulation && !this.parts.size)) return;
     const owner=this.objects.get(this.selected);

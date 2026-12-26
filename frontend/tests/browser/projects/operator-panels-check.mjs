@@ -16,8 +16,7 @@ const button=name=>page.getByRole('button',{name,exact:true});
 const menu=name=>page.getByRole('menuitem',{name,exact:true});
 const panel=name=>page.getByRole('region',{name:name+'面板',exact:true});
 const open=async name=>{
-  await button('项目菜单').click();
-  await menu(name).click();
+  await button(name).click();
   await expect(panel(name)).toBeVisible();
 };
 const close=async name=>{
@@ -54,7 +53,7 @@ await page.route('**/api/**',async route=>{
 const count=kind=>actions.filter(r=>r.action===kind).length;
 try{
   await page.goto('http://127.0.0.1:15173/projects/heavy');
-  await button('启动 Webots').waitFor();
+  await button('遥控器').waitFor();
   await page.getByLabel('层级面板').getByRole('button',{name:'heavy-1',exact:true}).waitFor();
   const tree=page.getByLabel('层级面板');
   await tree.getByRole('button',{name:'heavy-1',exact:true}).click();
@@ -78,7 +77,10 @@ try{
   await page.getByRole('menuitem',{name:/heavy-1/}).click();
   await expect(button('发送解锁手势')).toBeEnabled();
   await tree.getByRole('button',{name:'heavy-1',exact:true}).click({button:'right'});
-  await menu('对象功能').click();
+  await expect(menu('属性')).toBeVisible();
+  for (const name of ['对象功能','设备连接','遥控器','末端示教']) await expect(menu(name)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await button('视图').click();
   for (const name of ['设备连接','遥控器','末端示教']) await expect(menu(name)).toBeVisible();
   await menu('遥控器').click();
   await expect(panel('遥控器')).toBeVisible();

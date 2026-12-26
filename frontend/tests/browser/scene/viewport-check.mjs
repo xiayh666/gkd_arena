@@ -81,9 +81,10 @@ try {
     Math.abs(yaw / (Math.PI / 12) - Math.round(yaw / (Math.PI / 12))) < 1e-7,
   );
   console.log("rotated Z", yaw);
-  await page.getByRole("button", { name: "项目菜单" }).click();
-  await page.getByRole("menuitem", { name: "保存场景" }).click();
-  await expect(page.getByText("待加载", { exact: true })).toBeVisible();
+  const save = page.getByRole("button", { name: "保存场景", exact: true });
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "场景状态：待加载", exact: true })).toBeVisible();
   const saved = await (
     await fetch("http://127.0.0.1:17901/api/v1/project/scenes/editor-test")
   ).json();

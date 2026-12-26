@@ -1,5 +1,5 @@
 import { createTheme } from '@mui/material';
-import { materialMenuPaper, materialMenuList } from './ui/material-menu';
+import { materialMenuPaper, materialMenuList, materialMenuItem, menuColors } from './ui/material-menu';
 
 export const makeTheme = (reduced: boolean) =>
   createTheme({
@@ -23,9 +23,9 @@ export const makeTheme = (reduced: boolean) =>
           },
     },
     palette: {
-      primary: { main: '#6750a4', light: '#eaddff', contrastText: '#ffffff' },
+      primary: { main: menuColors.primary, light: '#eaddff', contrastText: '#ffffff' },
       background: { default: '#fffbff', paper: '#fffbff' },
-      text: { primary: '#1d1b20', secondary: '#625b71' },
+      text: { primary: menuColors.onSurface, secondary: '#625b71' },
       divider: '#e4e0eb',
     },
     shape: { borderRadius: 16 },
@@ -35,29 +35,14 @@ export const makeTheme = (reduced: boolean) =>
     },
     components: {
       MuiMenu: {
-        defaultProps: { slotProps: { paper: { elevation: 3 } } },
+        defaultProps: { transitionDuration: reduced ? 0 : {enter:160, exit:110} },
         styleOverrides: {
           paper: materialMenuPaper,
           list: materialMenuList,
         },
       },
       MuiMenuItem: {
-        styleOverrides: {
-          root: {
-            minHeight: 48,
-            '@media (min-width:600px)': { minHeight: 48 },
-            paddingInline: 12,
-            gap: 12,
-            fontSize: 14,
-            lineHeight: '20px',
-            fontWeight: 400,
-            '& .MuiListItemIcon-root': { minWidth: 24, color: 'inherit' },
-            '& .MuiListItemText-primary': { fontSize: 14, lineHeight: '20px' },
-            '&:hover': { backgroundColor: 'rgba(29, 27, 32, 0.08)' },
-            '&.Mui-focusVisible': { backgroundColor: 'rgba(29, 27, 32, 0.12)' },
-            '&.Mui-disabled': { opacity: 0.38 },
-          },
-        },
+        styleOverrides: {root: materialMenuItem},
       },
       MuiButton: {
         styleOverrides: { root: { borderRadius: 24, paddingInline: 20 } },
@@ -66,7 +51,7 @@ export const makeTheme = (reduced: boolean) =>
       MuiListItemButton: {
         styleOverrides: {
           root: {
-            '&.Mui-selected': { backgroundColor: '#e8def8' },
+            '&.Mui-selected': { backgroundColor: menuColors.secondaryContainer },
             '&.Mui-selected:hover': { backgroundColor: '#e0d3f3' },
           },
         },

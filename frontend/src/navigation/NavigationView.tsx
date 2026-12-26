@@ -8,8 +8,8 @@ import {observeNavigation} from './feedback';
 import {offlineEditor} from '../simulation/engine';
 import type {SimResponse} from '../simulation/runtime';
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
-import {Box,Chip,Checkbox,FormControlLabel,IconButton,Menu,MenuItem,Select,Stack,ToggleButton,ToggleButtonGroup,Typography} from '@mui/material';
-import {Box as Cube,Grid2X2,Columns2,MoreVertical,Sparkles,Download} from 'lucide-react';
+import {Box,Chip,Checkbox,FormControlLabel,IconButton,Tooltip,MenuItem,Select,Stack,ToggleButton,ToggleButtonGroup,Typography} from '@mui/material';
+import {Box as Cube,Grid2X2,Columns2,FlaskConical,Sparkles,Download} from 'lucide-react';
 import type {Robot} from '../api';
 import NavigationMap from './NavigationMap';
 import NavigationRouteControls from './NavigationRouteControls';
@@ -23,7 +23,6 @@ export default function NavigationView({robots,sceneId,active=true,embedded=fals
  const [showChart,setShowChart]=useState(false);
  const [showInflation,setShowInflation]=useState(true);
  const [previewConfig,setPreviewConfig]=useState<MppiConfig|null>(null);
- const [menu,setMenu]=useState<HTMLElement|null>(null);
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState<{key:string;route:[number,number][]}>({key:'',route:[]});
  const [selected,setSelected]=useState(''),[mode,setMode]=useState(denoise?'denoise':'map'),[result,setResult]=useState<{key:string;value:NavigationResult}|null>(null);
  const robot=candidates.some(r=>r.instance_id===selected)?selected:candidates[0]?.instance_id||'',key=sceneId+':'+robot;
@@ -69,8 +68,12 @@ export default function NavigationView({robots,sceneId,active=true,embedded=fals
    <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_,v)=>{if(v)setMode(v);}} aria-label="导航显示模式" sx={{whiteSpace:'nowrap','& .MuiToggleButton-root':{px:1.25,gap:.75}}}>
     <ToggleButton value="map" aria-label="栅格"><Grid2X2 size={16}/>雷达观测</ToggleButton>{denoise&&<ToggleButton value="denoise" aria-label="去噪"><Sparkles size={16}/>去噪</ToggleButton>}{denoise&&<ToggleButton value="compare" aria-label="降噪对照"><Columns2 size={16}/>对照</ToggleButton>}<ToggleButton value="support" aria-label="地面支撑"><Grid2X2 size={16}/>地面</ToggleButton><ToggleButton value="cloud" aria-label="点云"><Cube size={16}/>点云</ToggleButton>
    </ToggleButtonGroup><Box sx={{flex:1}}/><Chip size="small" label={state} color={tracking?'primary':'default'} variant="outlined"/>
-   <FormControlLabel control={<Checkbox size="small" checked={showChart} onChange={e=>setShowChart(e.target.checked)}/>} label={<Typography variant="caption">展开网格</Typography>}/><FormControlLabel control={<Checkbox size="small" checked={showInflation} onChange={e=>setShowInflation(e.target.checked)}/>} label={<Typography variant="caption">膨胀代价</Typography>}/><IconButton size="small" aria-label="保存导航画布图片" title="保存导航画布图片" onClick={saveCanvas} disabled={mode==='cloud'||!snapshot}><Download size={18}/></IconButton>   {!offlineEditor&&<IconButton size="small" aria-label="导航视图菜单" onClick={e=>setMenu(e.currentTarget)}><MoreVertical size={18}/></IconButton>}
-   <Menu anchorEl={menu} open={!!menu} onClose={()=>setMenu(null)}>{openExperiment?<MenuItem onClick={()=>{setMenu(null);openExperiment();}}>离线去噪实验</MenuItem>:<MenuItem component="a" href="/experiments/obstacles">离线去噪实验</MenuItem>}</Menu>
+   <FormControlLabel control={<Checkbox size="small" checked={showChart} onChange={e=>setShowChart(e.target.checked)}/>} label={<Typography variant="caption">展开网格</Typography>}/><FormControlLabel control={<Checkbox size="small" checked={showInflation} onChange={e=>setShowInflation(e.target.checked)}/>} label={<Typography variant="caption">膨胀代价</Typography>}/><IconButton size="small" aria-label="保存导航画布图片" title="保存导航画布图片" onClick={saveCanvas} disabled={mode==='cloud'||!snapshot}><Download size={18}/></IconButton>
+   {!offlineEditor && <Tooltip title="离线去噪实验">
+    <IconButton size="small" aria-label="离线去噪实验" {...(openExperiment ? {onClick:openExperiment} : {href:'/experiments/obstacles'})}>
+      <FlaskConical size={18}/>
+    </IconButton>
+   </Tooltip>}
   </Stack>
   <Box sx={{display:'grid',gridTemplateColumns:'minmax(0,1fr) 340px',flex:1,minHeight:0,'@container navigation (max-width: 720px)':{gridTemplateColumns:'minmax(0,1fr)',gridTemplateRows:'minmax(160px,1fr) minmax(180px,.8fr)'}}}>
    <Stack sx={{minWidth:0,minHeight:0}}>

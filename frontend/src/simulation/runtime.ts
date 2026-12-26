@@ -5,6 +5,7 @@ import type {Catalog, Definition, SceneDocument, Status, Workspace} from '../api
 import {controllers,infantryVersion,navigationWorkers} from './engine';
 import {parseTuning,tuningDraft} from '../navigation/navigation-tuning';
 import {feedbackDefaults} from '../vehicle/feedback';
+import {checkMotorFaultCommand, readMotorFaults, type MotorFaultCommand, type MotorFaultState} from './motorFaults';
 
 export type SimResponse = (path:string, init?:RequestInit) => Promise<Response>;
 export type BodyPose = {id:string; base:number[]; head?:number[]; q?:number[]; enabled?:boolean; program?:boolean;
@@ -93,6 +94,8 @@ export class BrowserSimulation implements LiveView {
     navigationError?:string|null;navigationRestarts:number}>();
   private hidden = false;
   private manualPause = false;
+  private faults?: readonly MotorFaultState[];
+  private faultSeq = 0;
   constructor(takeWorker:()=>Worker, readonly input:ReturnType<typeof browserDocument>, private change:()=>void,
     private failed:(message:string)=>void) {
     const extra=input.document.robots.some(r=>r.lidar)?navigationWorkers():{};
@@ -109,7 +112,21 @@ export class BrowserSimulation implements LiveView {
         this.lastUpdate = performance.now();
       } else if (data.type==='ready') {
         this.lastUpdate = performance.now();
+        if (data.motorFaults === 1 && this.phase === 'starting') this.faults = [];
         this.visibility();
+      } else if (data.type==='motor-faults') {
+        // A slow tab can receive an acknowledgement after its UI request
+        // timed out. The worker still owns the truth for this run.
+        if (!this.faults || !this.faultSeq || data.seq !== this.faultSeq) return;
+        this.faultSeq = 0;
+        try {
+          this.faults = readMotorFaults(this.input.document.robots, data.result);
+        } catch {
+          this.pending.get(data.seq)?.(undefined, Error('无法确认仿真电机的故障状态。'));
+          return;
+        }
+        this.change();
+        this.pending.get(data.seq)?.(data.result);
       } else if (data.type==='frame') {
         this.lastUpdate = performance.now();
         this.lastFrame = data;
@@ -126,6 +143,9 @@ export class BrowserSimulation implements LiveView {
         this.phase = 'running';
         for (const show of this.listeners) show(data);
         if (changed) this.change();
+      } else if (data.seq === this.faultSeq && this.faultSeq) {
+        this.faultSeq = 0;
+        this.pending.get(data.seq)?.(undefined, Error(data.error || '无法确认仿真电机的故障状态。'));
       } else {
         this.pending.get(data.seq)?.(data.result, data.error?Error(data.error):undefined);
       }
@@ -169,6 +189,7 @@ export class BrowserSimulation implements LiveView {
   get paused() {return this.manualPause || this.hidden;}
   get closed() {return this.phase==='stopped'||this.phase==='failed';}
   get error() {return this.failure;}
+  get motorFaults() {return this.phase === 'running' ? this.faults : undefined;}
   togglePause = ()=>{
     if (this.phase!=='running') return;
     this.manualPause = !this.manualPause;
@@ -214,6 +235,8 @@ export class BrowserSimulation implements LiveView {
     this.release();
     for (const finish of this.pending.values()) finish(undefined, Error('仿真已停止'));
     this.listeners.clear();
+    this.faultSeq=0;
+    this.faults=undefined;
     this.lastFrame=undefined;
   }
   check = async()=>{
@@ -224,7 +247,12 @@ export class BrowserSimulation implements LiveView {
     if (this.closed || this.phase!=='running' || !this.programs.has(robot))
       throw Error('当前场景未绑定此机器人');
     if (this.paused && (type==='remote' || type==='program')) throw Error('浏览器仿真已暂停。');
+    return this.request({robot,type,body},signal);
+  }
+  private async request(message:{robot?:string;type:string;body:unknown}, signal:AbortSignal) {
+    signal.throwIfAborted();
     const seq = ++this.seq;
+    if (message.type === 'motor-faults') this.faultSeq = seq;
     const result = await new Promise<unknown>((resolve,reject)=>{
       const abort = ()=>finish(undefined,signal.reason);
       const finish:Pending = (data,error)=>{
@@ -236,7 +264,7 @@ export class BrowserSimulation implements LiveView {
       this.pending.set(seq,finish);
       signal.addEventListener('abort',abort,{once:true});
       try {
-        this.worker.postMessage({seq,robot,type,body,sentAt:performance.timeOrigin+performance.now()});
+        this.worker.postMessage({seq,...message,sentAt:performance.timeOrigin+performance.now()});
       } catch (error) {
         finish(undefined, error instanceof Error ? error : Error('浏览器仿真通信失败。'));
       }
@@ -247,6 +275,14 @@ export class BrowserSimulation implements LiveView {
     if (this.closed) throw Error('仿真已停止');
     return result;
   }
+  // A simulation-only worker message. This operation has no URL and cannot
+  // be routed through the desktop or vehicle transports.
+  motorFault = async (command:MotorFaultCommand, signal:AbortSignal) => {
+    if (!this.motorFaults) throw Error('当前仿真未提供电机故障模拟。');
+    if (this.pending.has(this.faultSeq)) throw Error('正在更新仿真电机故障。');
+    checkMotorFaultCommand(this.input.document.robots, command);
+    await this.request({type:'motor-faults',body:command}, AbortSignal.any([signal, AbortSignal.timeout(2500)]));
+  };
   program = async(path:string, signal?: AbortSignal)=>{
     const match = /^robots\/([a-zA-Z0-9_-]+)\/programs\/(heavyctrl|roboctrl|navigation)\/(start|stop|restart)$/.exec(path);
     if (!match) throw Error('不支持的程序操作');

@@ -64,6 +64,92 @@ afterEach(() => {
   workers.length = 0;
 });
 
+function faultScene() {
+  const scene = infantryScene();
+  scene.catalog.robots[0].motors.push({name:'left', model:'wheel', joint:'axis', bus:'can0', id:1});
+  return scene;
+}
+
+test('motor faults require a live, capable worker and never route through the robot API', async () => {
+  const {result} = open(faultScene());
+  expect(result.current.motorFaults).toBeUndefined();
+  act(() => { result.current.start(); });
+  workers[0].emit({type:'ready'});
+  workers[0].firstFrame();
+  expect(result.current.motorFaults).toBeUndefined();
+  const session = result.current.session!;
+  const count = workers[0].postMessage.mock.calls.length;
+  await expect(session.motorFault({op:'reset'}, new AbortController().signal)).rejects.toThrow('未提供');
+  await expect(session.response('/api/v1/robots/infantry-1/motor-faults', {method:'POST'})).rejects.toThrow('未提供');
+  expect(workers[0].postMessage).toHaveBeenCalledTimes(count);
+});
+
+test('the fault panel shows acknowledged state only, even while paused, and closes with its session', async () => {
+  const {result} = open(faultScene());
+  act(() => { result.current.start(); });
+  const worker = workers[0];
+  worker.emit({type:'ready', motorFaults:1});
+  expect(result.current.motorFaults).toBeUndefined();
+  worker.firstFrame();
+  act(() => result.current.session!.togglePause());
+  const control = result.current.motorFaults!;
+  const entry = {robot:'infantry-1', motor:'left', fault:'communicationLoss'} as const;
+  let request!:Promise<void>;
+  act(() => { request = control.set(entry.robot, entry.motor, entry.fault); });
+  const message = worker.postMessage.mock.calls.at(-1)![0];
+  expect(message).toMatchObject({type:'motor-faults', body:{op:'set', ...entry}});
+  expect(result.current.motorFaults).toMatchObject({pending:true, states:[]});
+  const sent = worker.postMessage.mock.calls.length;
+  await act(async () => { await control.reset(); });
+  expect(worker.postMessage).toHaveBeenCalledTimes(sent);
+  await act(async () => {
+    worker.emit({type:'motor-faults', seq:message.seq, result:[entry]});
+    await request;
+  });
+  expect(result.current.motorFaults).toMatchObject({pending:false, states:[entry]});
+  act(() => { request = control.reset(); });
+  const reset = worker.postMessage.mock.calls.at(-1)![0];
+  expect(reset).toMatchObject({type:'motor-faults', body:{op:'reset'}});
+  await act(async () => {
+    worker.emit({type:'motor-faults', seq:reset.seq, result:[]});
+    await request;
+  });
+  worker.emit({type:'motor-faults', seq:message.seq, result:[entry]});
+  expect(result.current.motorFaults).toMatchObject({pending:false, states:[]});
+  act(() => { request = control.set(entry.robot, entry.motor, 'powerLoss'); });
+  const last = worker.postMessage.mock.calls.at(-1)![0];
+  await act(async () => { result.current.stop(); await request; });
+  expect(result.current.motorFaults).toBeUndefined();
+  act(() => { result.current.start(); });
+  const replacement = workers[1];
+  replacement.emit({type:'ready', motorFaults:1});
+  replacement.firstFrame();
+  const before = replacement.postMessage.mock.calls.length;
+  worker.emit({type:'motor-faults', seq:last.seq, result:[entry]});
+  await act(async () => { await control.set(entry.robot, entry.motor, 'frameError'); });
+  expect(replacement.postMessage).toHaveBeenCalledTimes(before);
+  expect(result.current.motorFaults).toMatchObject({pending:false, states:[]});
+});
+
+test('fault requests reject unknown motors and inconsistent worker reports', async () => {
+  const {result} = open(faultScene());
+  act(() => { result.current.start(); });
+  const worker = workers[0];
+  worker.emit({type:'ready', motorFaults:1});
+  worker.firstFrame();
+  const session = result.current.session!;
+  const signal = new AbortController().signal;
+  const command = {op:'set', robot:'infantry-1', motor:'left', fault:'powerLoss'} as const;
+  const before = worker.postMessage.mock.calls.length;
+  await expect(session.motorFault({...command, motor:'missing'}, signal)).rejects.toThrow('没有');
+  expect(worker.postMessage).toHaveBeenCalledTimes(before);
+  const failure = expect(session.motorFault(command, signal)).rejects.toThrow('无法确认');
+  const {seq} = worker.postMessage.mock.calls.at(-1)![0];
+  worker.emit({type:'motor-faults', seq, result:[{...command,robot:'missing'}]});
+  await failure;
+  expect(result.current.motorFaults?.states).toEqual([]);
+});
+
 test.each(['stop', 'pagehide'])('navigation locks inside the start action, stays locked while paused and unlocks on %s', release => {
   const {result} = open();
   const {navigation, start, stop} = result.current;

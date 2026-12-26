@@ -1,8 +1,11 @@
+import {DropDownIcon, menuPosition} from '../ui/menu-trigger';
+import {menuColors} from '../ui/material-menu';
+import SelectionPanel from '../ui/SelectionPanel';
 import {robotKey} from './robot-definition';
 import {canLeaveVariant, configuredRobot, createVariant as createProto, patchVariant, removeVariant, variantRules} from './editing';
-import {useLayoutEffect,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
-import {Box,Button,Chip,Menu,MenuItem,ListItemIcon,TextField,Popover,Typography,IconButton,List,ListItem,ListItemButton,ListItemText,Divider,InputAdornment} from '@mui/material';
-import {Copy,Pencil,RefreshCw,Trash2,ChevronDown,Layers,Check,MoreHorizontal,Plus,Search} from 'lucide-react';
+import {useLayoutEffect,useEffect,useMemo,useRef,useState} from 'react';
+import {Box,Button,Chip,Menu,MenuItem,ListItemIcon,TextField,Typography} from '@mui/material';
+import {Copy,Pencil,RefreshCw,Trash2,Layers} from 'lucide-react';
 import {useServices} from '../ui/Application';
 import {StorageAccess} from '../core/storage';
 import {useStorageKey} from '../accounts/account';
@@ -13,13 +16,7 @@ import {useCommand} from '../ui/useCommand';
 import {type Definition,type RobotVariantSpec,type DeviceModel} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProtoCreateDialog from './ProtoCreateDialog';
-const protoRowStyle={borderRadius:'8px',pr:6,gap:1.5,minHeight:52};
-function ProtoRowContent({icon,label,selected=false}:{icon:ReactNode;label:string;selected?:boolean}){
- return <>
-  <Box sx={{width:24,display:'grid',placeItems:'center',color:selected?'primary.main':'text.secondary'}}>{icon}</Box>
-  <ListItemText primary={label} slotProps={{primary:{variant:'body2',noWrap:true,sx:{fontWeight:selected?600:400}}}}/>
- </>;
-}
+
 export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],assembling=false){
  const notify=useNotifications();
  const storage = useServices().read(StorageAccess);
@@ -122,43 +119,36 @@ export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],a
  const context=(event:React.MouseEvent,target?:string)=>{
   event.preventDefault();event.stopPropagation();
   if(target&&target!==id){if(!canLeave){notify('当前 PROTO 有待保存的修改','warning');return;}choose(target);}
-  const bounds=event.currentTarget.getBoundingClientRect();
-  setMenu({left:event.clientX||bounds.right,top:event.clientY||bounds.bottom});
+  setMenu(menuPosition(event));
  };
  const toolbar=<Box sx={{display:'flex',alignItems:'center',gap:1,minWidth:0}}>
-  <Button ref={trigger} aria-label="PROTO" aria-haspopup="dialog" aria-expanded={!!anchor} aria-controls={anchor?'robot-variant-panel':undefined} disabled={!selected} onClick={event=>{setSearch('');setAnchor(event.currentTarget);}} onContextMenu={event=>context(event)} startIcon={<Layers size={17}/>} endIcon={<ChevronDown size={16}/>} sx={{borderRadius:'12px',px:1.5,minWidth:140,maxWidth:240,color:'text.primary',bgcolor:anchor?'action.selected':'action.hover',whiteSpace:'nowrap'}}>
+  <Button ref={trigger} aria-label="PROTO" aria-haspopup="dialog" aria-expanded={!!anchor} aria-controls={anchor?'robot-variant-panel':undefined} disabled={!selected} onClick={event=>{setSearch('');setAnchor(event.currentTarget);}} onContextMenu={event=>context(event)} startIcon={<Layers size={17}/>} endIcon={<DropDownIcon open={!!anchor}/>} sx={{borderRadius:'8px',px:1.25,minWidth:112,maxWidth:240,color:'text.primary',bgcolor:anchor?menuColors.secondaryContainer:'action.hover',whiteSpace:'nowrap'}}>
    <Typography component="span" variant="body2" noWrap>{draft?.name||selected?.spec.name||'PROTO'}</Typography>
   </Button>
   {(dirty||syncing||error)&&<Chip size="small" color={error?'error':dirty?'warning':'default'} label={error?'保存失败':syncing?'正在保存':'待保存'}/>}
-   <Popover open={!!anchor} anchorEl={anchor} onClose={()=>setAnchor(null)} anchorOrigin={{vertical:'bottom',horizontal:'left'}} transformOrigin={{vertical:'top',horizontal:'left'}} slotProps={{paper:{id:'robot-variant-panel',role:'dialog','aria-label':'PROTO 管理',sx:{mt:1,width:400,maxWidth:'calc(100vw - 32px)',display:'flex',flexDirection:'column',borderRadius:'16px',bgcolor:'background.paper',boxShadow:8,border:'1px solid',borderColor:'divider',overflow:'hidden'}}}}>
-    <Box sx={{px:2,pt:2,pb:1.5,display:'flex',alignItems:'center',gap:1,flexShrink:0}}>
-     <Typography variant="subtitle1" sx={{fontWeight:600,flex:1}}>PROTO</Typography><Chip size="small" label={variants.length}/>
-    </Box>
-    <Box sx={{px:2,pb:1.5,flexShrink:0}}><TextField fullWidth size="small" label="搜索 PROTO" value={search} onChange={e=>setSearch(e.target.value)} slotProps={{input:{startAdornment:<InputAdornment position="start"><Search size={18}/></InputAdornment>}}}/></Box>
-   <Divider/>
-    <List aria-label="PROTO 列表" sx={{p:1,minHeight:0,maxHeight:320,overflowY:'auto'}}>
-     {variants.filter(v=>v.spec.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())).map(v=><ListItem key={v.id} disablePadding onContextMenu={event=>context(event,v.id)} sx={{borderRadius:'8px',mb:.5,overflow:'hidden'}} secondaryAction={naming==='rename'&&v.id===id?undefined:<IconButton size="small" aria-label={'管理 PROTO '+v.spec.name} onClick={event=>context(event,v.id)} disabled={syncing}><MoreHorizontal size={18}/></IconButton>}>
-       {naming==='rename'&&v.id===id?<Box sx={{p:1,width:'100%'}}>{nameEditor}</Box>:<ListItemButton selected={v.id===id} onClick={()=>choose(v.id)} sx={protoRowStyle}>
-       <ProtoRowContent label={v.spec.name} selected={v.id===id} icon={v.id===id?<Check size={20}/>:<Layers size={20}/>}/>
-     </ListItemButton>}
-    </ListItem>)}
-    {!variants.some(v=>v.spec.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()))&&<Typography variant="body2" color="text.secondary" sx={{p:2}}>没有匹配的 PROTO</Typography>}
-    </List>
-    {naming==='copy'&&<><Divider/><Box sx={{p:1.5}}>{nameEditor}</Box></>}
-     <Box component="footer" sx={{p:1,borderTop:1,borderColor:'divider',flexShrink:0}}>
-      <ListItemButton aria-haspopup="dialog" disabled={!base||dirty||!!naming||(syncing&&!creating)} onClick={()=>setCreating(true)} sx={protoRowStyle}>
-       <ProtoRowContent label="添加 PROTO" icon={<Plus size={20}/>}/>
-      </ListItemButton>
-    </Box>
-   </Popover>
+  <SelectionPanel id="robot-variant-panel" open={!!anchor} anchor={anchor} onClose={() => setAnchor(null)}
+    title="PROTO" labels={{dialog:'PROTO 管理', search:'搜索 PROTO', list:'PROTO 列表', empty:'没有匹配的 PROTO', manage:'管理 PROTO'}}
+    search={search} onSearch={setSearch} currentKey={id} icon={<Layers size={20}/>}
+    entries={variants.map(v => ({
+      key:v.id, label:v.spec.name, manageDisabled:syncing,
+      editor:naming === 'rename' && v.id === id ? nameEditor : undefined,
+    }))}
+    onSelect={choose} onManage={context}
+    actions={[{label:'添加 PROTO', disabled:!base || dirty || !!naming || (syncing && !creating), onClick:() => setCreating(true)}]}>
+    {naming === 'copy' && nameEditor}
+  </SelectionPanel>
    {creating&&<ProtoCreateDialog variants={variants} busy={syncing} blocked={dirty} onClose={()=>setCreating(false)} onCreate={createVariant}/>}
   <Menu disableRestoreFocus slotProps={{transition:{onExited:()=>{const next=pendingName.current;pendingName.current=null;if(next){setAnchor(trigger.current);startName(next);}}}}} open={!!menu} onClose={()=>setMenu(null)} anchorReference="anchorPosition" anchorPosition={menu?{left:menu.left,top:menu.top}:undefined}>
    <MenuItem disabled={!selected||dirty||syncing} onClick={()=>{setMenu(null);pendingName.current='copy';}}><ListItemIcon><Copy size={18}/></ListItemIcon>复制为新 PROTO</MenuItem>
-   <MenuItem disabled={id==='default'||syncing} onClick={()=>{setMenu(null);pendingName.current='rename';}}><ListItemIcon><Pencil size={18}/></ListItemIcon>重命名</MenuItem>
-   <MenuItem disabled={!selected||id==='default'||dirty||syncing} onClick={()=>void remove()} sx={{color:'error.main'}}><ListItemIcon sx={{color:'inherit'}}><Trash2 size={18}/></ListItemIcon>删除 PROTO</MenuItem>
+   {id!=='default' && <MenuItem disabled={syncing} onClick={()=>{setMenu(null);pendingName.current='rename';}}><ListItemIcon><Pencil size={18}/></ListItemIcon>重命名</MenuItem>}
    {edit.canRetry && <MenuItem disabled={syncing || listing.loading}
      onClick={() => { setMenu(null); edit.retry(); }}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>重试同步</MenuItem>}
-   <MenuItem disabled={syncing} onClick={()=>{setMenu(null);edit.discardChanges();}}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>放弃本地修改并重新载入</MenuItem>
+   {(dirty||edit.blocked||error) && <MenuItem disabled={syncing} onClick={()=>{setMenu(null);edit.discardChanges();}}>
+    <ListItemIcon><RefreshCw size={18}/></ListItemIcon>放弃本地修改并重新载入
+   </MenuItem>}
+   {id!=='default' && <MenuItem disabled={!selected||dirty||syncing} onClick={()=>void remove()} sx={{color:'error.main'}}>
+    <ListItemIcon sx={{color:'inherit'}}><Trash2 size={18}/></ListItemIcon>删除 PROTO
+   </MenuItem>}
   </Menu>
  </Box>;
  return {id,reload:edit.reload,toolbar,definition:effective,spec:draft,patch,ready:!!selected&&!!draft,modelKey:robotKey(definition)+':'+id+':'+(definition.visual?.source_sha256||definition.visual?.url||''),readOnly:id==='default'||!selected||mutation.busy||edit.reading,error,dirty};

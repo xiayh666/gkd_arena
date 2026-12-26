@@ -11,7 +11,10 @@ const setup=(readOnly=false)=>render(<Notifications><Harness readOnly={readOnly}
 afterEach(()=>{cleanup();visit.mockReset();});
 // 新接口按类型创建，网络参数与所选接口属性来自同一份PROTO草稿。
 test('creates a network endpoint through the typed menu dialog',async()=>{
- setup();fireEvent.contextMenu(screen.getByLabelText('机器人接口'));
+ setup();
+ expect(screen.getByRole('button',{name:'添加接口'})).toBeEnabled();
+ fireEvent.contextMenu(screen.getByLabelText('机器人接口'));
+ expect(screen.getAllByRole('menuitem')).toHaveLength(1);
  fireEvent.click(screen.getByRole('menuitem',{name:'添加接口'}));const dialog=await screen.findByRole('dialog');
  fireEvent.click(within(dialog).getByRole('tab',{name:'网络'}));fireEvent.change(within(dialog).getByLabelText('接口名称'),{target:{value:'vision'}});
  fireEvent.click(within(dialog).getByRole('button',{name:'创建'}));
@@ -20,10 +23,36 @@ test('creates a network endpoint through the typed menu dialog',async()=>{
 });
 // 重命名接口时同步改写电机与程序引用，拒绝占用删除。
 test('renames an occupied interface atomically and prevents deletion',()=>{
- setup();fireEvent.contextMenu(screen.getByRole('treeitem',{name:'CAN can0'}));expect(screen.getByRole('menuitem',{name:'删除接口'})).toHaveAttribute('aria-disabled','true');fireEvent.keyDown(screen.getByRole('menu'),{key:'Escape'});
+ setup();
+ fireEvent.contextMenu(screen.getByRole('treeitem',{name:'CAN can0'}));
+ expect(screen.queryByRole('menuitem',{name:'添加接口'})).toBeNull();
+ expect(screen.getByRole('menuitem',{name:'重命名'})).not.toHaveAttribute('aria-disabled','true');
+ expect(screen.getByRole('menuitem',{name:'删除接口'})).toHaveAttribute('aria-disabled','true');fireEvent.keyDown(screen.getByRole('menu'),{key:'Escape'});
  const field=screen.getByLabelText('接口名称');fireEvent.change(field,{target:{value:'drive_bus'}});fireEvent.blur(field);
  expect(latest.interfaces?.can[0].name).toBe('drive_bus');expect(latest.interfaces?.components['motor:drive']).toEqual({interface:'drive_bus',address:1});expect(latest.interfaces?.programs.control).toEqual(['drive_bus']);
  fireEvent.click(screen.getByRole('button',{name:'查看组件 drive'}));expect(visit).toHaveBeenCalledWith('motor:drive');
 });
-// 基础PROTO只读；未绑定接口可以删除，不隐藏已有端点。
-test('keeps base PROTO interfaces read-only',()=>{setup(true);expect(screen.getByLabelText('接口名称')).toBeDisabled();fireEvent.contextMenu(screen.getByRole('treeitem',{name:'CAN can0'}));expect(screen.getByRole('menuitem',{name:'添加接口'})).toHaveAttribute('aria-disabled','true');});
+test('opens the create dialog directly from the add button',async()=>{
+ setup();
+ fireEvent.click(screen.getByRole('button',{name:'添加接口'}));
+ expect(await screen.findByRole('dialog')).toBeVisible();
+ expect(screen.queryByRole('menu')).toBeNull();
+});
+
+test('keeps base PROTO interfaces read-only and hides the creation shortcut',()=>{
+ setup(true);
+ expect(screen.getByLabelText('接口名称')).toBeDisabled();
+ expect(screen.queryByRole('button',{name:'添加接口'})).toBeNull();
+ fireEvent.contextMenu(screen.getByRole('treeitem',{name:'CAN can0'}));
+ expect(screen.queryByRole('menuitem',{name:'添加接口'})).toBeNull();
+ for (const name of ['重命名','删除接口']) {
+  expect(screen.getByRole('menuitem',{name})).toHaveAttribute('aria-disabled','true');
+ }
+});
+
+test('the blank-area command respects a read-only PROTO',()=>{
+ setup(true);
+ fireEvent.contextMenu(screen.getByLabelText('机器人接口'));
+ expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+ expect(screen.getByRole('menuitem',{name:'添加接口'})).toHaveAttribute('aria-disabled','true');
+});

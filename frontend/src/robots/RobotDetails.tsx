@@ -1,3 +1,4 @@
+import {DropDownIcon, menuPosition} from '../ui/menu-trigger';
 import {useRobotNuc} from '../vehicle/RobotNuc';
 import {RobotPreviewModel as RobotModel} from '../downloads/ModelPreview';
 import {useThumbnail} from '../downloads/thumbnail';
@@ -37,7 +38,7 @@ import {
   Menu,
   ListItemIcon,
 } from "@mui/material";
-import { Box as HeadIcon, Cpu, Radio, RotateCw, Cable, Code, Palette, ChevronLeft, Menu as MenuIcon, LayoutTemplate, Radar, Camera, Video, Plus, Pencil, Trash2 } from "lucide-react";
+import { Box as HeadIcon, Cpu, Radio, RotateCw, Cable, Code, Palette, ChevronLeft, LayoutTemplate, Radar, Camera, Video, Plus, Pencil, Trash2 } from "lucide-react";
 import type { Definition, DeviceModel } from "../api";
 interface Module {
   id: string;
@@ -308,11 +309,17 @@ export default function RobotDetails({
         </Box>
       </Card>
   );
+  const entryActions=(id:string)=>{
+    const removable = !!variantEditor.spec?.entries?.[id] ||
+      ['motor:','imu:','remote:','camera:','video:'].some(prefix=>id.startsWith(prefix));
+    return {removable, rename:removable || id.startsWith('appearance:')};
+  };
+  const entryId = entryMenu?.id;
   const entryContext=(event:React.MouseEvent,id:string|null)=>{
     if(!['component','appearance'].includes(category))return;
     event.preventDefault();event.stopPropagation();if(id)setSelected(id);
-    if(id===nucId)return;
-    setEntryMenu({left:event.clientX,top:event.clientY,id});
+    if(id && (variantEditor.readOnly || !entryActions(id).rename))return;
+    setEntryMenu({...menuPosition(event),id});
   };
   const duplicateName=modules.some(m=>m.id!==entryEditing?.id&&accepts(m.id)&&m.name===entryName.trim());
   const finishEntry=()=>{
@@ -332,16 +339,41 @@ export default function RobotDetails({
     const entry=id?variantEditor.spec?.entries?.[id]:null;
     setEntryName(entry?.name||modules.find(m=>m.id===id)?.name||'');setEntryEditing({id,kind:entry?.kind||(category==='appearance'?'appearance':'component')});
   };
+  const removeEntry=(id:string)=>{
+    const entries={...variantEditor.spec?.entries}, parts={...variantEditor.spec?.parts};
+    const component_names={...variantEditor.spec?.component_names};
+    const existing=!!entries[id];
+    const binding=entries[id]?.motor ? 'motor:'+entries[id].motor.name : id;
+    const interfaces=variantEditor.spec?.interfaces ?
+      {...variantEditor.spec.interfaces,components:{...variantEditor.spec.interfaces.components}} : undefined;
+    if(interfaces)delete interfaces.components[binding];
+    delete entries[id];delete parts[id];delete component_names[id];
+    variantEditor.patch({entries,parts,component_names,...(interfaces?{interfaces}:{}),
+      ...(!existing?{removed_components:[...new Set([...(variantEditor.spec?.removed_components||[]),id])]}:{})});
+    setSelected(null);setEntryMenu(null);
+  };
+  const newEntryLabel=category==='appearance'?'新建外观':'新建组件';
   const modulesPanel = (
     <Box className="dock-content" aria-label="机器人模块" onContextMenu={event=>entryContext(event,null)}>
+      {category !== 'program' && !variantEditor.readOnly && <Button size="small" startIcon={<Plus size={16}/>}
+        disabled={!!entryEditing} onClick={()=>startEntry(null)} sx={{px:1,borderRadius:'8px'}}>{newEntryLabel}</Button>}
       {category === "program" ? programEditor.list : <ModuleTree selected={selected} onSelect={toggleSelected} onContextMenu={entryContext} extra={entryEditing&&!entryEditing.id?entryInput:undefined} groups={Array.from(new Set(modules.filter(m=>accepts(m.id)).map(m=>m.kind))).map(kind=>({id:'kind:'+kind,label:kind,items:modules.filter(m=>accepts(m.id)&&m.kind===kind).map(m=>({id:m.id,label:m.name,ariaLabel:m.kind+' '+m.name,icon:m.id.startsWith('appearance:')?<Box sx={{display:'flex',width:16,height:16,borderRadius:'4px',overflow:'hidden',border:'1px solid #0002'}}>
         {appearanceColors(m.id).map(color=><Box key={color} sx={{flex:1,bgcolor:color}}/>)}
       </Box>:<m.Icon size={16}/>,detail:m.id===nucId?nuc.detail:m.id.startsWith('appearance:')?appearanceColors(m.id).join(' / '):d.motors.find(motor=>'motor:'+motor.name===m.id)?.model,editor:entryEditing?.id===m.id?entryInput:undefined}))}))}/>}
       {creatingComponent&&<ComponentDialog definition={motorEditorDefinition(d,variantEditor.spec)} models={deviceModels} names={modules.filter(m=>!m.id.startsWith('appearance:')).map(m=>m.name)} onClose={()=>setCreatingComponent(false)} onCreate={entry=>{const id='component:'+crypto.randomUUID();variantEditor.patch({entries:{...variantEditor.spec?.entries,[id]:entry},parts:{...variantEditor.spec?.parts,...(entry.motor?{}:{[id]:[]})}});setSelected(id);setCreatingComponent(false);}}/>}
       <Menu disableRestoreFocus open={!!entryMenu} onClose={()=>setEntryMenu(null)} anchorReference="anchorPosition" anchorPosition={entryMenu?{left:entryMenu.left,top:entryMenu.top}:undefined} slotProps={{transition:{onExited:()=>{pendingEntry.current?.();pendingEntry.current=null;}}}}>
-        <MenuItem disabled={variantEditor.readOnly} onClick={()=>{pendingEntry.current=()=>startEntry(null);setEntryMenu(null);}}><ListItemIcon><Plus size={18}/></ListItemIcon>{category==='appearance'?'新建外观':'新建组件'}</MenuItem>
-        <MenuItem disabled={variantEditor.readOnly||!entryMenu?.id||(!variantEditor.spec?.entries?.[entryMenu.id]&&!['motor:','imu:','remote:','camera:','video:','appearance:'].some(prefix=>entryMenu.id!.startsWith(prefix)))} onClick={()=>{const id=entryMenu!.id!;pendingEntry.current=()=>startEntry(id);setEntryMenu(null);}}><ListItemIcon><Pencil size={18}/></ListItemIcon>重命名</MenuItem>
-        <MenuItem disabled={variantEditor.readOnly||!entryMenu?.id||(!variantEditor.spec?.entries?.[entryMenu.id]&&!['motor:','imu:','remote:','camera:','video:'].some(prefix=>entryMenu.id!.startsWith(prefix)))} onClick={()=>{const id=entryMenu!.id!,entries={...variantEditor.spec?.entries},parts={...variantEditor.spec?.parts};const component_names={...variantEditor.spec?.component_names};const existing=!!entries[id];const binding=entries[id]?.motor?'motor:'+entries[id].motor!.name:id;const interfaces=variantEditor.spec?.interfaces?{...variantEditor.spec.interfaces,components:{...variantEditor.spec.interfaces.components}}:undefined;if(interfaces)delete interfaces.components[binding];delete entries[id];delete parts[id];delete component_names[id];variantEditor.patch({entries,parts,component_names,...(interfaces?{interfaces}:{}),...(!existing?{removed_components:[...new Set([...(variantEditor.spec?.removed_components||[]),id])]}:{})});setSelected(null);setEntryMenu(null);}}><ListItemIcon><Trash2 size={18}/></ListItemIcon>删除条目</MenuItem>
+        {!entryId && <MenuItem disabled={variantEditor.readOnly || !!entryEditing}
+          onClick={()=>{pendingEntry.current=()=>startEntry(null);setEntryMenu(null);}}>
+          <ListItemIcon><Plus size={18}/></ListItemIcon>{newEntryLabel}
+        </MenuItem>}
+        {entryId && entryActions(entryId).rename && <MenuItem disabled={variantEditor.readOnly}
+          onClick={()=>{pendingEntry.current=()=>startEntry(entryId);setEntryMenu(null);}}>
+          <ListItemIcon><Pencil size={18}/></ListItemIcon>重命名
+        </MenuItem>}
+        {entryId && entryActions(entryId).removable && <MenuItem disabled={variantEditor.readOnly}
+          onClick={()=>removeEntry(entryId)} sx={{color:'error.main'}}>
+          <ListItemIcon sx={{color:'inherit'}}><Trash2 size={18}/></ListItemIcon>删除条目
+        </MenuItem>}
       </Menu>
     </Box>
   );
@@ -405,13 +437,18 @@ export default function RobotDetails({
   return <Box ref={root} sx={{height:"100%",display:"flex",flexDirection:"column",minHeight:480}}>
     <Stack direction="row" aria-label="机器人编辑器顶栏" sx={{minHeight:56,px:1,gap:1,alignItems:'center',flexShrink:0,bgcolor:'background.paper',borderBottom:'1px solid',borderColor:'divider',overflowX:'auto'}}>
       {onBack&&<IconButton aria-label="返回机器人" onClick={()=>{flushSync(()=>{setSelected(null);setEditingParts(false);});onBack();}}><ChevronLeft size={24}/></IconButton>}
-      <IconButton id="robot-menu-trigger" aria-label="机器人菜单" aria-haspopup="menu" aria-controls={menuAnchor?'robot-menu':undefined} aria-expanded={!!menuAnchor} onClick={event=>setMenuAnchor(event.currentTarget)} sx={{bgcolor:menuAnchor?'action.selected':undefined}}><MenuIcon size={20}/></IconButton>
-      <Menu id="robot-menu" anchorEl={menuAnchor} open={!!menuAnchor} onClose={()=>setMenuAnchor(null)} anchorOrigin={{vertical:'bottom',horizontal:'left'}} transformOrigin={{vertical:'top',horizontal:'left'}} slotProps={{list:{'aria-labelledby':'robot-menu-trigger'}}}>
-        <MenuItem disabled={!d.visual} onClick={resetView}><ListItemIcon><RotateCw size={20}/></ListItemIcon>重置视角</MenuItem>
-        <MenuItem onClick={()=>{setMenuAnchor(null);setLayout(resetRobotLayout());}}><ListItemIcon><LayoutTemplate size={20}/></ListItemIcon>恢复默认布局</MenuItem>
-      </Menu>
       <Typography component="h1" variant="subtitle1" sx={{fontWeight:600,px:1,whiteSpace:'nowrap'}}>{d.definition_id}</Typography>
       {variantEditor.toolbar}
+      <Button id="robot-menu-trigger" color="inherit" aria-haspopup="menu"
+        aria-controls={menuAnchor?'robot-menu':undefined} aria-expanded={!!menuAnchor}
+        onClick={event=>setMenuAnchor(event.currentTarget)} endIcon={<DropDownIcon open={!!menuAnchor}/>}
+        sx={{borderRadius:'8px',px:1,flexShrink:0,fontWeight:500,bgcolor:menuAnchor?'action.selected':undefined}}>视图</Button>
+      <Menu id="robot-menu" anchorEl={menuAnchor} open={!!menuAnchor} onClose={()=>setMenuAnchor(null)}
+        anchorOrigin={{vertical:'bottom',horizontal:'left'}} transformOrigin={{vertical:'top',horizontal:'left'}}
+        slotProps={{list:{'aria-labelledby':'robot-menu-trigger'}}}>
+        {d.visual&&<MenuItem onClick={resetView}><ListItemIcon><RotateCw size={18}/></ListItemIcon>重置视角</MenuItem>}
+        <MenuItem onClick={()=>{setMenuAnchor(null);setLayout(resetRobotLayout());}}><ListItemIcon><LayoutTemplate size={18}/></ListItemIcon>恢复默认布局</MenuItem>
+      </Menu>
       {onCategoryChange&&<Stack direction="row" role="tablist" aria-label="机器人模块分类" sx={{ml:'auto',gap:1,pl:2}}>
         {[["component","组件"],["appearance","外观"],["interface","接口"],["program","程序"]].map(([id,label])=><Button key={id} role="tab" aria-selected={category===id} variant={category===id?'contained':'text'} disableElevation onClick={()=>onCategoryChange(id)} sx={{minWidth:72,whiteSpace:'nowrap'}}>{label}</Button>)}
       </Stack>}

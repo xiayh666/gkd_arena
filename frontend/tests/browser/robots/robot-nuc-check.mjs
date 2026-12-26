@@ -53,9 +53,10 @@ try{
   await slot.click();
   await expect(pick).toHaveText('NUC test');
   await page.goto(base+'/projects/heavy');
-  await button('项目菜单').click();
-  await menu('视图').hover();
-  await menu('调试').hover();
+  await button('视图').click();
+  for (const name of ['电机监测','CAN 监视','SSH 终端','快捷指令']) {
+    await expect(menu(name)).toBeVisible();
+  }
   await menu('SSH 终端').click();
   await expect(role('region','SSH 终端面板')).toContainText('NUC test');
   await expect(button('连接 SSH')).toBeVisible();

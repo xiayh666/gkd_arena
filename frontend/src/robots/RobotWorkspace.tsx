@@ -1,3 +1,4 @@
+import {CardMenuTrigger} from '../ui/menu-trigger';
 import {DownloadService} from '../downloads/library';
 import {useServices} from '../ui/Application';
 import {robotKey} from './robot-definition';
@@ -56,6 +57,7 @@ export default function RobotWorkspace(props:Props){
     <Box className="card-grid" sx={{gridTemplateColumns:'repeat(auto-fill, minmax(min(100%, 340px), 1fr))'}}>
      {robots.map(r=>{const key=robotKey(r),loading=view.opening===key;return <Card key={key} onContextMenu={e=>context(e,key)} elevation={0} sx={{border:0,position:'relative'}}>
       <CardActionArea aria-busy={loading} onClick={()=>{setCreated(null);setAssembly(null);view.open(key);}}><RobotPreview name={r.definition_id} version={r.version} visual={r.visual}/></CardActionArea>
+      <CardMenuTrigger label="管理机器人" target={key} onClick={event=>context(event,key)}/>
       {loading&&<CardProgress label={'正在加载 '+r.definition_id}/>}
      </Card>;})}
     </Box>

@@ -20,8 +20,7 @@ try {
  await expect.poll(async()=>(await variants()).find(v=>v.id==='capture').spec.entries['component:lidar'].lidar.mount.translation_m[2]).toBe(.45);
  await page.reload();await page.getByRole('treeitem',{name:'激光雷达 MID360',exact:true}).click();
  await expect(page.getByRole('spinbutton',{name:'Z（m）'})).toHaveValue('0.45');
- await page.getByLabel('机器人模块',{exact:true}).click({button:'right',position:{x:20,y:180}});
- await page.getByRole('menuitem',{name:'新建组件',exact:true}).click();
+ await page.getByRole('button',{name:'新建组件',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'新建组件'});await expect(dialog).toBeVisible();
  await dialog.getByRole('tab',{name:'激光雷达',exact:true}).click();
  await dialog.getByLabel('组件名称',{exact:true}).fill('备用雷达');

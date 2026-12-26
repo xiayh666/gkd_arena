@@ -1,3 +1,4 @@
+import {menuPosition} from '../ui/menu-trigger';
 import {PropertyTextField as TextField,InspectorContext} from '../ui/InspectorContext';
 import PropertySection from '../ui/PropertySection';
 import {useEffect,useRef,useState} from 'react';
@@ -63,7 +64,7 @@ export function useRobotInterfaces({definition,spec,patch,readOnly,selected,onSe
  useEffect(()=>setDraftName(name),[name]);
  const commit=(next:InterfaceConfiguration)=>patch({interfaces:next});
  const replace=(kind:Kind,old:string,next:Endpoint)=>commit({...config,[kind]:(config[kind] as Endpoint[]).map(i=>i.name===old?next:i)});
- const context=(event:React.MouseEvent,id:string|null)=>{event.preventDefault();event.stopPropagation();if(id)onSelect(id);setMenu({left:event.clientX,top:event.clientY,id});};
+ const context=(event:React.MouseEvent,id:string|null)=>{event.preventDefault();event.stopPropagation();if(id)onSelect(id);setMenu({...menuPosition(event),id});};
  const targetName=menu?.id?.slice(menu.id.indexOf(':')+1),users=targetName?interfaceUsers(targetName,definition,spec):[];
  const remove=()=>{if(!menu?.id||!targetName)return;const type=menu.id.split(':')[0] as Kind;commit({...config,[type]:config[type].filter(i=>i.name!==targetName)});if(selected===menu.id)onSelect(null);setMenu(null);};
  const rename=()=>{
@@ -72,11 +73,22 @@ export function useRobotInterfaces({definition,spec,patch,readOnly,selected,onSe
   commit(renameInterface(config,name,draftName,definition,spec));onSelect(kind+':'+draftName);
  };
  const list=<Box className="dock-content" aria-label="机器人接口" onContextMenu={e=>context(e,null)} sx={{minHeight:'100%'}}>
+  {!readOnly && <Button size="small" startIcon={<Plus size={16}/>} sx={{px:1,borderRadius:'8px'}} onClick={()=>setCreating(true)}>添加接口</Button>}
   <ModuleTree selected={selected} onSelect={onSelect} onContextMenu={context} groups={Object.entries(kinds).map(([id,{label,Icon}])=>({id:'interfaces:'+id,label,items:(config[id as Kind] as Endpoint[]).map(i=>({id:id+':'+i.name,label:i.name,ariaLabel:label+' '+i.name,icon:<Icon size={16}/>}))}))}/>
   <Menu open={!!menu} onClose={()=>setMenu(null)} disableRestoreFocus anchorReference="anchorPosition" anchorPosition={menu?{left:menu.left,top:menu.top}:undefined} slotProps={{transition:{onExited:()=>{pending.current?.();pending.current=null;}}}}>
-   <Hint title={readOnly?readOnlyReason:''}><MenuItem disabled={readOnly} onClick={()=>{pending.current=()=>setCreating(true);setMenu(null);}}><ListItemIcon><Plus size={18}/></ListItemIcon>添加接口</MenuItem></Hint>
-   <Hint title={readOnly?readOnlyReason:!menu?.id?'请先选择接口':''}><MenuItem disabled={readOnly||!menu?.id} onClick={()=>{pending.current=()=>{nameRef.current?.focus();nameRef.current?.select();};setMenu(null);}}><ListItemIcon><Pencil size={18}/></ListItemIcon>重命名</MenuItem></Hint>
-   <Hint title={readOnly?readOnlyReason:!menu?.id?'请先选择接口':users.length?'接口正在被使用：'+users.join('、')+'。请先迁移组件并解除程序绑定':''}><MenuItem disabled={readOnly||!menu?.id||users.length>0} onClick={remove}><ListItemIcon><Trash2 size={18}/></ListItemIcon>删除接口</MenuItem></Hint>
+   {!menu?.id && <Hint title={readOnly?readOnlyReason:''}><MenuItem disabled={readOnly}
+     onClick={()=>{pending.current=()=>setCreating(true);setMenu(null);}}>
+     <ListItemIcon><Plus size={18}/></ListItemIcon>添加接口
+   </MenuItem></Hint>}
+   {menu?.id && <Hint title={readOnly?readOnlyReason:''}><MenuItem disabled={readOnly}
+     onClick={()=>{pending.current=()=>{nameRef.current?.focus();nameRef.current?.select();};setMenu(null);}}>
+     <ListItemIcon><Pencil size={18}/></ListItemIcon>重命名
+   </MenuItem></Hint>}
+   {menu?.id && <Hint title={readOnly?readOnlyReason:users.length?'接口正在被使用：'+users.join('、')+'。请先迁移组件并解除程序绑定':''}>
+    <MenuItem disabled={readOnly||users.length>0} onClick={remove} sx={{color:'error.main'}}>
+     <ListItemIcon sx={{color:'inherit'}}><Trash2 size={18}/></ListItemIcon>删除接口
+    </MenuItem>
+   </Hint>}
   </Menu>
   {creating&&<CreateInterface config={config} onClose={()=>setCreating(false)} onCreate={(kind,endpoint)=>{commit({...config,[kind]:[...config[kind],endpoint]});onSelect(kind+':'+endpoint.name);setCreating(false);}}/>}
  </Box>;

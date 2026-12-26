@@ -93,7 +93,7 @@ test("navigation, live robot status and scene operation", async () => {
     expect(screen.getByRole("button", { name: "启动场景" })).toBeEnabled(),
   );
   const statusBar = screen.getByLabelText("场景状态栏");
-  expect(statusBar.textContent).toBe("");
+  expect(statusBar).toHaveTextContent("已连接");
   const connection = within(statusBar).getByRole("button", { name: "连接状态：已连接" });
   expect(within(statusBar).getByRole("button", { name: "场景状态：已加载" })).toBeInTheDocument();
   expect(within(statusBar).getByRole("button", { name: "运行状态：已停止" })).toBeInTheDocument();
@@ -106,44 +106,33 @@ test("navigation, live robot status and scene operation", async () => {
   expect(
     screen.queryByRole("button", { name: "新建场景" }),
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "项目菜单" }));
-  expect(
-    await screen.findByRole("menuitem", { name: "保存场景" }),
-  ).toBeVisible();
-  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
-  await waitFor(() =>
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
-  );
-  expect(screen.queryByRole("tab", { name: "场景" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "场景" }));
-  const scenes = await screen.findByRole("dialog", { name: "场景管理" });
-  fireEvent.change(within(scenes).getByLabelText("搜索场景"), { target: { value: "missing" } });
-  expect(within(scenes).getByText("没有匹配的场景")).toBeInTheDocument();
-  fireEvent.change(within(scenes).getByLabelText("搜索场景"), { target: { value: "demo" } });
-  fireEvent.contextMenu(within(scenes).getByRole("button", { name: "demo-scene" }), { clientX: 100, clientY: 120 });
-  await screen.findByRole("menuitem", { name: "打开场景" });
-  expect(screen.getByRole("button", { name: "场景", hidden: true })).toHaveAttribute("aria-expanded", "true");
-  expect(scenes).toBeVisible();
-  fireEvent.keyDown(screen.getByRole("menu", { name: "项目场景操作" }), { key: "Escape" });
-  await waitFor(() => expect(screen.queryByRole("menu", { name: "项目场景操作" })).not.toBeInTheDocument());
-  expect(screen.getByRole("dialog", { name: "场景管理" })).toBeVisible();
-  expect(within(scenes).getByLabelText("搜索场景")).toHaveValue("demo");
-  fireEvent.click(within(scenes).getByRole("button", { name: "管理场景 demo-scene" }));
-  await screen.findByRole("menuitem", { name: "打开场景" });
-  expect(screen.getByRole("button", { name: "场景", hidden: true })).toHaveAttribute("aria-expanded", "true");
-  fireEvent.click(await screen.findByRole("menuitem", { name: "创建" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "新建场景" }));
-  expect(await screen.findByRole("dialog")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "取消" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
-  fireEvent.click(within(statusBar).getByRole("button", { name: "场景状态：已加载" }));
-  const scenePicker = await screen.findByRole("dialog", { name: "场景管理" });
-  fireEvent.click(within(scenePicker).getByRole("button", { name: "添加场景" }));
-  expect(await screen.findByRole("dialog")).toHaveTextContent("新建场景");
-  fireEvent.click(screen.getByRole("button", { name: "取消" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.queryByRole("button", {name:"项目菜单"})).toBeNull();
+  expect(screen.queryByRole("button", {name:"保存场景"})).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name:"视图"}));
+  const views = await screen.findByRole("menu", {name:"视图"});
+  expect(within(views).getByRole("menuitem", {name:"恢复默认布局"})).toBeVisible();
+  expect(within(views).getByRole("menuitem", {name:"场景视图"})).toHaveAttribute("aria-description", "已打开");
+  expect(within(views).getByRole("menuitem", {name:"CAN 监视"})).toHaveAttribute("aria-description", "未打开");
+  expect(within(views).queryByRole("menuitem", {name:"运行诊断"})).toBeNull();
+  fireEvent.keyDown(views, {key:"Escape"});
+  await waitFor(() => expect(views).not.toBeInTheDocument());
+  expect(screen.queryByRole("tab", {name:"场景"})).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name:"场景"}));
+  const scenes = await screen.findByRole("dialog", {name:"场景管理"});
+  expect(within(scenes).queryByLabelText("搜索场景")).toBeNull();
+  fireEvent.click(within(scenes).getByRole("button", {name:"管理场景 demo-scene"}));
+  const actions = await screen.findByRole("menu", {name:"项目场景操作"});
+  expect(within(actions).queryByRole("menuitem", {name:"打开场景"})).toBeNull();
+  fireEvent.click(within(actions).getByRole("menuitem", {name:"复制为新场景"}));
+  const copy = await screen.findByRole("dialog", {name:"复制为新场景"});
+  fireEvent.click(within(copy).getByRole("button", {name:"取消"}));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(within(statusBar).getByRole("button", {name:"场景状态：已加载"}));
+  const scenePicker = await screen.findByRole("dialog", {name:"场景管理"});
+  fireEvent.click(within(scenePicker).getByRole("button", {name:"新建场景"}));
+  const create = await screen.findByRole("dialog", {name:"新建场景"});
+  fireEvent.click(within(create).getByRole("button", {name:"取消"}));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(await screen.findByRole("tab", { name: "层级" }));
   expect(screen.queryByRole("tab", { name: "运行状态" })).not.toBeInTheDocument();
   fireEvent.click(within(statusBar).getByRole("button", { name: "机器人状态 · 暂无异常" }));
@@ -247,6 +236,75 @@ async function openProjectLink() {
   expect(window.location.pathname).toBe("/projects/demo-scene");
 }
 
+async function openEditorFixture() {
+  const fetcher = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => {
+    const path = String(url);
+    return Response.json(path.endsWith('/catalog') ? catalog : path.endsWith('/project') ? workspace
+      : path.endsWith('/directory') ? {projects:[{id:workspace.id}]}
+      : path.includes('/project/scenes/') ? sceneDocument : data);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  await openProjectLink();
+  return fetcher;
+}
+
+test('hierarchy keeps the scene visible when collapsed and opens actions on the focused child', async () => {
+  await openEditorFixture();
+  const hierarchy = within(await screen.findByLabelText('层级面板'));
+  expect(hierarchy.queryByRole('button', {name:/管理对象|更多操作/})).toBeNull();
+  const scene = hierarchy.getByRole('button', {name:'demo-scene'});
+  fireEvent.click(hierarchy.getByRole('button', {name:'折叠场景'}));
+  await waitFor(() => expect(hierarchy.queryByRole('list', {name:'场景对象'})).toBeNull());
+  expect(scene).toBeVisible();
+  const toggle = hierarchy.getByRole('button', {name:'展开场景'});
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(toggle);
+  const children = await hierarchy.findByRole('list', {name:'场景对象'});
+  const robot = within(children).getByRole('button', {name:'robot-a'});
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.contextMenu(scene);
+  const sceneMenu = await screen.findByRole('menu', {name:'层级操作'});
+  expect(within(sceneMenu).getByRole('menuitem', {name:'折叠层级'})).toBeInTheDocument();
+  fireEvent.keyDown(sceneMenu, {key:'Escape'});
+  await waitFor(() => expect(sceneMenu).not.toBeInTheDocument());
+  await act(async () => { robot.focus(); });
+  expect(robot).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole('tab', {name:'层级'}).closest('.flexlayout__tabset-selected')).not.toBeNull());
+  fireEvent.keyDown(robot, {key:'F10', shiftKey:true});
+  const menu = await screen.findByRole('menu', {name:'层级操作'});
+  expect(within(menu).getByRole('menuitem', {name:'重命名'})).toBeInTheDocument();
+  expect(within(menu).queryByRole('menuitem', {name:'折叠层级'})).toBeNull();
+});
+
+test('opening CAN from Debug marks it open in View until the dock tab is closed', async () => {
+  const fetcher = await openEditorFixture();
+  const tools = within(screen.getByRole('group', {name:'项目工具'}));
+  const view = async () => {
+    fireEvent.click(await tools.findByRole('button', {name:'视图'}));
+    return screen.findByRole('menu', {name:'视图'});
+  };
+  fireEvent.click(tools.getByRole('button', {name:'调试'}));
+  const debug = await screen.findByRole('menu', {name:'调试'});
+  expect(within(debug).getByRole('menuitem', {name:'运行诊断'})).toBeVisible();
+  fireEvent.keyDown(within(debug).getByRole('menuitem', {name:'电机与 CAN'}), {key:'ArrowRight'});
+  const signals = await screen.findByRole('menu', {name:'电机与 CAN'});
+  fireEvent.click(within(signals).getByRole('menuitem', {name:'CAN 监视'}));
+  const tab = await screen.findByRole('tab', {name:'CAN 监视', selected:true});
+  fireEvent.click(screen.getByRole('tab', {name:'场景视图'}));
+  await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'false'));
+  const views = await view();
+  expect(within(views).getByRole('menuitem', {name:'CAN 监视'})).toHaveAttribute('aria-description', '已打开');
+  fireEvent.keyDown(views, {key:'Escape'});
+  await waitFor(() => expect(views).not.toBeInTheDocument());
+  fireEvent.contextMenu(tab);
+  const actions = await screen.findByRole('menu', {name:'面板操作'});
+  fireEvent.click(within(actions).getByRole('menuitem', {name:'关闭'}));
+  await waitFor(() => expect(tab).not.toBeInTheDocument());
+  const closed = await view();
+  expect(within(closed).getByRole('menuitem', {name:'CAN 监视'})).toHaveAttribute('aria-description', '未打开');
+  expect(fetcher.mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true);
+});
+
 // 断连保留旧数据并禁止发送操作，恢复后允许重新提交。
 test("disconnect and reconnect preserve state", async () => {
   let online = true;
@@ -271,20 +329,16 @@ test("disconnect and reconnect preserve state", async () => {
   const start = screen.getByRole("button", {name: "启动场景"});
   await waitFor(() => expect(start).toBeEnabled());
   online = false;
-  fireEvent.click(screen.getByRole("button", { name: "项目菜单" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "刷新" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
-  );
+  fireEvent.click(screen.getByRole("button", {name:"场景"}));
+  fireEvent.click(await screen.findByRole("button", {name:"刷新项目"}));
+  await waitFor(() => expect(screen.queryByRole("dialog", {name:"场景管理"})).toBeNull());
   await screen.findByText(/连接已中断/);
   expect(within(screen.getByLabelText("场景状态栏")).getByRole("button", { name: "连接状态：未连接" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "启动场景" })).toBeDisabled();
   online = true;
-  fireEvent.click(screen.getByRole("button", { name: "项目菜单" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "刷新" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
-  );
+  fireEvent.click(screen.getByRole("button", {name:"场景"}));
+  fireEvent.click(await screen.findByRole("button", {name:"刷新项目"}));
+  await waitFor(() => expect(screen.queryByRole("dialog", {name:"场景管理"})).toBeNull());
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "启动场景" })).toBeEnabled(),
   );
@@ -300,12 +354,12 @@ test('adds scene solids with editable dimensions and mass',async()=>{
   if(init?.method==='PUT'){saved=JSON.parse(String(init.body)).document;return {...initial,revision:'r2',document:saved};}
   return initial;
  }}));vi.stubGlobal('fetch',fetcher);await openProjectLink();
- fireEvent.click(await screen.findByRole('button',{name:'添加'}));fireEvent.click(await screen.findByRole('menuitem',{name:'物体'}));fireEvent.click(await screen.findByRole('menuitem',{name:'箱体'}));
+ fireEvent.click(await screen.findByRole('button',{name:'添加'}));fireEvent.click(await screen.findByRole('menuitem',{name:'箱体'}));
  await screen.findByLabelText('物体标识');expect(screen.getByLabelText('物体标识')).toHaveValue('box-1');
  fireEvent.change(screen.getByLabelText('宽（m）'),{target:{value:'2'}});
  expect(within(screen.getByLabelText('场景状态栏')).getByRole('button',{name:'场景状态：未保存'})).toBeInTheDocument();
  fireEvent.click(screen.getByLabelText('固定物体'));fireEvent.change(screen.getByLabelText('质量（kg）'),{target:{value:'5'}});
- fireEvent.click(screen.getByRole('button',{name:'项目菜单'}));fireEvent.click(await screen.findByRole('menuitem',{name:'保存场景'}));
+ fireEvent.click(screen.getByRole('button',{name:'保存场景'}));
  await waitFor(()=>expect(saved?.objects?.[0]).toMatchObject({id:'box-1',geometry:{kind:'box',size_m:[2,1,1]},mass_kg:5,translation_m:[0,0,0.5]}));
  expect(saved.robots).toHaveLength(1);
  await waitFor(()=>expect(within(screen.getByLabelText('场景状态栏')).getByRole('button',{name:'场景状态：待加载'})).toBeInTheDocument());
@@ -330,12 +384,11 @@ test('selects a saved scene from the toolbar without loading runtime and protect
  expect(within(screen.getByLabelText('场景状态栏')).getByRole('button',{name:'场景状态：待加载'})).toBeInTheDocument();
  expect(writes).toEqual([]);
  fireEvent.click(screen.getByRole('button',{name:'添加'}));
- fireEvent.click(await screen.findByRole('menuitem',{name:'物体'}));
  fireEvent.click(await screen.findByRole('menuitem',{name:'箱体'}));
  fireEvent.click(trigger);
  const dirtyPicker=await screen.findByRole('dialog',{name:'场景管理'});
  expect(within(dirtyPicker).getByRole('button',{name:'demo-scene'})).toHaveAttribute('aria-disabled','true');
- expect(within(dirtyPicker).getByRole('button',{name:'添加场景'})).toHaveAttribute('aria-disabled','true');
+ expect(within(dirtyPicker).getByRole('button',{name:'新建场景'})).toHaveAttribute('aria-disabled','true');
  expect(trigger).toHaveTextContent('second');
  expect(writes).toEqual([]);
 });

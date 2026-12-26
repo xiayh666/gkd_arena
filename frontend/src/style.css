@@ -99,6 +99,114 @@ code {
   padding: 10px 16px;
   border-bottom: 1px solid #cac4d0;
 }
+.project-editor {
+  container: project / inline-size;
+}
+.project-editor .scene-toolbar {
+  padding: 8px 12px;
+  column-gap: 12px;
+  row-gap: 4px;
+  flex-shrink: 0;
+}
+.scene-toolbar .scene-identity {
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.scene-identity .project-name {
+  max-width: 144px;
+  flex-shrink: 2;
+}
+.scene-separator {
+  flex-shrink: 0;
+  color: #79747e;
+}
+.project-editor .editor-menu-button,
+.editor-tools .editor-control {
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #49454f;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.project-editor .editor-menu-button .MuiButton-endIcon {
+  margin-left: 2px;
+  margin-right: -2px;
+}
+.project-editor .editor-menu-button[aria-expanded="true"] {
+  color: #6750a4;
+  background: #e8def8;
+}
+.scene-identity .scene-selector {
+  max-width: 228px;
+  color: #1d1b20;
+  background: #e8def880;
+}
+.scene-identity .scene-selector:hover { background: #e8def8; }
+.scene-selector .MuiButton-startIcon {
+  flex-shrink: 0;
+}
+.scene-toolbar .editor-tools {
+  align-items: center;
+  gap: 2px;
+}
+.editor-tools::before {
+  content: "";
+  width: 1px;
+  height: 20px;
+  background-color: #cac4d0;
+  margin-right: 10px;
+}
+.editor-tools .editor-control {
+  gap: 7px;
+  color: #6750a4;
+}
+.scene-toolbar .editor-menu-button:hover,
+.scene-toolbar .editor-control:hover {
+  background-color: rgba(103,80,164,.08);
+}
+.scene-toolbar .MuiButtonBase-root.Mui-focusVisible {
+  outline: 2px solid #6750a4;
+  outline-offset: 1px;
+}
+.editor-toolbar .scene-run-actions {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.scene-run-actions .MuiButton-root {
+  border-radius: 8px;
+  padding-inline: 14px;
+  min-height: 34px;
+  box-shadow: none;
+  white-space: nowrap;
+}
+@container project (max-width: 960px) {
+  .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: none; }
+  .scene-toolbar .editor-control { padding: 8px; }
+  .scene-identity .project-name { max-width: 96px; }
+  .scene-identity .scene-selector { max-width: 172px; }
+}
+@container project (max-width: 785px) {
+  .project-editor .scene-toolbar { column-gap: 6px; padding-inline: 6px; }
+  .scene-identity .project-name, .scene-identity .scene-separator { display: none; }
+  .editor-tools::before { margin-right: 4px; }
+  .scene-toolbar .editor-menu-button { padding-inline: 7px; }
+}
+@container project (max-width: 655px) {
+  .scene-toolbar .editor-tools { order: 1; flex-basis: 100%; }
+  .editor-tools::before { display: none; }
+  .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: inline; }
+  .scene-toolbar .scene-identity { flex: 1 1 120px; }
+  .scene-toolbar .scene-run-actions .MuiButton-root { padding-inline: 10px; }
+}
+@container project (max-width: 340px) {
+  .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: none; }
+}
 .editor-layout {
   display: grid;
   grid-template-columns: 220px minmax(300px, 1fr) 280px;
@@ -227,9 +335,6 @@ code {
   }
   .editor-panel-body {
     max-height: 370px;
-  }
-  .editor-toolbar .MuiTypography-root {
-    flex-basis: 100%;
   }
 }
 
@@ -367,6 +472,7 @@ code {
 
 /* Match the original Material tab strip while retaining docking hit targets. */
 .editor-dock .flexlayout__tabset_tabbar_outer {
+  container: panel-tabs / inline-size;
   background: #f7f2fa;
   min-height: 40px;
   padding: 0;
@@ -385,7 +491,8 @@ code {
   position: relative;
   min-height: 40px;
   min-width: 64px;
-  padding: 10px 14px;
+  padding: 10px;
+  gap: 6px;
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -397,11 +504,23 @@ code {
   font-weight: 500;
   justify-content: center;
 }
+.editor-dock .flexlayout__tab_button_leading {
+  pointer-events: none;
+  color: currentColor;
+}
+@container panel-tabs (max-width: 254px) {
+  .editor-dock .flexlayout__tabset_tabbar_inner_tab_container:has(.flexlayout__tab_button ~ .flexlayout__tab_button) .flexlayout__tab_button_leading { display: none; }
+  .editor-dock .flexlayout__tab_button { min-width: 0; padding-inline: 8px; }
+}
+/* White marks each visible tab. Only the active group has the accent. */
 .editor-dock .flexlayout__tab_button--selected {
-  color: #6750a4;
+  color: #1d1b20;
   background: #fff;
 }
-.editor-dock .flexlayout__tab_button--selected::after {
+.editor-dock .flexlayout__tabset-selected .flexlayout__tab_button--selected {
+  color: #6750a4;
+}
+.editor-dock .flexlayout__tabset-selected .flexlayout__tab_button--selected::after {
   content: "";
   position: absolute;
   height: 2px;
@@ -660,3 +779,34 @@ html[data-robot-motion-active="true"] .MuiDrawer-docked { transition: none !impo
   .operator-host .magnet-controls > span { margin: 0; }
   .operator-host .remote-control > :first-child { flex-wrap: wrap; }
 }
+
+.scene-status-marker {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transform: translate(-50%, -115%);
+  padding: 4px 8px;
+  max-width: 180px;
+  border: 1px solid #cac4d0;
+  border-radius: 8px;
+  background: #fffbff;
+  color: #49454f;
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.scene-status-marker[hidden] { display: none; }
+.scene-status-marker > span:first-child {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.scene-status-marker > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.scene-status-marker[data-tone="healthy"] { color: #286347; }
+.scene-status-marker[data-tone="fault"] { color: #a32227; border-color: #db9294; }
+.scene-status-marker:focus-visible { outline: 2px solid #6750a4; outline-offset: 2px; }

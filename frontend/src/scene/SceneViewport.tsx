@@ -17,7 +17,18 @@ import { SceneView, type Pose } from "./scene-view";
 import type { SceneInstance, SceneObject, VisualModel, SceneWorld } from "../api";
 import {PlanView} from '../simulation/PlanView';
 import type {LiveView, SimulationFrame} from '../simulation/runtime';
+export type ViewportMarker = {
+  id: string;
+  robot: string;
+  meshes?: readonly string[];
+  label: string;
+  detail: string;
+  tone: 'healthy' | 'fault' | 'idle';
+  select: () => void;
+};
+
 interface Props {
+  markers?: readonly ViewportMarker[];
   simulation?:LiveView;
   realtime?:boolean;
   instances: SceneInstance[];
@@ -59,6 +70,7 @@ function LocalScene(props: Props) {
   const [mode, setMode] = useState<"translate" | "rotate">("translate"),
     [snap, setSnap] = useState(false),
     [error, setError] = useState("");
+  const markerElements = useRef(new Map<string, HTMLButtonElement>());
   const [follow,setFollow]=useState(false);
   const canFollow = !!props.simulation && props.instances.some(r=>r.id===props.selected);
   useEffect(() => {
@@ -102,6 +114,12 @@ function LocalScene(props: Props) {
       view.current = null;
     };
   }, [app, props.realtime, failed, worldFailed]);
+  useEffect(() => {
+    view.current?.setMarkers((props.markers ?? []).flatMap(marker => {
+      const element = markerElements.current.get(marker.id);
+      return element ? [{...marker, element}] : [];
+    }));
+  }, [app, props.realtime, props.markers]);
   // A WebGL failure is recoverable once the 2D fallback is mounted.
   useEffect(() => {
     if (error) current.current.onReady?.();
@@ -229,6 +247,18 @@ function LocalScene(props: Props) {
         }}
         onPointerDown={() => host.current?.focus()}
       >
+        {!error && <Box sx={{position:'absolute', inset:0, pointerEvents:'none', zIndex:1, overflow:'hidden'}}>
+          {props.markers?.map(marker => <button key={marker.id} type="button" hidden
+            ref={element => {
+              if (element) markerElements.current.set(marker.id, element);
+              else markerElements.current.delete(marker.id);
+            }}
+            className="scene-status-marker" data-tone={marker.tone}
+            aria-label={marker.label + ' · ' + marker.detail} title={marker.detail}
+            onPointerDown={event => event.stopPropagation()} onClick={marker.select}>
+            <span aria-hidden="true"/><span>{marker.label}</span>
+          </button>)}
+        </Box>}
         {error && <PlanView simulation={props.simulation} instances={props.instances}
           objects={props.objects??[]} field={!!props.world} selected={props.selected}
           follow={canFollow&&follow} onSelect={props.onSelect}/>}

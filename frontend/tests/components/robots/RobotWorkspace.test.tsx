@@ -23,3 +23,23 @@ test('keeps directory available after a model error',async()=>{
  await waitFor(()=>expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());expect(screen.getByText('directory')).toBeInTheDocument();expect(await screen.findByText(/机器人加载失败：资源不可用/)).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:/infantry/}));expect(screen.getByRole('progressbar')).toBeVisible();
 });
+
+test.each(['button','context'] as const)('robot card %s opens management without opening the editor',trigger=>{
+ render(<Harness/>);
+ const manage=screen.getByRole('button',{name:'管理机器人'});
+ expect(manage).toHaveAttribute('aria-description','infantry:1');
+ if (trigger==='button') fireEvent.click(manage);
+ else fireEvent.contextMenu(screen.getByRole('button',{name:/infantry/}));
+ expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+ expect(screen.getByRole('menuitem',{name:'复制为新机器人'})).toBeInTheDocument();
+ expect(screen.getByRole('menuitem',{name:'删除机器人'})).toBeInTheDocument();
+ expect(screen.queryByRole('menuitem',{name:'新建机器人'})).toBeNull();
+ expect(screen.queryByTestId('prepared-canvas')).toBeNull();
+});
+
+test('the robot directory background offers only blank creation',()=>{
+ const {container}=render(<Harness/>);
+ fireEvent.contextMenu(container.querySelector('.card-grid')!);
+ expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+ expect(screen.getByRole('menuitem',{name:'新建机器人'})).toBeInTheDocument();
+});

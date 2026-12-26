@@ -55,7 +55,10 @@ try{
  }
  const first={id:'infantry-1',position:[-3,-1,.02],yaw:.4};await pose(first.position,first.yaw);await run([first]);
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();const next={id:'infantry-1',position:[-2,-2,.02],yaw:-.7};await pose(next.position,next.yaw);
- await page.getByRole('button',{name:'添加机器人',exact:true}).click();await page.getByLabel('实例标识',{exact:true}).fill('infantry-2');const second={id:'infantry-2',position:[2,2,.02],yaw:1.2};await pose(second.position,second.yaw);await run([next,second]);
+ await page.getByRole('button',{name:'添加',exact:true}).click();
+ await page.getByRole('menuitem',{name:'机器人',exact:true}).click();
+ await page.getByRole('menu',{name:'机器人',exact:true}).locator('[data-entry-id="infantry"]').click();
+ await page.getByLabel('实例标识',{exact:true}).fill('infantry-2');const second={id:'infantry-2',position:[2,2,.02],yaw:1.2};await pose(second.position,second.yaw);await run([next,second]);
  assert.notEqual(report.runs[0].generation,report.runs[1].generation);assert.notEqual(report.runs[0].revision,report.runs[1].revision);assert.equal(report.live_pose_requests,0);report.passed=true;
  console.log(JSON.stringify(report,null,2));
 }finally{await fetch(backend+'/api/v1/scene/stop',{method:'POST'}).catch(()=>{});await browser.close();await writeFile(path.join(root,'initial-world-verification.json'),JSON.stringify(report,null,2));}
