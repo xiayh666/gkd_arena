@@ -13,6 +13,12 @@
 - 星标和「保存当前筛选」保存在本机浏览器，切换浏览器或清除站点数据会失去这些设置。历史发布从「版本记录」进入，查看清单无需切换服务器当前版本。
 - 「API 接入」支持在线调试、复制 curl、Python、JavaScript 示例和下载 OpenAPI。网页、预览器和接口定义全部内嵌，无需 CDN。
 
+## 网页应用层
+
+独立网页在 web/src/transport.ts 定义只读传输，在 web/src/repository.ts 用 Effect 编排目录、版本和分页。获取完整清单时固定第一批结果的版本，逐页检查偏移与总数。刷新失败保留同一版本的完整快照。切换版本或离开页面会取消旧查询，关闭预览会释放模型。网页不依赖 Arena 工作空间的账号、传输模块或构建目录。
+
+web/tests/unit 覆盖分页、快照复用和取消，web/tests/library.spec.ts 通过回环服务验证实际网页。两组用例由 GitHub Actions 的 resources 作业运行。
+
 ## 首次启动
 
 在可信局域网的 Linux 主机上准备 Docker 和 Compose v2。确认安装包架构与 `uname -m` 一致，x86_64 选 amd64，aarch64 选 arm64。把包和同名的 `.sha256` 文件放在一起，校验并解压到**新目录**。把下方文件名换成收到的包名。

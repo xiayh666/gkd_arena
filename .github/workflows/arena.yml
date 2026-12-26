@@ -1,7 +1,7 @@
 name: Arena CI and delivery
 on:
   push:
-    branches: [main]
+    branches: [main, 'refactor/effect']
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -17,6 +17,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_TEST_DEBUG: "0"
+  UPLOAD_DELIVERY: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
 
 jobs:
   frontend:
@@ -49,9 +50,11 @@ jobs:
       - name: Workspace integration tests
         if: "!cancelled() && steps.dependencies.outcome == 'success'"
         run: npm run test:integration -- $VITEST_REPORTERS --maxWorkers=2 --testTimeout=60000
-      - run: npm run build
+      - name: Check TypeScript and build the standalone frontend
+        if: "!cancelled() && steps.dependencies.outcome == 'success'"
+        run: npm run build
       - run: npm run build:site
-      - if: github.event_name != 'pull_request'
+      - if: env.UPLOAD_DELIVERY == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: frontend
@@ -62,7 +65,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      - if: github.event_name != 'pull_request'
+      - if: env.UPLOAD_DELIVERY == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: site-web
@@ -126,7 +129,7 @@ jobs:
           node --check deploy/site/proxy.mjs
           node --check deploy/site/artifact.mjs
           node --check services/arena-accounts/worker-loader.js
-      - if: github.event_name != 'pull_request'
+      - if: env.UPLOAD_DELIVERY == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: site-gateway
@@ -162,7 +165,7 @@ jobs:
         run: cargo test --locked -p arena-runtime --test postgres_device_models -- --ignored
       - run: cargo build --locked --release -p arena-runtime -p arena-cli --bins
       - run: target/release/arena validate --config configs/platform.json
-      - if: github.event_name != 'pull_request'
+      - if: env.UPLOAD_DELIVERY == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: backend
@@ -218,7 +221,7 @@ jobs:
           test "$(docker compose run --rm admin version)" = "$GITHUB_SHA"
       - run: python3 -m compileall -q deploy tools/package_compose.py tools/resource_store.py tools/resource_library.py
       - run: docker compose config -q && docker compose -f deploy/resources/compose.yaml config -q
-      - if: github.event_name != 'pull_request'
+      - if: env.UPLOAD_DELIVERY == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: resource-store-linux-amd64
@@ -228,6 +231,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  # Feature branches never create delivery artifacts or enter the production environment.
   deliver:
     needs: [frontend, backend, resources, services, tools]
     permissions:
@@ -243,7 +247,7 @@ jobs:
       delta-base: ${{ steps.diff.outputs.base }}
       delta-id: ${{ steps.delta.outputs.artifact-id }}
       delta-digest: ${{ steps.delta.outputs.artifact-digest }}
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

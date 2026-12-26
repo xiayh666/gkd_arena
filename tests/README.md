@@ -12,20 +12,22 @@
 | 安装器、站点打包与部署回退 | services/arena-agent、deploy/site | tests/python/agent、tests/python/site | services |
 | 资源清单、下载器和回环服务 | deploy/resources、tools | tests/python/resources | resources |
 | 账号、Agent 和资源服务 | services 下各 Go 模块 | 包内的 *_test.go | services、resources |
-| 资源库网页 | services/resource-store/web | 同目录下的 tests | resources |
+| 资源库网页的查询和版本快照 | services/resource-store/web/src | services/resource-store/web/tests/unit | resources |
+| 资源库网页的浏览器交互 | services/resource-store/web/src | services/resource-store/web/tests/library.spec.ts | resources |
 | Rust 核心、配置、存储、运行时和 CLI | crates/各 crate | 模块内的 #[cfg(test)] 与各 crate 的 tests | backend |
 
 ## 新增用例
 
 - 用最小输入复现一个行为。回归用例写出触发条件和可观察结果，覆盖失败后的状态、资源释放或数据保留。只在网络、时钟、Worker、设备等边界使用替身。
 - 前端使用 模块名.test.ts 或 组件名.test.tsx。源码导入以 @/ 开头，测试数据放在 frontend/tests/fixtures，DOM 公共配置放在 frontend/tests/setup。每个测试单独创建可变数据，结束时释放渲染树、定时器和全局替身。
+- Effect 任务在 frontend/tests/unit/core 内检查共享依赖、取消、资源释放和互斥。业务契约放在所属模块的目录。工作空间请求通过 WorkspaceTransport 提供内存替身，独立资源库通过 StoreTransport 注入只读响应。
 - Python 使用 test_模块名.py，放在 tests/python/套件名 的直接下级。每个工具套件独占一个 Python 进程，自动导入对应的 tools/套件名。CI 中空套件和缺少依赖导致的跳过都会报错。
 - Go 保留同包测试。会启动 Linux 子进程的 Agent 升级回退用例使用 integration 构建标签和临时目录。Rust 持久化用例连接 Actions 临时提供的 PostgreSQL。机器人运行时使用内存报文、匿名套接字、伪终端和临时网格测试，不接触实际设备。
 - tests/python/ci 检查已提交的用例路径和汇总计数，避免文件放错目录后仍显示成功。
 
 ## 按范围定位失败
 
-推送 main 或向 main 提交拉取请求后，可在 Actions 运行摘要中查看前端各层与 Python 各套件的通过、失败和跳过数量。具体错误见对应作业的失败步骤。以下命令与 CI 使用同一套入口。
+推送 main、refactor/effect 或向 main 提交拉取请求后，可在 Actions 运行摘要中查看前端各层与 Python 各套件的通过、失败和跳过数量。具体错误见对应作业的失败步骤。以下命令与 CI 使用同一套入口。
 
 | 范围 | 命令 |
 | --- | --- |

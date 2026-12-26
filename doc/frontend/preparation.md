@@ -2,16 +2,19 @@
 
 ## 无界面执行
 
-frontend/src/core/preparation.ts 使用 Promise 和 AbortSignal。它可以在浏览器、Worker 或测试进程中运行，不依赖 React、DOM、具体模型或下载协议。
+frontend/src/core/preparation.ts 使用 Effect。执行计划可以组合带作用域的任务，也可以接收同步回调和 Promise。它可以在浏览器、Worker 或测试进程中运行，不依赖 React、DOM、具体模型或下载协议。
 
 业务声明目标及其前置条件。执行器从目标选择所需步骤，可同时进行的步骤并行启动，同一个依赖对象在一次执行内只运行一次。执行失败或调用者取消时，其余步骤收到取消信号。下一次调用重新准备，文件缓存由资源库管理。
 
 | 接口 | 用途 |
 | --- | --- |
+| task(effect) | 声明已有的 Effect，支持在作用域内取得并持有资源 |
+| afterTask(dependencies, build) | 用前置条件的结果构造下一个 Effect |
+| resolve(target) | 返回可组合的 Effect，使用调用者的作用域 |
 | resource(run) | 接入同步操作、异步加载、任务或钩子。回调收到 AbortSignal |
 | after(dependencies, run) | 等待指定的前置步骤，按声明顺序把结果传给回调 |
 | when(check, subscribe) | 先检查状态，尚未满足时订阅变化。满足或取消时解除订阅 |
-| prepare(target, signal) | 执行目标并返回结果，检测循环依赖，处理失败和取消 |
+| prepare(target, signal) | 以 Promise 形式执行一次，返回结果前关闭作用域，适合返回纯数据 |
 
 例如，生成一份报告需要计算结果、导出开关和一个校验钩子。界面可以是按钮、命令行或自动化任务。
 
@@ -25,13 +28,26 @@ const controller = new AbortController()
 const text = await prepare(report, controller.signal)
 ```
 
+若要持有资源直到使用结束，把业务操作和 resolve 放进同一个作用域。示例中的 connect 返回带 close 方法的连接，read 返回 Promise。
+
+```ts
+const connection = task(Effect.acquireRelease(
+  fromPromise(signal => connect(signal)),
+  handle => Effect.sync(() => handle.close())
+))
+const useConnection = Effect.scoped(Effect.gen(function*() {
+  const handle = yield* resolve(connection)
+  return yield* fromPromise(signal => handle.read(signal))
+}))
+```
+
 when 在第一次满足条件时完成。持续授权、设备租约和安全联锁必须在使用期间另行检查。取消可以阻止新的步骤开始。已经发出的请求需要将 signal 传到底层才能停止，已经发生的写操作不会自动撤回。执行器不会自动重试写入或硬件指令。
 
 ## 界面接入
 
-frontend/src/ui/usePreparedView.ts 管理一次打开操作。业务计划给出 content 和 ready。content 满足后挂载真实组件，ready 满足后才进入并显示。首帧属于 ready，不能放进 content 的依赖，否则组件等待自己挂载后才能发出的事件。
+frontend/src/core/activation.ts 提供与界面无关的 activate。它向计划提供一个代表首帧的资源，通过 Deferred 接收就绪通知。frontend/src/ui/usePreparedView.ts 将一次打开操作绑定到路由与组件寿命。业务计划给出 content 和 ready。content 满足后挂载真实组件，ready 满足后才进入并显示。首帧属于 ready，不能放进 content 的依赖，否则组件等待自己挂载后才能发出的事件。
 
-frontend/src/ui/PreparedView.tsx 在等待期间保留真实布局尺寸，隐藏内容并禁用交互。下载对话框挂到独立的弹框层。点击卡片时目录保留到就绪，直接链接和刷新时保留请求地址并提供返回操作。相同目标进入后继续使用已挂载的组件。换目标或离开时，旧回调失效。
+frontend/src/ui/PreparedView.tsx 在等待期间保留真实布局尺寸，隐藏内容并禁用交互。下载对话框挂到独立的弹框层。点击卡片时目录保留到就绪，直接链接和刷新时保留请求地址并提供返回操作。相同目标进入后继续使用已挂载的组件。换目标或离开时，旧回调失效，作用域内取得的资源按相反顺序释放。其余任务入口见 doc/frontend/effect.md。
 
 | 入口 | 准备内容 | 显示条件 |
 | --- | --- | --- |

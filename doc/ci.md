@@ -18,7 +18,7 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 
 ## 自动化测试
 
-每次 main 推送和提交给 main 的合并请求都自动运行仓库测试，手动运行工作流也会执行。测试失败会阻止打包与部署。测试数据和临时密钥在 GitHub 执行器上生成，无需生产环境密钥、用户账号、模型库或真实设备。
+推送 main、refactor/effect 或向 main 提交合并请求时自动运行仓库测试，手动运行工作流也会执行。refactor/effect 只运行五组检查，不上传交付制品，不执行 deliver、deploy 或 release。测试失败会阻止打包与部署。测试数据和临时密钥在 GitHub 执行器上生成，无需生产环境密钥、用户账号、模型库或真实设备。
 
 前端与 Python 测试按组写入 Actions 运行摘要。所有自动检查的路径和单独运行方法见 tests/README.md。deliver 等待 frontend、backend、tools、services、resources 五个作业全部成功。
 
@@ -42,13 +42,13 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 
 ## 普通应用组件
 
-向 main 提交、提交以 main 为目标的合并请求，或在 Actions 中手动运行 Arena CI and delivery 会触发检查。普通分支通过合并请求验证。拉取请求仅执行只读检查，不发布产物。
+除 main 和 refactor/effect 的自动检查外，普通分支可通过合并请求或手动运行 Arena CI and delivery 验证。拉取请求仅执行只读检查，不发布产物。
 
 - 前端使用锁定依赖执行 TypeScript、Vite 和 Vitest。
 - Rust 执行配置、设备、存储、核心、CLI、应用与机器人运行时单元测试及临时 PostgreSQL 16 设备持久化测试。机器人运行时覆盖 CAN 监视、模拟串口、反馈超时、传感器和碰撞几何，完整私有网格的两项比对单独保留。只使用本次作业创建的服务，不连接现有数据库。
 - 资源服务单独构建 React 和 Material UI 网页，执行 Go 格式检查、静态分析、竞态测试和三份 Compose 校验。使用纯程序包内的真实服务在回环地址运行 Playwright、Python 下载器和清单转换测试。测试样例在临时目录生成，CI 不需要真实模型或一体机连接。
 
-全部通过后，main 和手动运行会生成保留 14 天的 arena-linux-x86_64 组件包。在 Actions 对应运行的 Artifacts 中下载，解压外层文件后校验。
+全部通过后，main 和 v 开头的版本标签会生成保留 14 天的 arena-linux-x86_64 组件包。在 Actions 对应运行的 Artifacts 中下载，解压外层文件后校验。
 
 ```bash
 sha256sum -c SHA256SUMS
@@ -59,7 +59,7 @@ bin 下有 arena 和 arena-runtime。frontend/dist 包含网页入口和编译�
 
 ## 一体机独立产物
 
-资源任务通过后，非拉取请求构建另生成保留 14 天的 `resource-store-linux-amd64`。它使用提交 SHA 作为程序版本，带内置网页、管理命令、systemd 用户服务模板和离线 Compose 构建文件。程序包中数据目录为空，模型和历史清单由资源管理员单独维护。下载并解压 Actions 外层压缩包后执行下列命令。
+资源任务通过后，main 和 v 开头的版本标签另生成保留 14 天的 `resource-store-linux-amd64`。它使用提交 SHA 作为程序版本，带内置网页、管理命令、systemd 用户服务模板和离线 Compose 构建文件。程序包中数据目录为空，模型和历史清单由资源管理员单独维护。下载并解压 Actions 外层压缩包后执行下列命令。
 
 ```bash
 sha256sum -c resource-store-linux-amd64.tar.gz.sha256
