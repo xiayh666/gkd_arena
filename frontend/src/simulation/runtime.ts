@@ -247,6 +247,9 @@ export class BrowserSimulation implements LiveView {
       throw Error('程序与当前实例不匹配');
     await this.call(instance,nav?'navigation-program':'program',action,
       signal ? AbortSignal.any([signal, AbortSignal.timeout(2500)]) : AbortSignal.timeout(2500));
+    // The request may have been acknowledged just before the owner retired.
+    signal?.throwIfAborted();
+    if (this.closed) throw Error('仿真已停止');
     const program = this.programs.get(instance);
     if (program && action==='restart') ++program[nav?'navigationRestarts':'restarts'];
     this.change();

@@ -1,5 +1,6 @@
 import * as Effect from 'effect/Effect';
-import {fromPromise, observe, withDeadline} from '../core/tasks';
+import {TaskSlot} from '../core/TaskSlot';
+import {fromPromise, withDeadline} from '../core/tasks';
 import {workspaceResponse} from '../downloads/workspace';
 import type {AgentEvent,AgentLink} from './agent';
 import {validFrame,type Frame} from './can';
@@ -19,20 +20,18 @@ export function validBatch(data:Batch,previous:number){
 // cursor are part of every request; two readers never steal frames from each other.
 export class SimulationLink implements CaptureLink {
   private listeners=new Set<(e:AgentEvent)=>void>();
-  private pending?: () => void;
+  private readonly pending = new TaskSlot();
   constructor(readonly target?:SimTarget,private readonly response=workspaceResponse){}
   listen=(fn:(e:AgentEvent)=>void)=>{this.listeners.add(fn);return ()=>{this.listeners.delete(fn);};};
   private emit(e:AgentEvent){for(const listener of this.listeners)listener(e);}
   send:AgentLink['send']=message=>{
     if(message instanceof Uint8Array)return false;
     if(message.type==='can.stop'){
-      this.pending?.(); this.pending = undefined; return true;
+      this.pending.cancel(); return true;
     }
-    if(message.type!=='can.start'||!this.target||this.pending||message.buses.some(b=>!this.target?.buses.includes(b)))return false;
-    this.pending = observe(this.capture(this.target, message.buses), {
-      success: () => { this.pending = undefined; },
+    if(message.type!=='can.start'||!this.target||this.pending.busy||message.buses.some(b=>!this.target?.buses.includes(b)))return false;
+    void this.pending.start(this.capture(this.target, message.buses), {
       failure: () => {
-        this.pending = undefined;
         this.emit({type:'can', state:this.response === workspaceResponse ? 'simulation_failed' : 'browser_failed'});
       },
     });

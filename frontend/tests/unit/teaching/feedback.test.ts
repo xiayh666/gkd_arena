@@ -16,3 +16,26 @@ test('simulated attachment must be explicitly reported, with no invented velocit
     both:false, velocity:null, q:[[0,1,2,3], [0,1,2,3]],
   });
 });
+
+test('bench feedback requires four joint values and keeps optional axis measurements intact', async () => {
+  const read = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('unexpected bench request'));
+  try {
+    const joints = [0,1,1,0];
+    const state = {joints, velocities:null, speed:.1, maxSpeed:2, acceleration:.4, minAcceleration:.1, maxAcceleration:1.2,
+      raw:joints, shifts:joints, axes:axes.map(name => ({name, min_rad:-2, max_rad:2, plan_min_rad:-1, plan_max_rad:1,
+        encoder_scale:1, encoder_offset_rad:0}))};
+    read.mockResolvedValueOnce(Response.json(state))
+      .mockResolvedValueOnce(Response.json({...state, raw:[0]}))
+      .mockResolvedValueOnce(Response.json({...state, joints:[0,1,1]}))
+      .mockResolvedValueOnce(Response.json({...state, velocities:[0,0,0,0,0]}));
+    const simulation = vi.fn();
+    const task = teachingFeedback(simulation, 'fixture', true);
+    await expect(run(task)).resolves.toMatchObject({measured:state});
+    await expect(run(task)).resolves.toMatchObject({measured:undefined});
+    await expect(run(task)).rejects.toThrow('台架反馈无效');
+    await expect(run(task)).rejects.toThrow('台架反馈无效');
+    expect(simulation).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+  }
+});

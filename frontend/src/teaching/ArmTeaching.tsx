@@ -1,10 +1,12 @@
+import * as Effect from 'effect/Effect';
+import {poll} from '../core/tasks';
 import {useScoped} from '../ui/useScoped';
 import {benchPost, motionSettings, openBench} from './bench';
 import {sample as watchSamples} from '../core/sampling';
 import {axes, teachingFeedback, type Calibration} from './feedback';
 import {workspaceResponse} from '../downloads/workspace';
 import {headGoal,headPose,seat} from './heavy-head';
-import {useEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Box,Button,Switch,Stack,Typography,Dialog,IconButton,ToggleButtonGroup,ToggleButton} from '@mui/material';
 import {Crosshair,RotateCcw,Move3d,Rotate3d,Play,Square,X,ChevronDown,ChevronUp} from 'lucide-react';
 import {Euler,Quaternion,Vector3} from 'three';
@@ -119,12 +121,14 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   ? openBench(benchPost, {busy:setBusy, lost:() => setSample(null)}) : undefined, [real]);
  const stamp=useRef(0);
  const stop=(message='已停止')=>{run.current=null;setRunning(false);setStatus(message);};
- useEffect(()=>{
-  if(!enabled){
-   setSample(null);setSimVelocity(null);
-   lockRef.current=null;setLock(null);setPairPreview(null);
-   return;
-  }
+ useLayoutEffect(()=>{
+  // Targets and grasp geometry belong to a specific feedback source.
+  stamp.current=0;
+  setSample(null);setSimVelocity(null);
+  lockRef.current=null;setLock(null);setPairPreview(null);
+  setPlan(null);setRunning(false);setStatus('');
+  setFeedback(null);setAlignment(null);setMotion(null);setCalibration(null);
+  if(!enabled)return;
   const cancel = watchSamples({
    interval: 80, timeout: 220,
    read: teachingFeedback(response, robot, real),
@@ -201,7 +205,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
  const relative=lock&&sample?closure(sample,lock):null;
  const latest=useRef(sample);latest.current=sample;
  const [preview,setPreview]=useState<ReturnType<typeof route>|null>(null);
- useEffect(()=>{
+ useScoped(()=>{
   setPreview(null);setPairPreview(null);
   if(!plan||locked||!reachable||!sample)return;
   let last:number[]|null=null;
@@ -223,9 +227,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
     }
    }else setPreview(teachingRoute(current[side],solution,side,current[1-side]));
   };
-  const timer=window.setTimeout(refresh,75);
-  const updates=window.setInterval(refresh,500);
-  return ()=>{clearTimeout(timer);clearInterval(updates);};
+  return Effect.delay(poll(Effect.sync(refresh),500),75);
  },[plan,locked,reachable,side,!!sample,lock,gain]);
  const move=(next:Pose)=>{
   if(locked)return;

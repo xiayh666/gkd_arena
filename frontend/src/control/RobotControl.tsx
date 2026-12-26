@@ -35,8 +35,9 @@ export default function RobotControl({
  const [magnetMask,setMagnetMask]=useState(0),magnetRef=useRef(0);
  const setMagnets=(value:number)=>{magnetRef.current=value;setMagnetMask(value);focusPanel();};
  const [magnetStatus,setMagnetStatus]=useState<Record<string,{powered:boolean;aligned:boolean;attached:boolean}>>({});
- useEffect(() => {
-  if (!magnetsEnabled || !enabled) { setMagnetStatus({}); return; }
+ useLayoutEffect(() => {
+  setMagnetStatus({});
+  if (!magnetsEnabled || !enabled) return;
   return sample<typeof magnetStatus>({
    interval: 250, timeout: 1500,
    read: magnetFeedback(response, robot),
@@ -61,13 +62,17 @@ export default function RobotControl({
  const release = useRef<() => void>();
  const session=useRef<RemoteState|null>(null),held=useRef(new Set<string>()),epoch=useRef(0),alive=useRef(true),panel=useRef<HTMLDivElement>(null);
  const send = useMemo(() => remoteClient(response, robot, receiver), [response, robot, receiver]);
+ const resetPanel=useCallback(()=>{
+  setConnected(false);setClaiming(false);setGesture('idle');
+  setMagnetMask(0);setPressed(current=>current.length?[]:current);
+ },[]);
  const stop=useCallback(()=>{
-  teaching.current=null;magnetRef.current=0;if(alive.current)setMagnetMask(0);
-  epoch.current++;sources.current.clear();held.current.clear();if(alive.current)setPressed([]);session.current=null;
+  teaching.current=null;magnetRef.current=0;
+  epoch.current++;sources.current.clear();held.current.clear();session.current=null;
   release.current?.();
   release.current = undefined;
-  if(alive.current){setConnected(false);setClaiming(false);setGesture('idle');}
- },[send]);
+  if(alive.current)resetPanel();
+ },[resetPanel]);
  // Moving between docks clears held keys and any active trajectory. Viewing
  // two surfaces for the same receiver never creates another control loop.
  function selectSurface(teach:boolean){
@@ -81,27 +86,32 @@ export default function RobotControl({
  useLayoutEffect(()=>{selectSurface(teachingVisible);},[teachingVisible,remoteVisible]);
  useLayoutEffect(() => lifetime(Effect.gen(function*() {
   alive.current = true;
+  // The same mounted panel may now address a different receiver or run.
+  resetPanel();
+  setInterrupted(false);
   yield* Effect.addFinalizer(() => Effect.sync(() => { alive.current = false; stop(); }));
   yield* listen(window, 'blur', stop);
   yield* listen(window, 'pagehide', stop);
   yield* listen(document, 'visibilitychange', () => { if (document.hidden) stop(); });
- })), [stop]);
+ })), [send, stop, resetPanel]);
  useLayoutEffect(()=>{if(!enabled)stop();},[enabled,stop]);
  function connect() {
   if (!enabled || claiming || session.current || release.current) return;
   const currentEpoch = ++epoch.current;
+  const active = () => epoch.current === currentEpoch && alive.current;
   setInterrupted(false);
   setClaiming(true);
   const sessionTask = Effect.scoped(remoteSession(send, {
    ready(current) {
-    if (epoch.current !== currentEpoch || !alive.current) return;
+    if (!active()) return;
     session.current = current;
     setConnected(true);
     setClaiming(false);
     unlock();
    },
-   gesture: setGesture,
+   gesture(value) { if (active()) setGesture(value); },
    failed(message) {
+    if (!active()) return;
     stop();
     if (message) notify(message, 'error');
     else setInterrupted(true);
@@ -137,7 +147,7 @@ export default function RobotControl({
   release.current = observe(sessionTask, {
    success: () => {},
    failure(error) {
-    if (epoch.current !== currentEpoch || !alive.current) return;
+    if (!active()) return;
     release.current = undefined;
     setClaiming(false);
     if (timedOut(error)) setInterrupted(true);

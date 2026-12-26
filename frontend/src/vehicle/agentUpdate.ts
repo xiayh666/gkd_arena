@@ -104,9 +104,12 @@ export function sendRelease(link:Transport,release:AgentRelease,bytes:Uint8Array
       if(sent===0?event.state!=='receiving':(event.state!=='progress'||event.bytes!==sent))
         return finish(Error('传输确认偏移不匹配，已停止更新。'));
       report({step:'upload',fraction:sent/bytes.byteLength});
+      // A progress observer can synchronously cancel or close this link.
+      if(done)return;
       if(sent===bytes.byteLength){
-        committed=true;
         report({step:'commit'});
+        if(done)return;
+        committed=true;
         send({type:'update.commit'});
       }else{
         const start=sent;

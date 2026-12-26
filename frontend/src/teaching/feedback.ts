@@ -7,7 +7,8 @@ import {encoderVelocity} from './heavy-limits';
 
 export const axes = ['base','shoulder','elbow','wrist'];
 const number = S.Finite;
-const four = list(number).check(S.makeFilter<number[]>(values => values.length === 4));
+const axisCount = S.isBetweenLength(axes.length, axes.length);
+const four = list(number).check(axisCount);
 const magnet = S.Struct({enabled:S.Boolean, nm:number});
 const calibration = S.Struct({
   message:S.optional(S.String), rows:list(list(number)), enabled:S.optional(S.Boolean),
@@ -34,7 +35,7 @@ const measured = S.is(S.Struct({
   axes:list(S.Struct({
     name:S.String, min_rad:number, max_rad:number, plan_min_rad:number, plan_max_rad:number,
     encoder_scale:number, encoder_offset_rad:number, soft_limits_rad:S.optional(list(number)),
-  })).check(S.makeFilter(values => values.length === 4)),
+  })).check(axisCount),
   raw:four, shifts:four,
 }));
 const joints = feedback(S.Record(S.String, S.Unknown), '关节反馈不可用');

@@ -135,6 +135,21 @@ test('a replacement scene rejects pending requests and cannot reuse the old CAN 
   expect(workers[1].postMessage).toHaveBeenCalledTimes(1);
 });
 
+test.each(['stop', 'cancel'])('a restart acknowledged just before %s cannot publish a stale count', async reason => {
+  const { result } = open();
+  act(() => { result.current.start(); });
+  workers[0].firstFrame();
+  const run = result.current.session!;
+  const controller = new AbortController();
+  const request = run.program('robots/infantry-1/programs/roboctrl/restart', controller.signal);
+  const { seq } = workers[0].postMessage.mock.calls.at(-1)![0];
+  workers[0].emit({ seq, result: {} });
+  if (reason === 'stop') act(() => result.current.stop());
+  else controller.abort(Error('cancelled'));
+  await expect(request).rejects.toThrow(reason === 'stop' ? '仿真已停止' : 'cancelled');
+  expect(run.scene.robots[0].programs[0].restart_count).toBe(0);
+});
+
 test('a paused run rejects drive commands while keeping its worker alive until stopped', async () => {
   const { result } = open();
   act(() => { result.current.start(); });

@@ -60,6 +60,29 @@ test('cancelling while waiting for the lease never sends a frame',async()=>{
  reply(Response.json({lease:'late'}));
  await waitFor(()=>expect(calls).toEqual(['claim','release']));
 });
+test('switching robots during admission leaves the new panel idle and releases only the original lease',async()=>{
+ const calls:string[]=[];
+ let reply!:(r:Response)=>void;
+ vi.spyOn(globalThis,'fetch').mockImplementation(async(url,options)=>{
+  const {action}=JSON.parse(String(options?.body));
+  calls.push(action+' '+String(url));
+  if(action==='claim')return new Promise<Response>(resolve=>{reply=resolve});
+  return Response.json({});
+ });
+ const panel=(robot:string)=><RobotControl robot={robot} receiver="operator" enabled/>;
+ const view=render(panel('first'));
+ fireEvent.click(screen.getByRole('button',{name:'发送解锁手势'}));
+ expect(screen.getByRole('button',{name:'发送解锁手势'})).toBeDisabled();
+ view.rerender(panel('second'));
+ expect(screen.getByRole('button',{name:'发送解锁手势'})).toBeEnabled();
+ expect(screen.queryByRole('button',{name:'释放操控'})).toBeNull();
+ reply(Response.json({lease:'late'}));
+ await waitFor(()=>expect(calls).toEqual([
+  expect.stringMatching(/^claim .*\/robots\/first\/remotes\/operator$/),
+  expect.stringMatching(/^release .*\/robots\/first\/remotes\/operator$/),
+ ]));
+ expect(screen.getByText('待解锁')).toBeVisible();
+});
 // 按键松开归中；面板卸载释放租约，不能在后台继续输入。
 test('clears movement on keyup and releases on unmount',async()=>{
  const {calls,view}=setup();await unlock();

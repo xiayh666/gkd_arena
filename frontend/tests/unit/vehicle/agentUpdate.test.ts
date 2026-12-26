@@ -99,6 +99,19 @@ test('busy, early restart, wrong offsets, lost connections and cancellation do n
   }
 });
 
+test.each(['first','last','commit'])('synchronous cancellation on %s progress cannot send another write',async point=>{
+  const link=transport(),controller=new AbortController();
+  const job=sendRelease(link,target,new Uint8Array(3),controller.signal,status=>{
+    if(point==='commit'?status.step==='commit':status.fraction===(point==='first'?0:1))
+      controller.abort();
+  });
+  link.update('receiving');
+  link.update('progress',3);
+  await expect(job).rejects.toThrow('已取消传输');
+  expect(link.send).toHaveBeenCalledTimes(point==='first'?1:2);
+  expect(link.pending()).toBe(0);
+});
+
 test('commit is never replayed after a disconnect or timeout',async()=>{
   vi.useFakeTimers();
   for(const disconnect of [true,false]){

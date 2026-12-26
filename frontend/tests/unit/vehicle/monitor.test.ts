@@ -13,7 +13,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function fixture(accept = true) {
+function fixture(accept = true, response = 'connected') {
   let listener: ((event: AgentEvent) => void) | undefined;
   const events = new EventTarget();
   const sent: string[] = [];
@@ -22,7 +22,7 @@ function fixture(accept = true) {
     send(msg) {
       if (msg instanceof Uint8Array) throw Error('unexpected binary frame');
       sent.push(msg.type);
-      if (msg.type === 'can.start' && accept) listener?.({type:'can', state:'connected'});
+      if (msg.type === 'can.start' && accept) listener?.({type:'can', state:response});
       if (msg.type === 'can.stop') listener?.({type:'can', state:'stopped'});
       return accept;
     },
@@ -82,6 +82,18 @@ test.each([[3, 1, 'can0'], [2, 0, 'can0'], [2, 1, 'can1']] as const)(
     expect(m.view().snapshot.total).toBe(0);
   },
 );
+
+test('a synchronous capture failure ends playback just like an asynchronous failure', async () => {
+  const m = fixture(true, 'browser_failed');
+  await m.port.openLog({name:'record', size:48, text:async () => '(0.000000) can0 001#AB\n(1.000000) can0 001#CD'});
+  m.port.togglePlay();
+  expect(m.view().playing).toBe(true);
+  m.port.connect(['can0']);
+  expect(m.view()).toMatchObject({state:'stopped', playing:false, cursor:0, error:expect.stringContaining('仿真已中断')});
+  expect(m.view().record).toBeUndefined();
+  m.port.togglePlay();
+  expect(m.view().playing).toBe(false);
+});
 
 test('only the latest log can publish, and backward seeking rebuilds a bounded trace', async () => {
   const m = fixture();

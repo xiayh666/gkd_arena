@@ -66,7 +66,8 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
     stream = held = undefined;
     timer(Effect.void);
     if (requestStop) link.send({type:'can.stop'});
-    update({state:'stopped', paused:false, snapshot:trace.snapshot(performance.now()), error:reason});
+    update({state:'stopped', paused:false, playing:false, record:undefined, cursor:0,
+      snapshot:trace.snapshot(performance.now()), error:reason});
   }
   const stop = () => finish('', true);
   function receive(packet: AgentEvent) {
