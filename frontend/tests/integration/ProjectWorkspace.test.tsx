@@ -126,10 +126,12 @@ test('a direct link waits for the restored scene and never pushes the same route
   fetcher.mockResolvedValueOnce({ok:true,json:async () => ({
     ...workspace, id:'heavy', scenes:[...workspace.scenes,{...workspace.scenes[0],key:'saved'}],
   })});
+  fetcher.mockResolvedValueOnce({ok:true,json:async () => ({...sceneDocument, key:'saved'})});
   render(<Harness route="heavy"/>);
   expect(screen.getByRole('progressbar',{name:'正在加载项目'})).toBeVisible();
   const canvas = await screen.findByTestId('canvas-heavy');
   expect(fetcher.mock.calls[1][0]).toBe('/api/v1/projects/heavy/scenes/saved');
+  expect(state.editor?.initial.saved.key).toBe('saved');
   expect(canvas).not.toBeVisible();
   const preparation = state.editor!.preparation!;
   await act(async () => { preparation.onReady(); });
