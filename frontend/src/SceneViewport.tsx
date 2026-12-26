@@ -237,9 +237,6 @@ function LiveReadout({simulation,selected}:{simulation:LiveView;selected:string|
   const pose=frame?.poses.find(row=>row.id===selected);
   return <Stack direction="row" sx={{alignItems:'center',gap:1.5,flexWrap:'wrap',fontVariantNumeric:'tabular-nums',
     fontSize:12.5,flex:1,color:'text.secondary'}}>
-    <Box component="span" sx={{fontWeight:600,color:frame?.paused?'warning.main':'primary.main'}}>
-      MuJoCo · {frame?frame.paused?'已暂停':(frame.ms/1000).toFixed(1)+' s':'正在加载'}
-    </Box>
     {pose && <span aria-label="仿真位置">{'XYZ  '+pose.base.slice(0,3).map(x=>x.toFixed(3)).join('  ')+' m'}</span>}
     {pose?.q && <Box component="span" sx={{color:pose.enabled?'success.main':'text.secondary'}}>
       {pose.program?pose.initializing?'云台回中':pose.enabled?'电控已使能':'待解锁':'电控已停止'}

@@ -9,8 +9,13 @@
     "lidar": "fab8fa23d074d8c9"
   },
   "workers": {
-    "mujoco": "a160547ff4732c21880fbb762b526e6a8150d2c921f72b1673e0787112f32d18",
-    "navigation": "3d57848fc6b40a4aa31b1bf75d99062c0ebcbacf60fdda2216fa83f76fb22f2c",
+    "mujoco": "d7529a2f03d826044bec6f69b99182b0e1174281e28a1082408b3d6964b2a245",
+    "navigation": "815edfd0afd095bc0276b653c7f78a1733884b93b7d7f0a61997166682bd95d2",
     "planner": "3a22ef2f5c82518ba20189bca6a41091f2d1e1a1825e9cc7984873fe7854f95d"
+  },
+  "sizes": {
+    "mujoco": 11272316,
+    "navigation": 855987,
+    "planner": 32656537
   }
 }

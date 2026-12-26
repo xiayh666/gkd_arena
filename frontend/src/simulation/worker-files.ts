@@ -13,3 +13,10 @@ const manifest = import.meta.glob<Controllers>('./generated/controllers.json', {
 });
 export const controllers: Controllers | undefined = Object.values(manifest)[0];
 export const workerURL = (name: string) => local['./generated/arena-' + name + '.js'] ?? '';
+
+// Standalone builds include the workers locally.
+export class ProjectModules {
+  createWorker(){return new Worker(workerURL('mujoco'),{name:'Arena · MuJoCo'});}
+  prepareNavigation(){}
+  close(){}
+}

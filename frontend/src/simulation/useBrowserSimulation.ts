@@ -1,14 +1,17 @@
 import {useLayoutEffect, useReducer, useRef, useState} from 'react';
 import type {Catalog, SceneDocument, SceneDraft, Status, Workspace} from '../api';
 import {useNotifications} from '../notifications';
-import {browserWorker} from './engine';
+import {browserWorker,ProjectModules} from './engine';
 import {browserDocument, BrowserSimulation} from './runtime';
 
 type Editor = {draft:SceneDraft|null; saved:SceneDocument|null; workspace:Workspace|null};
 
-export function useBrowserSimulation(editor:Editor,catalog:Catalog|null) {
+export function useBrowserSimulation(editor:Editor,catalog:Catalog|null,enabled:boolean) {
   const [session,setSession] = useState<BrowserSimulation>();
   const active = useRef<BrowserSimulation>();
+  const idle = useRef<Worker>();
+  const modules = useRef<ProjectModules>();
+  const project = ()=>modules.current ??= new ProjectModules();
   const notify = useNotifications();
   const [,update] = useReducer(n=>n+1,0);
   const {draft,saved,workspace} = editor;
@@ -20,18 +23,73 @@ export function useBrowserSimulation(editor:Editor,catalog:Catalog|null) {
   // Never mutate or persist the source pose while the worker is running.
   // A replacement document or a different project retires the entire run.
   useLayoutEffect(()=>{
-    if (active.current) stop();
+    setSession(undefined);
     return ()=>{
       active.current?.close();
       active.current=undefined;
     };
-  },[draft,workspace?.id,saved?.key]);
+  },[enabled,draft,workspace?.id,saved?.key]);
+  useLayoutEffect(()=>{
+    const clear = ()=>{
+      modules.current?.close();
+      modules.current=undefined;
+    };
+    window.addEventListener('pagehide',clear);
+    return ()=>{window.removeEventListener('pagehide',clear);clear();};
+  },[enabled]);
+  useLayoutEffect(()=>{
+    if(!enabled || !browserWorker || typeof Worker==='undefined' || session)return;
+    let mounted = true;
+    const discard = ()=>{
+      idle.current?.terminate();
+      idle.current=undefined;
+    };
+    const prepare = ()=>{
+      if(!mounted || idle.current || active.current)return;
+      try {
+        const worker = idle.current = project().createWorker();
+        // An optional preload may fail offline. A click retries normally
+        // and reports any error through BrowserSimulation.
+        const retire = ()=>{if(idle.current===worker)discard();};
+        worker.onerror = event=>{event.preventDefault();retire();};
+        worker.onmessageerror = retire;
+        worker.onmessage = ({data})=>{if(data.type==='error')retire();};
+      } catch {discard();}
+    };
+    queueMicrotask(prepare);
+    window.addEventListener('pagehide',discard);
+    window.addEventListener('pageshow',prepare);
+    return ()=>{
+      mounted=false;
+      window.removeEventListener('pagehide',discard);
+      window.removeEventListener('pageshow',prepare);
+      discard();
+    };
+  },[enabled,session]);
+  useLayoutEffect(()=>{
+    if(!enabled || session || !browserWorker || !saved || !draft || !workspace || !catalog)return;
+    const timer = window.setTimeout(()=>{
+      if(!idle.current)return;
+      try {
+        const input = browserDocument({...saved,document:draft},workspace,catalog);
+        idle.current.postMessage({type:'prepare',document:input.document});
+        if(input.document.robots.some(r=>r.lidar && r.programs.includes('navigation')))
+          project().prepareNavigation();
+      } catch { /* Validate again and show errors only when starting. */ }
+    },80);
+    return ()=>clearTimeout(timer);
+  },[enabled,session,saved,draft,workspace,catalog]);
+  const takeWorker = ()=>{
+    const worker = idle.current ?? project().createWorker();
+    idle.current=undefined;
+    return worker;
+  };
   const start = ()=>{
-    if (!draft || !workspace || !saved || !catalog || !browserWorker) return;
+    if (!enabled || !draft || !workspace || !saved || !catalog || !browserWorker) return;
     if (active.current && !active.current.closed) return;
     try {
       const input = browserDocument({...saved,document:draft},workspace,catalog);
-      const simulation = new BrowserSimulation(browserWorker,input,()=>{
+      const simulation = new BrowserSimulation(takeWorker,input,()=>{
         if (active.current===simulation) update();
       },message=>notify(message,'error'));
       active.current = simulation;

@@ -2,9 +2,13 @@
 
 ## 正式站
 
-推送 main 或在 main 手动运行 Arena CI and delivery。GitHub 托管执行器并行检查前端、Rust、独立资源服务、账号网关、Arena Agent 和发布接收程序。全部成功后，deliver 打包，deploy 用 SSH 将同一份制品部署到 https://arena.xiayh.com.cn 。在 Actions 和 Environments → production 可以查看记录。拉取请求和标签都不能部署正式站。标签继续发布独立的版本包。
+推送 main 或在 main 手动运行 Arena CI and delivery。GitHub 托管执行器并行检查前端、Rust、独立资源服务、账号网关、Arena Agent 和发布接收程序。全部成功后，deliver 打包，deploy 通过受限 SSH 通知 https://arena.xiayh.com.cn 的源站取用制品。在 Actions 和 Environments → production 可以查看记录。拉取请求和标签都不能部署正式站。标签继续发布独立的版本包。
 
 站点包 arena-site-<提交号>.tar.gz 含托管网页、账号程序、Rust 服务、提交号、资源目录摘要及仿真版本清单。包在 GitHub 保留 14 天，任何人都可下载。包中不包含用户数据、实际模型、电控、导航程序、服务密码和个人密钥。资源库与独立 Resource Store 不随主站升级。CI 会构建和测试车载 Agent，不会向车辆发出升级或控制指令。
+
+deliver 同时生成 arena-web-<提交号>.tar.gz，只含网页和校验清单。源站两个程序与本次完整包的 SHA-256 都相同时，采用这个小包。源站在切换前重新比对受验证清单中的摘要，程序已变化就中止。其他情况使用完整包。
+
+deploy 通过 GitHub API 获取该制品的短期下载地址，只经受限 SSH 标准输入发送。源站直接从 GitHub Actions 的制品存储下载，限制域名、大小和时间，禁止重定向。GitHub 的工作流令牌不离开执行器。只有直取不可用且尚未验证和激活时，才改用 SSH 传输相同制品。校验或激活失败时不会自动重放。Actions 日志提供传输方式、字节数和秒数，不记录下载地址。
 
 SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接独立服务。发布密钥不能打开终端或转发端口。站点通过 GitHub 公共 API 核对仓库、工作流编号、推送事件、main 最新提交、测试结果、产物编号及 SHA-256。文件类型、路径、大小、资源及私有模块校验均通过后才开始替换。互斥锁避免并发升级。原生场景正在运行时禁止更换运行服务。
 
@@ -15,7 +19,7 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 1. 确认站点模板、账号、工作空间、隧道和资源库已经可用。受限服务要求 Linux、Python 3.11+、OpenSSH、systemd 用户服务和站点部署用户的 Docker 权限。发布接收程序中的仓库及工作流编号固定，迁移仓库时需通过管理连接核对更新。勿在公开仓库注册能访问主机的自托管执行器。
 2. 在 GitHub 建立 production 环境，部署分支只允许 main，使用单独生成的 Ed25519 密钥。在服务器的受信管理会话中执行 `bash deploy/site/install-delivery.sh <部署公钥路径>`。脚本只更新 ~/services/arena/delivery 和部署用户的专用服务。不要将公钥加入日常 SSH 的 authorized_keys。按 deploy/site/tunnel.yml.in 增加专用路径并验证隧道配置。独立 SSH 只监听 127.0.0.1:17984。接收程序和隧道配置仅由管理员维护，发布包无权改写它们。
 3. 通过 GitHub 环境 Secrets 设置 ARENA_SSH_KEY（专用私钥）、ARENA_SSH_USER（站点用户）、ARENA_SSH_HOST_KEY（用已有受信连接取得的 delivery/host_ed25519.pub 前两个字段）。禁用 SSH 转发和密码登录，连接时固定主机公钥。密钥轮换时先暂停发布，更新专用公钥和 GitHub 环境值，再在 main 运行一次。用 `systemctl --user stop arena-site-delivery` 可单独停用发布入口。
-4. 更换浏览器仿真构建时，先经管理连接把三份 arena-*.js 和 controllers.json 放入私有暂存目录。用同次构建的 deploy/site/simulation.json 及同目录脚本，在站点执行 `python3 deploy/site/stage-workers.py <暂存目录>`。脚本校验并按摘要安装。Git 仅提交修订信息和摘要。现有版本可复用，无需每次发布重复传输。
+4. 更换浏览器仿真构建时，先经管理连接把三份 arena-*.js 和 controllers.json 放入私有暂存目录。用同次构建的 deploy/site/simulation.json 及同目录脚本，在站点执行 `python3 deploy/site/stage-workers.py <暂存目录>`。脚本校验并按摘要安装。Git 仅提交修订信息、字节数和摘要。部署前同步安装新版接收脚本和启动脚本的网关策略。现有版本可复用，无需每次发布重复传输。
 
 ## 失败恢复
 

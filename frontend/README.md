@@ -4,7 +4,7 @@ React + TypeScript + Vite，组件使用 MUI，Material Design 风格。左侧�
 
 日常在仓库根目录执行 `./start.sh`（或 `./arena up`）即可启动数据库、后端与前端，打开 http://127.0.0.1:15173 。已有服务会复用。关闭时执行 `./stop.sh`（或 `./arena down`），会先正常停止场景再关闭各项服务，保留数据库数据。
 
-托管站点通过 `npm run build:site` 构建。项目和场景文档按项目 ID 读取。物理、虚拟 CAN 和电控在浏览器的 Worker 中运行。站点构建只引用 deploy/site/simulation.json 中的版本及校验值，受保护的 Worker 单独存放在站点。流程见 doc/ci.md。
+托管站点通过 `npm run build:site` 构建。项目和场景文档按项目 ID 读取。物理、虚拟 CAN 和电控在浏览器的 Worker 中运行。站点构建只引用 deploy/site/simulation.json 中的版本、大小及校验值。打开项目时通过与场地模型相同的资源通道准备程序，按账号缓存在 IndexedDB，停止后销毁本次运行状态。流程见 doc/ci.md。
 
 在「项目」中选择场景，点击「启动仿真」。浏览器用 MuJoCo 计算物理状态，用 WebAssembly 运行电控核心和虚拟设备。用户电脑无需安装 Arena、Webots 或浏览器扩展。首次使用需要工作空间权限，并按提示下载场景和机器人资源。
 

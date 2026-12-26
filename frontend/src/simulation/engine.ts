@@ -1,6 +1,7 @@
 import { controllers, workerURL } from './worker-files';
 
 export { controllers };
+export { ProjectModules } from './worker-files';
 export const browserWorker = workerURL('mujoco');
 export const infantryVersion = controllers?.infantry;
 export function navigationWorkers() {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"database/sql"
+	_ "embed"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -135,7 +136,11 @@ func newGateway(db *sql.DB, cfg options) (*gateway, error) {
 	return g, nil
 }
 
+//go:embed worker-loader.js
+var workerLoader []byte
+
 var (
+	workerPath  = regexp.MustCompile(`^/engines/arena-(?:mujoco|navigation|planner)-[0-9a-f]{64}\.js$`)
 	pagePattern = regexp.MustCompile(`^/(?:login|register|users|resources|experiments/obstacles|(?:projects|robots|devices)(?:/.+)?)?/?$`)
 	libraryList = regexp.MustCompile(`^/api/library/(?:resources|files|resources/[a-zA-Z0-9_.-]+/files)$`)
 	libraryFile = regexp.MustCompile(`^/api/library/resources/[a-zA-Z0-9_.-]+/(?:download|files/[^/]+)$`)
@@ -245,17 +250,33 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The signed-in UI may open the authenticated WebSocket protocols above.
 	// Plain file and private runtime URLs remain inaccessible over HTTP.
 	if read && shellPath(p, "/site-app/") {
-		access, name := "view", strings.TrimPrefix(p, "/")
-		// The old gateway can only read site-app/ and site-ui/. Keep the
-		// private workers unreachable even during an application rollback.
+		// Workers require a response CSP distinct from the application page.
+		// Return a small, fixed loader only. Executable assets travel on the
+		// authenticated resource channel, never via HTTP.
 		if strings.HasPrefix(p, "/site-app/arena-") {
-			access, name = "workspace", "engines/"+path.Base(p)
+			if !m.allows("workspace") {
+				denied(w)
+				return
+			}
+			name, ok := strings.CutPrefix(p, "/site-app/arena-init-")
+			if !ok || !workerPath.MatchString("/engines/arena-"+name) || r.URL.RawQuery != "" || r.URL.RawPath != "" {
+				http.NotFound(w, r)
+				return
+			}
+			if stat, err := g.web.Stat("engines/arena-" + name); err != nil || !stat.Mode().IsRegular() {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+			_, _ = w.Write(workerLoader)
+			return
 		}
-		if !m.allows(access) {
+		if !m.allows("view") {
 			denied(w)
 			return
 		}
-		g.serveFile(w, r, name)
+		g.serveFile(w, r, strings.TrimPrefix(p, "/"))
 		return
 	}
 	http.NotFound(w, r)

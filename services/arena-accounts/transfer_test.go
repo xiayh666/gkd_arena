@@ -16,6 +16,9 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
+var testWorker = strings.Repeat("/* fixture */", 4096)
+var testWorkerURL = "/engines/arena-mujoco-" + strings.Repeat("a", 64) + ".js"
+
 var cardGLB = "glTF\x02\x00\x00\x00\x14\x04\x00\x00\x00\x04\x00\x00JSON" + fmt.Sprintf("%-1024s", `{"asset":{"version":"2.0"}}`)
 
 func TestOverlayIsOptIn(t *testing.T) {
@@ -48,6 +51,13 @@ func TestPeerRoutePermissions(t *testing.T) {
 		want    string
 	}{
 		{resourceRequest{Path: "/previews"}, "view"},
+		{resourceRequest{Path: testWorkerURL}, "workspace"},
+		{resourceRequest{Path: testWorkerURL + "?version=x"}, ""},
+		{resourceRequest{Path: testWorkerURL, Offset: 2}, ""},
+		{resourceRequest{Path: testWorkerURL, Upload: 4}, ""},
+		{resourceRequest{Path: strings.Replace(testWorkerURL, "mujoco", "other", 1)}, ""},
+		{resourceRequest{Path: "/engines/arena-mujoco-abc.js"}, ""},
+		{resourceRequest{Path: "/engines/../site-ui/index.js"}, ""},
 		{resourceRequest{Path: "/device-previews/motor.glb"}, "workspace"},
 		{resourceRequest{Path: "/device-previews/not-in-catalog.glb"}, ""},
 		{resourceRequest{Path: "/device-previews/motor.glb", Offset: 1}, ""},
@@ -296,7 +306,11 @@ func TestDirectTransferWithLivePermissions(t *testing.T) {
 	data := bytes.Repeat([]byte("example"), 7400)
 	upload := resourceRequest{Path: "/api/v1/robot-models/upload/stl/mm", Upload: int64(len(data))}
 	checkTransfer(t, pc, upload, nil, 403, "")
+	engine := resourceRequest{Path: testWorkerURL, Gzip: true}
+	checkTransfer(t, pc, engine, nil, 403, "")
 	change("workspace")
+	checkTransfer(t, pc, engine, nil, 200, testWorker)
+	checkTransfer(t, pc, resourceRequest{Path: strings.Replace(testWorkerURL, strings.Repeat("a", 64), strings.Repeat("b", 64), 1)}, nil, 404, "")
 	checkTransfer(t, pc, preview, nil, 200, cardGLB)
 	checkTransfer(t, pc, upload, data, 200, string(data))
 	sim := resourceRequest{Path: "/api/v1/experiments/obstacles/simulate", Simulation: json.RawMessage(`{"density":2,"seed":12}`)}
@@ -332,6 +346,7 @@ func TestDirectTransferWithLivePermissions(t *testing.T) {
 	}
 	checkTransfer(t, pc, file, nil, 403, "")
 	checkTransfer(t, pc, upload, nil, 403, "")
+	checkTransfer(t, pc, engine, nil, 403, "")
 	call(t, g, m, "POST", "/api/account/logout", "", 204)
 	call(t, g, m, "POST", "/api/account/peer", "{}", 401)
 }

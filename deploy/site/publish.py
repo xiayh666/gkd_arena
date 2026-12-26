@@ -2,10 +2,12 @@
 from contextlib import contextmanager
 import fcntl
 import hashlib
+from http.client import HTTPSConnection, HTTPException
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import signal
 import subprocess
@@ -14,6 +16,7 @@ import tarfile
 import tempfile
 import time
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 REPO = "xiayh666/gkd_arena"
@@ -46,9 +49,10 @@ def worker_files(manifest):
         yield f"arena-{name}-{checksum}.js", checksum
 
 
-def unpack(archive, stage, sha):
+def unpack(archive, stage, sha, *, web_only=False):
     require(archive.stat().st_size <= LIMIT, "Release is too large")
-    required = {*PROGRAMS, "web/index.html", "REVISION", "simulation.json", "catalog.sha256"}
+    required = {"web/index.html", "REVISION", "simulation.json", "catalog.sha256"}
+    required.update({"programs.json"} if web_only else PROGRAMS)
     stage.mkdir()
     seen = set()
     total = 0
@@ -71,6 +75,11 @@ def unpack(archive, stage, sha):
                     require(stream.read(6) == b"\x7fELF\x02\x01", "Expected a Linux x86-64 executable")
                 target.chmod(0o755)
     require(required <= seen and (stage / "REVISION").read_text().strip() == sha, "Incomplete or wrong release")
+    if web_only:
+        expected = json.loads((stage / "programs.json").read_text())
+        require(isinstance(expected, dict) and expected.keys() == PROGRAMS.keys()
+                and all(isinstance(h, str) and digest_re.fullmatch(h) for h in expected.values()),
+                "Invalid program manifest")
     html = (stage / "web/index.html").read_text()
     require(f'name="arena-revision" content="{sha}"' in html, "Wrong site entry")
     links = re.findall(r'(?:src|href)="/(site-[^"]+)"', html)
@@ -94,12 +103,13 @@ def github(path):
             time.sleep(2)
 
 
-def verify(run, artifact, sha, checksum):
+def verify(run, artifact, sha, checksum, *, web_only=False):
     # The SSH key only transports a published Actions artifact. It cannot
     # authorize an arbitrary executable, pull request, tag or old revision.
     a = github(f"actions/artifacts/{artifact}")
     meta = a["workflow_run"]
-    require(a["id"] == artifact and a["name"] == f"arena-site-{sha}.tar.gz" and not a["expired"]
+    kind = "web" if web_only else "site"
+    require(a["id"] == artifact and a["name"] == f"arena-{kind}-{sha}.tar.gz" and not a["expired"]
             and a["digest"] == "sha256:" + checksum and meta["id"] == run
             and meta["repository_id"] == meta["head_repository_id"] == REPO_ID
             and meta["head_sha"] == sha and meta["head_branch"] == "main", "Unverified artifact")
@@ -190,10 +200,21 @@ def check_inputs(stage):
     health()
 
 
+def installed():
+    return {name: digest(ROOT / path) for name, path in PROGRAMS.items()}
+
+
 def activate(stage, paths, sha):
     check_inputs(stage)
-    targets = [(key, ROOT / filename) for key, filename in PROGRAMS.items()
-               if digest(ROOT / filename) != digest(stage / key)]
+    current = installed()
+    if (stage / "programs.json").exists():
+        require(json.loads((stage / "programs.json").read_text()) == current,
+                "Installed programs changed, retry the latest release")
+        targets = []
+        print("Reusing both verified programs", flush=True)
+    else:
+        targets = [(key, ROOT / filename) for key, filename in PROGRAMS.items()
+                   if current[key] != digest(stage / key)]
     if any(name == "arena-runtime" for name, _ in targets):
         scene = json.loads(http("http://127.0.0.1:17980/api/v1/status"))["scene"]
         require(scene["physics_running"] is False and scene["phase"] in ("stopped", "configured"),
@@ -242,6 +263,77 @@ def locked():
         yield
 
 
+def receive(stream, archive):
+    # A busy international link can take several minutes per release. Allow
+    # forward progress, and always unwind TemporaryDirectory on timeout.
+    limit = time.monotonic() + 690
+    progress = 0
+    with archive.open("xb") as out:
+        while True:
+            timeout = min(100, limit - time.monotonic())
+            if timeout <= 0 or not select.select([stream], [], [], timeout)[0]:
+                raise RuntimeError("Upload stalled or exceeded its time budget")
+            chunk = os.read(stream.fileno(), 256 * 1024)
+            if not chunk:
+                break
+            require(out.tell() + len(chunk) <= LIMIT, "Upload too large")
+            out.write(chunk)
+            if out.tell() >= progress + 1024 * 1024:
+                progress = out.tell()
+                print(f"Received {progress // (1024 * 1024)} MiB", flush=True)
+
+
+class TransferUnavailable(Exception):
+    """Only connectivity errors before verification permit the SSH fallback."""
+
+
+def artifact_url(raw):
+    # Accept only the GitHub Actions artifact service. No userinfo, alternate
+    # ports, redirects or caller-chosen HTTP headers. Never log the URL.
+    require(0 < len(raw) <= 8192 and all(33 <= b <= 126 for b in raw), "Invalid artifact address")
+    url = urlsplit(raw.decode("ascii"))
+    require(url.scheme == "https" and url.query and not url.fragment and url.path.startswith("/")
+            and not url.path.startswith("//") and "\\" not in url.path
+            and re.fullmatch(r"productionresultssa[a-z0-9]{1,16}\.blob\.core\.windows\.net", url.netloc),
+            "Unexpected artifact address")
+    return url
+
+
+def fetch(stream, archive):
+    def expired(*_):
+        raise TransferUnavailable()
+
+    previous = signal.signal(signal.SIGALRM, expired)
+    signal.alarm(90)
+    try:
+        raw = stream.readline(8194)
+        if not raw:
+            raise TransferUnavailable()
+        require(raw.endswith(b"\n"), "Invalid artifact address")
+        url = artifact_url(raw[:-1])
+        connection = HTTPSConnection(url.netloc, timeout=15)
+        try:
+            connection.request("GET", url.path + "?" + url.query, headers={"Accept-Encoding": "identity"})
+            with connection.getresponse() as response:
+                if response.status != 200:
+                    raise TransferUnavailable()
+                require(response.length is not None and 0 < response.length <= LIMIT, "Invalid artifact size")
+                expected = response.length
+                with archive.open("xb") as out:
+                    while chunk := response.read(256 * 1024):
+                        require(out.tell() + len(chunk) <= expected, "Artifact exceeds its size")
+                        out.write(chunk)
+                    if out.tell() != expected:
+                        raise TransferUnavailable()
+        except (OSError, HTTPException):
+            raise TransferUnavailable() from None
+        finally:
+            connection.close()
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 def main():
     os.umask(0o077)
     os.environ["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
@@ -250,22 +342,27 @@ def main():
         health()
         print("Arena delivery ready")
         return
-    match = re.fullmatch(r"publish ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) ([0-9a-f]{40})", command)
+    compare = re.fullmatch(r"matches ([0-9a-f]{64}) ([0-9a-f]{64})", command)
+    if compare:
+        expected = dict(zip(sorted(PROGRAMS), compare.groups()))
+        print("web" if installed() == expected else "site")
+        return
+    match = re.fullmatch(r"(publish|fetch) ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) ([0-9a-f]{40})(?: (site|web))?", command)
     require(match, "Only a verified Arena release is accepted")
-    run, artifact, sha = match.groups()
+    method, run, artifact, sha, kind = match.groups()
+    web_only = kind == "web"
     with locked(), tempfile.TemporaryDirectory(dir=ROOT / "delivery") as temp:
         # Disconnects during upload cannot affect the live site. Once
         # authenticated and verified, finish the transaction even on SSH EOF.
         archive = Path(temp) / "site.tar.gz"
-        signal.alarm(180)
-        with archive.open("xb") as stream:
-            while block := sys.stdin.buffer.read(1024 * 1024):
-                require(stream.tell() + len(block) <= LIMIT, "Upload too large")
-                stream.write(block)
-        signal.alarm(0)
-        verify(int(run), int(artifact), sha, digest(archive))
+        start = time.monotonic()
+        (fetch if method == "fetch" else receive)(sys.stdin.buffer, archive)
+        elapsed = time.monotonic() - start
+        print(f"{method} {kind or 'site'}: {archive.stat().st_size} bytes in {elapsed:.2f}s", flush=True)
+        verify(int(run), int(artifact), sha, digest(archive), web_only=web_only)
+        print("Verified artifact digest and main CI checks", flush=True)
         stage = Path(temp) / "stage"
-        paths = unpack(archive, stage, sha)
+        paths = unpack(archive, stage, sha, web_only=web_only)
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         activate(stage, paths, sha)
 
@@ -273,6 +370,9 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except TransferUnavailable:
+        print("Direct transfer unavailable", file=sys.stderr)
+        sys.exit(75)
     except (ValueError, RuntimeError) as exc:
         print(f"Delivery refused: {exc}", file=sys.stderr)
         sys.exit(1)

@@ -7,20 +7,20 @@ import re
 import tarfile
 import tempfile
 
-from publish import assets, unpack, worker_files
+from publish import PROGRAMS, assets, digest, unpack, worker_files
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
-def package(web, binaries, revision, output):
+def package(web, binaries, revision, output, web_output=None):
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("Expected a full Git revision")
     if (ROOT / "frontend/src/simulation/generated").exists():
         raise ValueError("Package only in a clean checkout without private builds")
     with tempfile.TemporaryDirectory() as temp:
         base = Path(temp)
-        files = {name: binaries / name for name in ("arena-accounts", "arena-runtime")}
+        files = {name: binaries / name for name in PROGRAMS}
         for path in web.rglob("*"):
             if path.is_dir() and not path.is_symlink():
                 continue
@@ -34,8 +34,8 @@ def package(web, binaries, revision, output):
         hashes = json.loads(files["simulation.json"].read_text())
         private = b"".join(p.read_bytes() for key, p in files.items() if key.startswith("web/site-app/"))
         public = b"".join(p.read_bytes() for key, p in files.items() if key.startswith("web/site-ui/"))
-        for _, digest in worker_files(hashes):
-            if digest.encode() not in private or digest.encode() in public:
+        for _, checksum in worker_files(hashes):
+            if checksum.encode() not in private or checksum.encode() in public:
                 raise ValueError("Invalid site worker references")
         html = files["web/index.html"].read_text()
         if html.count("</head>") != 1 or "<!--arena-session-->" not in html:
@@ -47,16 +47,25 @@ def package(web, binaries, revision, output):
         files["REVISION"].write_text(revision + "\n")
         files["catalog.sha256"] = base / "catalog.sha256"
         files["catalog.sha256"].write_text(hashlib.sha256((ROOT / "deploy/resources/catalog.json").read_bytes()).hexdigest())
-        with tarfile.open(output, "w:gz", format=tarfile.USTAR_FORMAT, compresslevel=5) as archive:
-            for name, path in sorted(files.items()):
-                if path.is_symlink() or not path.is_file():
-                    raise ValueError(f"Missing application file: {name}")
-                info = tarfile.TarInfo(name)
-                info.size = path.stat().st_size
-                with path.open("rb") as stream:
-                    archive.addfile(info, stream)
-        # Use the same file and size rules as the installed receiver.
+        write_archive(output, files)
         unpack(output, base / "verify", revision)
+        if web_output is not None:
+            programs = {key: digest(files.pop(key)) for key in PROGRAMS}
+            files["programs.json"] = base / "programs.json"
+            files["programs.json"].write_text(json.dumps(programs, sort_keys=True))
+            write_archive(web_output, files)
+            unpack(web_output, base / "verify-web", revision, web_only=True)
+
+
+def write_archive(output, files):
+    with tarfile.open(output, "w:gz", format=tarfile.USTAR_FORMAT, compresslevel=5) as archive:
+        for name, path in sorted(files.items()):
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f"Missing application file: {name}")
+            info = tarfile.TarInfo(name)
+            info.size = path.stat().st_size
+            with path.open("rb") as stream:
+                archive.addfile(info, stream)
 
 
 if __name__ == "__main__":
@@ -65,4 +74,5 @@ if __name__ == "__main__":
     parser.add_argument("--web", type=Path, default=Path("bundle/site"))
     parser.add_argument("--bin", type=Path, default=Path("bundle/bin"))
     args = parser.parse_args()
-    package(args.web, args.bin, args.revision, Path(f"arena-site-{args.revision}.tar.gz"))
+    package(args.web, args.bin, args.revision, Path(f"arena-site-{args.revision}.tar.gz"),
+            Path(f"arena-web-{args.revision}.tar.gz"))

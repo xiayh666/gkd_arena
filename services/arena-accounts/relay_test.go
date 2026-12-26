@@ -76,6 +76,7 @@ func TestSiteResourceFrames(t *testing.T) {
 		path  string
 		bytes []byte
 	}{
+		{testWorkerURL, []byte(testWorker)},
 		{"/browser-index", g.index}, {"/api/library/resources/test/files/example.glb", bytes.Repeat([]byte("mesh"), 64*1024)},
 	} {
 		socket := testSiteSocket(t, srv, "file", owner)

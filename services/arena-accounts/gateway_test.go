@@ -100,7 +100,7 @@ func setup(t *testing.T) (*gateway, *sql.DB) {
 	file("web/site-ui/index.js", "login")
 	file("web/site-app/work.js", "workbench")
 	for _, name := range []string{"mujoco", "navigation", "planner"} {
-		file("web/engines/arena-"+name+"-abc.js", "simulation")
+		file("web/engines/arena-"+name+"-"+strings.Repeat("a", 64)+".js", testWorker)
 	}
 	file("previews/tiny.webp", "RIFF\x04\x00\x00\x00WEBP")
 	file("previews/motor.glb", cardGLB)
@@ -200,6 +200,28 @@ func TestOwnerAndRegistration(t *testing.T) {
 	}
 }
 
+func TestSimulationWorkerIsOnlyTransferredByResourceChannel(t *testing.T) {
+	g, _ := setup(t)
+	admin := signin(t, g, "login", adminBody)
+	user := signin(t, g, "register", signup)
+	call(t, g, admin, "PATCH", "/api/account/members/2", `{"access":"workspace","disabled":false,"revision":1}`, 204)
+	for _, name := range []string{"mujoco", "navigation", "planner"} {
+		file := name + "-" + strings.Repeat("a", 64) + ".js"
+		loader := "/site-app/arena-init-" + file
+		w := call(t, g, user, "GET", loader, "", 200)
+		if !strings.Contains(w.Header().Get("Cache-Control"), "no-store") || w.Body.String() != string(workerLoader) || w.Body.Len() > 4096 {
+			t.Fatal("expected only a small, uncached worker loader")
+		}
+		call(t, g, user, "GET", "/engines/arena-"+file, "", 404)
+		call(t, g, user, "GET", "/site-app/arena-"+file, "", 404)
+		call(t, g, user, "GET", loader+"?file=other", "", 404)
+		call(t, g, nil, "GET", loader, "", 401)
+	}
+	call(t, g, user, "GET", "/site-app/arena-init-planner-"+strings.Repeat("b", 64)+".js", "", 404)
+	call(t, g, admin, "PATCH", "/api/account/members/2", `{"access":"view","disabled":false,"revision":2}`, 204)
+	call(t, g, user, "GET", "/site-app/arena-init-mujoco-"+strings.Repeat("a", 64)+".js", "", 403)
+}
+
 func TestAccessChangesApplyOnNextRequest(t *testing.T) {
 	g, _ := setup(t)
 	a := signin(t, g, "login", adminBody)
@@ -210,9 +232,9 @@ func TestAccessChangesApplyOnNextRequest(t *testing.T) {
 	}
 	routes := []route{
 		{"/site-app/work.js", 1},
-		{"/site-app/arena-mujoco-abc.js", 3},
-		{"/site-app/arena-navigation-abc.js", 3},
-		{"/site-app/arena-planner-abc.js", 3},
+		{"/site-app/arena-init-mujoco-" + strings.Repeat("a", 64) + ".js", 3},
+		{"/site-app/arena-init-navigation-" + strings.Repeat("a", 64) + ".js", 3},
+		{"/site-app/arena-init-planner-" + strings.Repeat("a", 64) + ".js", 3},
 	}
 	// HTTP never serves resource payloads, including to an owner or via Range.
 	files := []string{

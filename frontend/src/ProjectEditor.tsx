@@ -110,7 +110,7 @@ export default function ProjectEditor({
   const browser=browserSimulation ?? (hosted || offlineEditor || !!browserWorker);
   const editor = useSceneDraft(onRefresh,onLoadError,projectId,browser&&!offlineEditor),
     notify = useNotifications();
-  const simulation = useBrowserSimulation(editor,sharedCatalog);
+  const simulation = useBrowserSimulation(editor,sharedCatalog,browser);
   const importFile=useRef<HTMLInputElement>(null);
   const liveScene = browser ? simulation.scene : serviceScene;
   const catalog = browser ? simulation.session?.input.catalog ?? sharedCatalog : sharedCatalog;
@@ -717,8 +717,8 @@ export default function ProjectEditor({
           onManage={(event, key) => { if(simulation.locked)return;setSceneTarget(key); setSceneMenu({ left: event.clientX, top: event.clientY }); }}
         />
         <Box sx={{ flexGrow: 1 }} />
-        {browser&&<Typography variant="caption" color={browserWorker?'text.secondary':'warning.main'}>
-          {browserWorker?(offlineEditor?'离线项目 · MuJoCo':'浏览器 · MuJoCo'):'当前版本未包含浏览器仿真模块'}
+        {browser&&!browserWorker&&<Typography variant="caption" color="warning.main">
+          当前版本未包含浏览器仿真模块
         </Typography>}
         {browser && liveScene.phase==='running' && <Button size="small" variant="outlined"
           startIcon={simulation.session?.paused?<Play size={15}/>:<Pause size={15}/>}

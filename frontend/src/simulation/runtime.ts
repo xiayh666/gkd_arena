@@ -90,10 +90,10 @@ export class BrowserSimulation implements LiveView {
     navigationError?:string|null;navigationRestarts:number}>();
   private hidden = false;
   private manualPause = false;
-  constructor(url:string, readonly input:ReturnType<typeof browserDocument>, private change:()=>void,
+  constructor(takeWorker:()=>Worker, readonly input:ReturnType<typeof browserDocument>, private change:()=>void,
     private failed:(message:string)=>void) {
     const extra=input.document.robots.some(r=>r.lidar)?navigationWorkers():{};
-    this.worker = new Worker(url,{name:'Arena · MuJoCo'});
+    this.worker = takeWorker();
     this.worker.onerror = event=>{
       event.preventDefault();
       this.fail(event.message || '仿真模块加载失败，请刷新后重试。');
@@ -102,7 +102,9 @@ export class BrowserSimulation implements LiveView {
     this.worker.onmessage = ({data})=>{
       if (this.closed) return;
       if (data.type==='error') return this.fail(data.error);
-      if (data.type==='ready') {
+      if (data.type==='prepared') {
+        this.lastUpdate = performance.now();
+      } else if (data.type==='ready') {
         this.lastUpdate = performance.now();
         this.visibility();
       } else if (data.type==='frame') {
@@ -132,7 +134,12 @@ export class BrowserSimulation implements LiveView {
     },1000);
     document.addEventListener('visibilitychange',this.visibility);
     window.addEventListener('pagehide',this.pagehide);
-    this.worker.postMessage({...input.document,...extra});
+    try {
+      this.worker.postMessage({...input.document,...extra});
+    } catch (error) {
+      this.close();
+      throw error;
+    }
   }
   private pagehide = ()=>{this.close();this.change();};
   private visibility = ()=>{

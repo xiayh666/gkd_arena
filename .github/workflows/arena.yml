@@ -87,6 +87,8 @@ jobs:
           bash -n deploy/site/install-delivery.sh
           bash -n deploy/site/ssh-publish.sh
           node --check deploy/site/proxy.mjs
+          node --check deploy/site/artifact.mjs
+          node --check services/arena-accounts/worker-loader.js
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -193,6 +195,8 @@ jobs:
     outputs:
       artifact-id: ${{ steps.production.outputs.artifact-id }}
       digest: ${{ steps.production.outputs.artifact-digest }}
+      web-id: ${{ steps.web.outputs.artifact-id }}
+      web-digest: ${{ steps.web.outputs.artifact-digest }}
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -247,6 +251,14 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - id: web
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: arena-web-${{ github.sha }}.tar.gz
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
   deploy:
     needs: deliver
     if: >-
@@ -277,6 +289,10 @@ jobs:
         with:
           name: arena-site-${{ github.sha }}.tar.gz
           skip-decompress: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: arena-web-${{ github.sha }}.tar.gz
+          skip-decompress: true
       - name: Deploy the verified application over restricted SSH
         env:
           GH_TOKEN: ${{ github.token }}
@@ -286,6 +302,8 @@ jobs:
           SITE_HOST: arena.xiayh.com.cn
           ARTIFACT_ID: ${{ needs.deliver.outputs.artifact-id }}
           SITE_DIGEST: ${{ needs.deliver.outputs.digest }}
+          WEB_ARTIFACT_ID: ${{ needs.deliver.outputs.web-id }}
+          WEB_DIGEST: ${{ needs.deliver.outputs.web-digest }}
         run: bash deploy/site/ssh-publish.sh
 
   release:

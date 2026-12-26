@@ -69,7 +69,7 @@ export class SceneView {
   ) {
     this.renderer = new T.WebGLRenderer({ antialias: !colors.realtime });
     this.software=!!colors.realtime&&softwareGraphics(this.renderer);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.software ? .78 : colors.realtime ? 1.25 : 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.software ? .68 : colors.realtime ? 1.25 : 2));
     this.renderer.setClearColor(colors.background);
     this.renderer.domElement.setAttribute("aria-label", "三维场景画布");
     this.renderer.domElement.style.cssText =
@@ -422,7 +422,9 @@ export class SceneView {
     loadBinary(url, data => loader.parse(data), () => loader.loadAsync(url)).then(geometry=>{
       if(this.disposed||this.worldKey!==key){geometry.dispose();return;}
       // Already meters, Z-up, and in the exact Webots world frame.
-      const mesh=new T.Mesh(geometry,new T.MeshStandardMaterial({color:0x858d94,roughness:1,metalness:0,side:T.DoubleSide}));
+      const mesh=new T.Mesh(geometry,this.software
+        ? new T.MeshLambertMaterial({color:0x858d94,side:T.DoubleSide})
+        : new T.MeshStandardMaterial({color:0x858d94,roughness:1,metalness:0,side:T.DoubleSide}));
       this.environment=mesh;this.scene.add(mesh);
       canvas.dataset.worldLoaded=key;
       canvas.dataset.worldBounds=JSON.stringify(new T.Box3().setFromObject(mesh).getSize(new T.Vector3()).toArray());
@@ -517,7 +519,7 @@ export class SceneView {
     const canvas=this.renderer.domElement;
     this.pendingResources++;
     canvas.dataset.modelsLoading=String(Number(canvas.dataset.modelsLoading||0)+1);
-    (this.colors.realtime?motionModel:loadSceneModel)(visual.url).then(source=>{
+    (this.colors.realtime?motionModel(visual.url,this.software):loadSceneModel(visual.url)).then(source=>{
       if(this.disposed||this.objects.get(group.userData.instanceId)!==group||group.userData.modelKey!==visual.url)return;
       const model=source.clone(true);
       model.traverse(object=>{
@@ -527,7 +529,7 @@ export class SceneView {
           const clone=(m:T.Material)=>{
             if(!(m instanceof T.MeshStandardMaterial))return m.clone();
             const material=displayMaterial(m,visual);
-            return this.colors.realtime?motionMaterial(material):material;
+            return this.colors.realtime?motionMaterial(material,this.software):material;
           };
           object.material=Array.isArray(object.material)?object.material.map(clone):clone(object.material);
         }

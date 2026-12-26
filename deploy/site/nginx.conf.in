@@ -58,8 +58,11 @@ http {
     # Only those self-contained worker responses allow it, with fetch disabled.
     map $uri $arena_script_policy {
         default "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:";
+        ~^/site-app/arena-init-(?:mujoco|planner)-[0-9a-f]+\.js$ "default-src 'none'; script-src blob: 'unsafe-eval'; worker-src 'self'";
+        # Preserve the previous applications' worker policies for rollback.
         ~^/site-app/arena-(?:mujoco|planner)-[a-zA-Z0-9_-]+\.js$ "default-src 'none'; script-src 'unsafe-eval'; worker-src 'self'";
         ~^/site-app/arena-navigation-[a-zA-Z0-9_-]+\.js$ "default-src 'none'; script-src 'wasm-unsafe-eval'; worker-src 'self'";
+        ~^/site-app/arena-init-navigation-[0-9a-f]+\.js$ "default-src 'none'; script-src blob: 'wasm-unsafe-eval'; worker-src 'self'";
     }
     limit_req_zone $client_key zone=site_client:2m rate=40r/s;
     limit_req_zone $login_client zone=account_login:2m rate=12r/m;

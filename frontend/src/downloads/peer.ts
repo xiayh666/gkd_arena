@@ -87,6 +87,7 @@ export class ResourcePeer {
   private overlay = false;
   viaTailscale = () => this.overlay;
   private identity?: number;
+  get accountId() { return this.identity; }
   private readonly listeners = new Set<() => void>();
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);

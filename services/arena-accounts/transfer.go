@@ -71,6 +71,8 @@ func (g *gateway) routeResource(req resourceRequest) (resourceRoute, bool) {
 		return resourceRoute{}, false
 	}
 	switch {
+	case workerPath.MatchString(p) && req.Path == p && req.Offset == 0:
+		return resourceRoute{"workspace", strings.TrimPrefix(p, "/"), "engine"}, true
 	case p == "/browser-index" && req.Offset == 0:
 		return resourceRoute{"download", "", "index"}, true
 	case g.devicePreviews[p] != nil && req.Offset == 0 && u.RawQuery == "":
@@ -238,6 +240,21 @@ func (u *uploadReader) Read(dst []byte) (int, error) {
 
 func (s *peerSession) stream(ctx context.Context, ch datachannel.ReadWriteCloserDeadliner, route resourceRoute, req resourceRequest) {
 	p := s.g.peers
+	if route.kind == "engine" {
+		file, err := s.g.web.Open(route.endpoint)
+		if err != nil {
+			_ = writeFrame(ch, resourceReply{Status: 404})
+			return
+		}
+		defer file.Close()
+		stat, err := file.Stat()
+		if err != nil || !stat.Mode().IsRegular() || stat.Size() <= 0 || stat.Size() > 64<<20 {
+			_ = writeFrame(ch, resourceReply{Status: 404})
+			return
+		}
+		s.send(ctx, ch, file, stat.Size(), req.Gzip)
+		return
+	}
 	if route.kind == "index" {
 		s.send(ctx, ch, bytes.NewReader(s.g.index), int64(len(s.g.index)), false)
 		return
@@ -333,16 +350,6 @@ func (s *peerSession) stream(ctx context.Context, ch datachannel.ReadWriteCloser
 	compress := req.Gzip && req.Offset == 0 &&
 		(res.ContentLength >= 128*1024 || res.ContentLength < 0) &&
 		!strings.HasPrefix(res.Header.Get("Content-Type"), "image/")
-	// Bound the CPU and memory spent on compression. Under load, continue
-	// streaming uncompressed over the same connection.
-	if compress {
-		select {
-		case p.compression <- struct{}{}:
-			defer func() { <-p.compression }()
-		default:
-			compress = false
-		}
-	}
 	s.send(ctx, ch, res.Body, res.ContentLength, compress)
 }
 
@@ -375,6 +382,15 @@ func (w frameWriter) Write(data []byte) (int, error) {
 	return total, nil
 }
 func (s *peerSession) send(ctx context.Context, ch datachannel.ReadWriteCloserDeadliner, body io.Reader, size int64, compressed bool) {
+	// Share the same compression budget across models and engine modules.
+	if compressed {
+		select {
+		case s.g.peers.compression <- struct{}{}:
+			defer func() { <-s.g.peers.compression }()
+		default:
+			compressed = false
+		}
+	}
 	if writeFrame(ch, resourceReply{Status: 200, Size: size, Gzip: compressed}) != nil {
 		return
 	}

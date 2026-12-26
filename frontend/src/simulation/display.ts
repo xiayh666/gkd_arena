@@ -1,4 +1,4 @@
-import {BufferAttribute,BufferGeometry,Group,Mesh,MeshStandardMaterial,Color,WebGLRenderer} from 'three';
+import {BufferAttribute,BufferGeometry,Group,Mesh,MeshLambertMaterial,MeshStandardMaterial,Color,WebGLRenderer} from 'three';
 import {loadGLB} from '../downloads/loadModel';
 
 // The CAD meshes can have several million triangles. Keep the PROTO tree,
@@ -9,8 +9,9 @@ export function softwareGraphics(renderer:WebGLRenderer) {
   const gl=renderer.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
   return !!debug && /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
 }
-export function motionModel(url:string) {
-  const hit=cache.get(url);
+export function motionModel(url:string,software=false) {
+  const key=(software?'cpu:':'gpu:')+url;
+  const hit=cache.get(key);
   if(hit)return hit;
   const source=loadGLB(url).then(async({scene})=>{
     const {MeshoptSimplifier:opt}=await import('meshoptimizer/simplifier');
@@ -26,7 +27,7 @@ export function motionModel(url:string) {
       parts.push(node);
       total+=node.geometry.index.count;
     });
-    const ratio=Math.min(1,3*72000/total);
+    const ratio=Math.min(1,3*(software?36000:72000)/total);
     if(ratio===1)return scene;
     let start=performance.now();
     for(const part of parts){
@@ -61,15 +62,21 @@ export function motionModel(url:string) {
     }
     return scene;
   });
-  cache.set(url,source);
-  source.catch(()=>cache.delete(url));
+  cache.set(key,source);
+  source.catch(()=>cache.delete(key));
   return source;
 }
 
 const graphite=new Color('#737483');
-export function motionMaterial(material:MeshStandardMaterial) {
+export function motionMaterial(material:MeshStandardMaterial,software=false) {
   material.metalness=Math.min(material.metalness,.32);
   material.roughness=.5;
   if(material.color.getHSL({h:0,s:0,l:0}).l < .025)material.color.lerp(graphite,.37);
+  // Software rasterization competes with the input thread. Keep flat CAD
+  // lighting but avoid the cost of a full physical material per fragment.
+  if(software && !material.map && !material.transparent)return new MeshLambertMaterial({
+    color:material.color,emissive:material.emissive,side:material.side,
+    flatShading:true,vertexColors:material.vertexColors,
+  });
   return material;
 }
