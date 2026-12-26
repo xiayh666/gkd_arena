@@ -1,8 +1,11 @@
+import * as Effect from 'effect/Effect';
+import {fromPromise} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert, Box, Button, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { ArrowRight, Clock3, KeyRound, Layers, LogIn, LogOut, RefreshCw, UserRoundPlus } from 'lucide-react';
 import {
-  accountRequest,
+  accountTask,
   type Session,
   announceSessionChange,
   messageFor,
@@ -128,23 +131,25 @@ export function SignIn({ onSuccess }: { onSuccess: (session?: Session) => Promis
     if (['/', '/login', '/register'].includes(location.pathname))
       history.replaceState(null, '', next ? '/register' : '/login');
   }
+  const login = useTaskSlot();
   async function submit(event: FormEvent) {
     event.preventDefault();
     setChecked(true);
     setError('');
     if (busy || nameProblem || passwordProblem || (register && password !== confirm)) return;
     setBusy(true);
-    try {
-      const result = await accountRequest<Session | undefined>(register ? 'register' : 'login', {
-        method: 'POST',
-        body: { username: name.trim(), password },
-      });
-      await onSuccess(result);
-      announceSessionChange();
-    } catch (e) {
-      setError(messageFor(e));
-      setBusy(false);
-    }
+    const submit = accountTask<Session | undefined>(register ? 'register' : 'login', {
+      method: 'POST', body: {username: name.trim(), password},
+    });
+    await login.start(Effect.flatMap(submit, session =>
+      // Admitting the session unmounts this form. Finish the cross-tab
+      // notification once the owner has accepted the new session.
+      Effect.uninterruptible(fromPromise(async () => {
+        await onSuccess(session);
+        announceSessionChange();
+      }))), {
+      failure(error) { setError(messageFor(error)); setBusy(false); },
+    });
   }
   return (
     <AccessPanel>
@@ -240,20 +245,18 @@ export function Waiting() {
     [checked, setChecked] = useState(false);
   useEffect(() => {
     if (!checked) return;
-    const timer = setTimeout(() => setChecked(false), 3500);
-    return () => clearTimeout(timer);
+    return Effect.runCallback(Effect.delay(Effect.sync(() => setChecked(false)), 3500));
   }, [checked]);
-  const run = async (action: () => Promise<void>, check = false) => {
+  const pending = useTaskSlot();
+  const run = (action: () => Promise<void>, check = false) => {
+    if (pending.busy) return;
     setBusy(true);
     setError('');
-    try {
-      await action();
-      if (check) setChecked(true);
-    } catch (e) {
-      setError(messageFor(e));
-    } finally {
-      setBusy(false);
-    }
+    return pending.start(fromPromise(async () => action()), {
+      success: () => { if (check) setChecked(true); },
+      failure: error => setError(messageFor(error)),
+      settled: () => setBusy(false),
+    });
   };
   return (
     <AccessPanel>

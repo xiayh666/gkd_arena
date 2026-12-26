@@ -1,5 +1,6 @@
 import * as Effect from 'effect/Effect';
 import {observe} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
@@ -43,7 +44,6 @@ import {
 } from 'lucide-react';
 import {
   accountLabel,
-  accountRequest,
   accountTask,
   accessDetails,
   accessLabels,
@@ -154,25 +154,25 @@ function EditMember({
   const cancel = () => {
     if (!busy) close(stale ? 'refresh' : 'cancel');
   };
+  const changes = useTaskSlot();
   const save = async () => {
     if (busy || !changed || stale) return;
     setBusy(true);
     setError('');
-    try {
-      await accountRequest('members/' + member.id, {
-        method: 'PATCH',
-        body: { access, disabled, revision: member.revision },
-      });
-      notify(
-        disabled ? '已停用 ' + member.username + '，所有会话均已退出' : member.username + ' 的权限已更新',
-        'success',
-      );
-      close('saved');
-    } catch (e) {
-      setError(messageFor(e));
-      setStale(e instanceof AccountError && e.status === 409);
-      setBusy(false);
-    }
+    await changes.start(accountTask('members/' + member.id, {
+      method: 'PATCH',
+      body: {access, disabled, revision: member.revision},
+    }), {
+      success() {
+        notify(disabled ? '已停用 ' + member.username + '，所有会话均已退出' : member.username + ' 的权限已更新', 'success');
+        close('saved');
+      },
+      failure(error) {
+        setError(messageFor(error));
+        setStale(error instanceof AccountError && error.status === 409);
+        setBusy(false);
+      },
+    });
   };
   return (
     <Dialog

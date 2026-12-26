@@ -24,7 +24,9 @@ export function exchange<T>(path: string, method = 'GET', payload?: {body: unkno
     // Keep the transport's signal live during decoding, including slow bodies.
     const {reply, data} = yield* fromPromise(async signal => {
       const reply = await transport.send('/api/v1/' + path, {...init, signal});
-      return {reply, data: await reply.json()};
+      const data = reply.status === 204 || reply.status === 205 ? undefined
+        : reply.ok ? await reply.json() : await reply.json().catch(() => undefined);
+      return {reply, data};
     });
     if (!reply.ok) return yield* Effect.fail(
       new RequestError(reply.status, data?.message || '请求失败 (' + reply.status + ')'),

@@ -6,7 +6,7 @@ import {Copy,Pencil,RefreshCw,Trash2,ChevronDown,Layers,Check,MoreHorizontal,Plu
 import {DraftWriter} from '../core/DraftWriter';
 import {exchange} from '../core/http';
 import {useTaskSlot} from '../ui/useTaskSlot';
-import {workspaceTask,write,type Definition,type RobotVariant,type RobotVariantSpec,type DeviceModel} from '../api';
+import {workspaceTask,type Definition,type RobotVariant,type RobotVariantSpec,type DeviceModel} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProtoCreateDialog from './ProtoCreateDialog';
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -24,9 +24,9 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  const [menu,setMenu]=useState<{left:number;top:number}|null>(null),[naming,setNaming]=useState<'copy'|'rename'|null>(null),[name,setName]=useState(''),[creating,setCreating]=useState(false);
  const pendingName=useRef<'copy'|'rename'|null>(null),trigger=useRef<HTMLButtonElement|null>(null),cancelName=useRef(false);
  const [anchor,setAnchor]=useState<HTMLElement|null>(null),[search,setSearch]=useState('');
- const records=useRef(variants),currentId=useRef(id),pending=useRef(draft),writing=useRef(false),mounted=useRef(true),blocked=useRef(false),conflict=useRef(false),failed=useRef<string|null>(null),flush=useRef(() => {});
+ const records=useRef(variants),currentId=useRef(id),pending=useRef(draft),mounted=useRef(true),blocked=useRef(false),conflict=useRef(false),failed=useRef<string|null>(null),flush=useRef(() => {});
  const [writer] = useState(() => new DraftWriter());
- const listing = useTaskSlot();
+ const listing = useTaskSlot(), mutation = useTaskSlot();
  records.current=variants;currentId.current=id;pending.current=draft;
  useEffect(()=>{
   if(assembling&&id==='assembly')try{localStorage.setItem(endpoint+'.selected',id);}catch{/* Optional storage. */}
@@ -67,7 +67,7 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  },[selected,draft,cacheKey]);
  flush.current = () => {
   const variant = records.current.find(v => v.id === currentId.current), snapshot = pending.current;
-  if (writer.busy || writing.current || blocked.current || !variant || !snapshot ||
+  if (writer.busy || mutation.busy || blocked.current || !variant || !snapshot ||
       variant.id === 'default' || same(variant.spec, snapshot) || !snapshot.name.trim()) return;
   if (mounted.current) setSyncing(true);
   const path = endpoint + '/' + encodeURIComponent(variant.id);
@@ -117,17 +117,23 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
   blocked.current=false;conflict.current=false;setId(next);try{localStorage.setItem(endpoint+'.selected',next);}catch{/* Optional storage. */}setDraft(null);setError('');
  };
  const createVariant=async(spec:RobotVariantSpec)=>{
-  if(writer.busy||writing.current||dirty)throw new Error('当前 PROTO 有待保存的修改');
-  writing.current=true;setSyncing(true);
-  try{
-   const next='variant-'+crypto.randomUUID();
-   const saved=await write<RobotVariant>(endpoint+'/'+next,{revision:null,spec},'PUT');
-   if(mounted.current){setVariants(v=>[...v,saved]);setId(saved.id);try{localStorage.setItem(endpoint+'.selected',saved.id);}catch{/* Optional storage. */}setDraft(saved.spec);setError('');setSearch('');onSaved?.();}
-  }finally{writing.current=false;if(mounted.current)setSyncing(false);}
+  if(writer.busy||mutation.busy||dirty)throw new Error('当前 PROTO 有待保存的修改');
+  setSyncing(true);
+  const next='variant-'+crypto.randomUUID();
+  const create=exchange<RobotVariant>(endpoint+'/'+next,'PUT',{body:{revision:null,spec}});
+  await mutation.start(workspaceTask(create), {
+   success(saved) {
+    setVariants(v=>[...v,saved]); setId(saved.id);
+    try{localStorage.setItem(endpoint+'.selected',saved.id);}catch{/* Optional storage. */}
+    setDraft(saved.spec);setError('');setSearch('');onSaved?.();
+   },
+   failure(error) { throw error; }, // The dialog keeps the name and source on failure.
+   settled: () => setSyncing(false),
+  });
  };
  const finishName=async()=>{
   if(cancelName.current){cancelName.current=false;return;}
-  if(!naming||!trimmedName||nameTooLong||writer.busy||writing.current)return;
+  if(!naming||!trimmedName||nameTooLong||writer.busy||mutation.busy)return;
   if(naming==='rename'){patch({name:trimmedName});setSearch('');setNaming(null);return;}
   if(!draft||dirty)return;
   setNaming(null);
@@ -136,16 +142,19 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  const remove=async()=>{
   const target=selected;
   setMenu(null);
-  if(!target||target.id==='default'||writer.busy||writing.current||dirty)return;
-  writing.current=true;setSyncing(true);
-  try{
-   await write(endpoint+'/'+encodeURIComponent(target.id),{revision:target.revision},'DELETE');
-   const remaining=records.current.filter(v=>v.id!==target.id);
-   records.current=remaining;setVariants(remaining);setId('default');setDraft(null);setNaming(null);setSearch('');setError('');blocked.current=false;conflict.current=false;
-   try{localStorage.removeItem(endpoint+'/'+target.id);localStorage.setItem(endpoint+'.selected','default');}catch{/* Optional storage. */}
-   onSaved?.();notify('PROTO 已删除','success');
-  }catch(e){notify('删除 PROTO 失败：'+String(e),'error');}
-  finally{writing.current=false;if(mounted.current)setSyncing(false);}
+  if(!target||target.id==='default'||writer.busy||mutation.busy||dirty)return;
+  setSyncing(true);
+  const remove=exchange<void>(endpoint+'/'+encodeURIComponent(target.id),'DELETE',{body:{revision:target.revision}});
+  await mutation.start(workspaceTask(remove), {
+   success() {
+    const remaining=records.current.filter(v=>v.id!==target.id);
+    records.current=remaining;setVariants(remaining);setId('default');setDraft(null);setNaming(null);setSearch('');setError('');blocked.current=false;conflict.current=false;
+    try{localStorage.removeItem(endpoint+'/'+target.id);localStorage.setItem(endpoint+'.selected','default');}catch{/* Optional storage. */}
+    onSaved?.();notify('PROTO 已删除','success');
+   },
+   failure(error) { notify('删除 PROTO 失败：'+String(error),'error'); },
+   settled: () => setSyncing(false),
+  });
  };
  const removed=draft?.removed_components||[];
  const effective:Definition=resolveInterfaceDefinition({...definition,programs:draft?.programs||definition.programs,visual:selected?.visual?{...definition.visual,...selected.visual}:definition.visual,motors:definition.motors.filter(m=>!removed.includes('motor:'+m.name)).map(m=>({...m,model:draft?.motors[m.name]||m.model})),imus:definition.imus.filter(m=>!removed.includes('imu:'+m.name)),remotes:definition.remotes.filter(m=>!removed.includes('remote:'+m.name))},draft);

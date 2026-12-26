@@ -80,7 +80,7 @@ export function saveDevice(scope: string, d: Nuc, password: string, old?: Nuc) {
     const error = validateDevice(d);
     if (error) return yield* Effect.fail(Error(error));
     const unchanged = old && deviceIdentity(scope, old) === deviceIdentity(scope, d);
-    const secret = password || (unchanged ? yield* credential(scope, old) : '');
+    const secret = password || (old && unchanged ? yield* credential(scope, old) : '');
     if (!secret) return yield* Effect.fail(Error('请输入 SSH 密码'));
     if (new TextEncoder().encode(secret).length > 1024) return yield* Effect.fail(Error('SSH 密码过长'));
     const device = {...d, revision:crypto.randomUUID()};

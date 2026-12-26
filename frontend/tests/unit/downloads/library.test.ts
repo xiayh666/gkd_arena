@@ -85,6 +85,41 @@ test('canceling a batch stops queued items and aborts the in-flight transfer bef
   expect(transfer).toHaveBeenCalledTimes(1);
 });
 
+test('canceling after a verified transaction began still publishes a completed commit', async () => {
+  const store = memory();
+  const put = store.put;
+  let finish!: () => void;
+  const commit = new Promise<void>(done => {finish = done;});
+  const writing = vi.fn(async (hash: string, blob: Blob) => { await commit; await put(hash, blob); });
+  store.put = writing;
+  const lib = new DownloadLibrary(catalog, store, async () => data());
+  await lib.start();
+  lib.enqueue([model]);
+  await vi.waitFor(() => expect(writing).toHaveBeenCalledOnce());
+  lib.cancel([model]);
+  finish();
+  await vi.waitFor(() => expect(lib.installed.has(model.sha256)).toBe(true));
+  expect(lib.jobs.size).toBe(0);
+  expect(await store.keys()).toEqual([model.sha256]);
+});
+
+test('a slow inventory cannot overwrite a more recent commit', async () => {
+  const store = memory();
+  const lib = new DownloadLibrary(catalog, store, async () => data());
+  await lib.start();
+  let release!: () => void;
+  const slow = new Promise<string[]>(done => {release = () => done([]);});
+  const keys = store.keys;
+  store.keys = vi.fn(keys).mockReturnValueOnce(slow);
+  const scan = lib.refresh();
+  lib.enqueue([model]);
+  await vi.waitFor(() => expect(lib.installed.has(model.sha256)).toBe(true));
+  release();
+  await scan;
+  expect(lib.installed.has(model.sha256)).toBe(true);
+  expect(store.keys).toHaveBeenCalledTimes(2);
+});
+
 test('a rolled-back write is not marked installed',async()=>{
   const store=memory();
   store.put=async()=>{throw new DOMException('quota','QuotaExceededError');};

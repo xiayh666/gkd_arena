@@ -1,7 +1,6 @@
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
-import {WorkspaceTransport, exchange} from './core/http';
-import {run} from './core/tasks';
+import {WorkspaceTransport} from './core/http';
 import {workspaceResponse} from './downloads/workspace';
 
 const live = Layer.succeed(WorkspaceTransport, {send: workspaceResponse});
@@ -158,9 +157,6 @@ export interface Workspace {
     version: string | null;
     programs: string[];
   }[];
-}
-export function write<T>(path: string, body: unknown, method = "POST", signal?: AbortSignal) {
-  return run(workspaceTask(exchange<T>(path, method, {body})), signal);
 }
 
 export interface ProgramSpec {

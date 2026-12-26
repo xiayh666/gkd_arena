@@ -1,6 +1,6 @@
 import * as Semaphore from 'effect/Semaphore';
 import * as Effect from 'effect/Effect';
-import {fromPromise, run} from '../core/tasks';
+import {fromPromise, run, withDeadline} from '../core/tasks';
 import {TaskSlot} from '../core/TaskSlot';
 import {withFileLock} from '../core/files';
 import {hosted,peer} from './peer';
@@ -84,6 +84,7 @@ export class DownloadLibrary {
   private channel?: BroadcastChannel;
   private revision = 0;
   private readonly inventory = new TaskSlot();
+  private mutations = 0;
   previewCache: FileStore = new BrowserFiles('arena-card-models');
   enabled = false;
   checking = true;
@@ -133,7 +134,16 @@ export class DownloadLibrary {
   }
 
   async refresh() {
-    await this.inventory.start(fromPromise(() => this.files.keys()), {
+    const snapshot = Effect.gen({self:this}, function*() {
+      // A scan started before a local commit can contain obsolete keys.
+      // Read again in that case, without discarding other tabs' updates.
+      while (true) {
+        const at = this.mutations;
+        const hashes = yield* fromPromise(() => this.files.keys());
+        if (at === this.mutations) return hashes;
+      }
+    });
+    await this.inventory.start(withDeadline(snapshot, 12000), {
       success: hashes => {
         this.installed = new Set(hashes);
         this.error = '';
@@ -164,12 +174,7 @@ export class DownloadLibrary {
       this.transfers.set(hash, controller);
       this.jobs.set(hash, {state: 'queued', done: 0});
       const work = this.queue.withPermits(1)(this.install(file, controller.signal));
-      void run(work, controller.signal).then(() => {
-        if (controller.signal.aborted) return;
-        this.installed.add(hash);
-        this.jobs.delete(hash);
-        this.channel?.postMessage('changed');
-      }, error => {
+      void run(work, controller.signal).catch(error => {
         if (!controller.signal.aborted)
           this.jobs.set(hash, {state:'failed', done:0, error: failure(error)});
       }).finally(() => {
@@ -198,9 +203,16 @@ export class DownloadLibrary {
     const hash = file.sha256;
     const {files, download, jobs} = this;
     const notify = () => this.notify();
+    const installed = Effect.sync(() => {
+      this.mutations++;
+      this.installed.add(hash);
+      if (this.transfers.get(hash)?.signal === signal) jobs.delete(hash);
+      this.channel?.postMessage('changed');
+      notify();
+    });
     return withFileLock('arena-preview-' + hash, Effect.gen(function*() {
       const existing = yield* fromPromise(() => files.get(hash));
-      if (existing?.size === file.size) return;
+      if (existing?.size === file.size) return yield* installed;
       let last = 0, sample = performance.now(), previous = 0, speed = 0;
       const progress = (done: number) => {
         if (signal.aborted || (done && done < file.size && performance.now() - last < 80)) return;
@@ -220,13 +232,16 @@ export class DownloadLibrary {
       if (data.byteLength !== file.size || (!hosted && (yield* fromPromise(() => digest(data))) !== hash))
         return yield* Effect.fail(Error('文件校验失败，请核对资源版本后重试'));
       // Once a transaction starts, wait for commit or rollback before unlocking.
-      yield* Effect.uninterruptible(fromPromise(() => files.put(hash, new Blob([data]))));
+      yield* Effect.uninterruptible(Effect.andThen(
+        fromPromise(() => files.put(hash, new Blob([data]))), installed,
+      ));
     }));
   }
 
   remove(items: Asset[]) {
     const hashes = unique(items).map(item => item.sha256);
     return run(Effect.map(fromPromise(() => this.files.remove(hashes)), () => {
+      this.mutations++;
       hashes.forEach(hash => this.installed.delete(hash));
       this.channel?.postMessage('changed');
       this.notify();
@@ -236,6 +251,7 @@ export class DownloadLibrary {
   read(file: Asset) {
     return run(Effect.flatMap(fromPromise(() => this.files.get(file.sha256)), data => {
       if (data?.size === file.size) return fromPromise(() => data.arrayBuffer());
+      this.mutations++;
       this.installed.delete(file.sha256);
       this.notify();
       return Effect.fail(Error('本机缺少该资源，请从下载中心补齐'));

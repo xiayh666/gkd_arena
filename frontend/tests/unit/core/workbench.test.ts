@@ -36,6 +36,13 @@ test('a server error preserves status and message without resubmitting a write',
   expect(send).toHaveBeenCalledOnce();
 });
 
+test('a no-content response completes a write and a non-JSON error retains its status', async () => {
+  const remove = exchange<void>('items/one', 'DELETE');
+  await expect(execute(remove, async () => new Response(null, {status:204}))).resolves.toBeUndefined();
+  await expect(execute(remove, async () => new Response('offline', {status:503})))
+    .rejects.toMatchObject({status:503, message:'请求失败 (503)'});
+});
+
 test('only the original operation can complete a pending command', async () => {
   const read = vi.fn(() => Effect.succeed({id:'another', state:'completed'}));
   await expect(run(waitForOperation({id:'first',state:'running'}, read, 1))).rejects.toThrow('操作标识');
