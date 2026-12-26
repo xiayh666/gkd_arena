@@ -235,6 +235,18 @@ test('navigating to a different project waits for its frame and preserves its mo
   expect(fetcher.mock.calls.every(([,init]) => init?.method === 'GET')).toBe(true);
 });
 
+async function openProjectLink() {
+  viewport.hold = true;
+  window.history.replaceState(null, "", "/projects/demo-scene");
+  render(<App/>);
+  // Explicitly supply the renderer event before querying the dock's controls.
+  const surface = await screen.findByText("三维场景视口", {}, {timeout:5000});
+  expect(surface).not.toBeVisible();
+  await act(async () => { viewport.ready!(); });
+  expect(surface).toBeVisible();
+  expect(window.location.pathname).toBe("/projects/demo-scene");
+}
+
 // 断连保留旧数据并禁止发送操作，恢复后允许重新提交。
 test("disconnect and reconnect preserve state", async () => {
   let online = true;
@@ -255,10 +267,8 @@ test("disconnect and reconnect preserve state", async () => {
       };
     }),
   );
-  window.history.replaceState(null, "", "/projects/demo-scene");
-  render(<App />);
-  // The lazy viewport mounts after the route. Its first frame enables controls.
-  const start = await screen.findByRole("button", {name: "启动场景"});
+  await openProjectLink();
+  const start = screen.getByRole("button", {name: "启动场景"});
   await waitFor(() => expect(start).toBeEnabled());
   online = false;
   fireEvent.click(screen.getByRole("button", { name: "项目菜单" }));
@@ -289,7 +299,7 @@ test('adds scene solids with editable dimensions and mass',async()=>{
   if(path.endsWith('/status'))return data;if(path.endsWith('/catalog'))return catalog;if(path.endsWith('/project'))return workspace;
   if(init?.method==='PUT'){saved=JSON.parse(String(init.body)).document;return {...initial,revision:'r2',document:saved};}
   return initial;
- }}));vi.stubGlobal('fetch',fetcher);window.history.replaceState(null, '', '/projects/demo-scene');render(<App/>);
+ }}));vi.stubGlobal('fetch',fetcher);await openProjectLink();
  fireEvent.click(await screen.findByRole('button',{name:'添加'}));fireEvent.click(await screen.findByRole('menuitem',{name:'物体'}));fireEvent.click(await screen.findByRole('menuitem',{name:'箱体'}));
  await screen.findByLabelText('物体标识');expect(screen.getByLabelText('物体标识')).toHaveValue('box-1');
  fireEvent.change(screen.getByLabelText('宽（m）'),{target:{value:'2'}});
@@ -311,7 +321,7 @@ test('selects a saved scene from the toolbar without loading runtime and protect
   if(init?.method && init.method!=='GET')writes.push(path);
   return {ok:true,json:async()=>path.endsWith('/status')?data:path.endsWith('/catalog')?catalog:path.endsWith('/project')?project:path.endsWith('/scenes/second')?second:sceneDocument};
  }));
- window.history.replaceState(null,'','/projects/demo-scene');render(<App/>);
+ await openProjectLink();
  const trigger=await screen.findByRole('button',{name:'场景'});
  await waitFor(()=>expect(trigger).toBeEnabled());fireEvent.click(trigger);
  const picker=await screen.findByRole('dialog',{name:'场景管理'});
@@ -342,7 +352,7 @@ test('restarts a scene with a failed robot after confirming stop',async()=>{
   }
   return {ok:true,json:async()=>path.endsWith('/status')?state:path.endsWith('/catalog')?catalog:path.endsWith('/project')?workspace:path.includes('/project/scenes/')?sceneDocument:{id:'operation',state:'completed'}};
  }));
- window.history.replaceState(null, '', '/projects/demo-scene');render(<App/>);
+ await openProjectLink();
  const restart=await screen.findByRole('button',{name:'重新启动场景'});
  await waitFor(()=>expect(restart).toBeEnabled());fireEvent.click(restart);
  await waitFor(()=>expect(actions).toEqual(['stop','start']));

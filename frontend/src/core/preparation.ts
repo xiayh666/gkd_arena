@@ -8,11 +8,15 @@ export function resource<T>(run: (signal: AbortSignal) => T | Promise<T>): Resou
   return {dependencies: [], run};
 }
 
-export function after<Inputs extends unknown[], Output>(
-  dependencies: {readonly [K in keyof Inputs]: Resource<Inputs[K]>},
-  run: (signal: AbortSignal, ...inputs: Inputs) => Output | Promise<Output>,
+type Inputs<Steps extends readonly Resource<unknown>[]> = {
+  -readonly [K in keyof Steps]: Steps[K] extends Resource<infer Value> ? Value : never;
+};
+
+export function after<const Steps extends readonly Resource<unknown>[], Output>(
+  dependencies: Steps,
+  run: (signal: AbortSignal, ...inputs: Inputs<Steps>) => Output | Promise<Output>,
 ): Resource<Output> {
-  return {dependencies, run: (signal, ...inputs) => run(signal, ...inputs as Inputs)};
+  return {dependencies, run: (signal, ...inputs) => run(signal, ...inputs as Inputs<Steps>)};
 }
 
 /** Adapt a switch or an existing task to a one-shot condition without polling. */
