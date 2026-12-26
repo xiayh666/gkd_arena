@@ -1,7 +1,9 @@
 import {forwardRef,useEffect,useImperativeHandle,useState} from 'react';
 import {ProductImage,ProductDocument} from '../downloads/PeerImage';
 import {Alert,Box,Chip,Link,LinearProgress,List,ListItemButton,Menu,MenuItem,Stack,Typography} from '@mui/material';
-import {request,type DeviceModel} from '../api';
+import type {DeviceModel} from '../api';
+import {details as modelDetails} from './catalog';
+import {observe} from '../core/tasks';
 import DeviceParameterForm from './DeviceParameterForm';
 import {useDeviceModelEditor} from './useDeviceModelEditor';
 import {productFor} from './device-products';
@@ -16,7 +18,13 @@ export default forwardRef<DeviceEditorHandle,Props>(function DeviceModelDetails(
  useEffect(()=>{const refresh=()=>setReloadToken(value=>value+1);window.addEventListener('arena-device-details-refresh',refresh);return()=>window.removeEventListener('arena-device-details-refresh',refresh);},[]);
  const [chosen,setChosen]=useState<ModelHistory|null>(null),[menu,setMenu]=useState<{revision:ModelHistory;left:number;top:number}|null>(null);
  useImperativeHandle(ref,()=>({dirty:editor.dirty,saving:editor.saving,blocked:editor.blocked,discard:editor.discard,retry:editor.retry}));
- useEffect(()=>{let active=true;setError('');void request<ModelDetails>('device-models/'+encodeURIComponent(entry.definition.name)+'/details').then(value=>{if(!value.history||!value.usage)throw Error('型号详情响应无效');if(active)setDetails(value);}).catch(e=>{if(active){setDetails(null);setError(String(e));}});return()=>{active=false;};},[entry.definition.name,entry.revision,reloadToken]);
+ useEffect(() => {
+  setError('');
+  return observe(modelDetails(entry.definition.name), {
+   success: setDetails,
+   failure(error) { setDetails(null); setError(String(error)); },
+  });
+ }, [entry.definition.name, entry.revision, reloadToken]);
  const product=productFor(editor.draft);
  return <Box sx={{height:'100%',display:'flex',flexDirection:'column',minHeight:0,backgroundColor:'background.paper',containerType:'inline-size',borderLeft:'1px solid',borderColor:'divider'}} aria-label="型号信息面板">
   <Box sx={{px:2.5,py:2,overflow:'auto',flex:1,minHeight:0,'@container (max-width: 320px)':{px:1.5}}}>

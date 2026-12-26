@@ -3,7 +3,10 @@ import {resolveInterfaceDefinition} from "./robot-interfaces";
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {Box,Button,Chip,Menu,MenuItem,ListItemIcon,TextField,Popover,Typography,IconButton,List,ListItem,ListItemButton,ListItemText,Divider,InputAdornment} from '@mui/material';
 import {Copy,Pencil,RefreshCw,Trash2,ChevronDown,Layers,Check,MoreHorizontal,Plus,Search} from 'lucide-react';
-import {request,write,type Definition,type RobotVariant,type RobotVariantSpec,type DeviceModel} from '../api';
+import {DraftWriter} from '../core/DraftWriter';
+import {exchange} from '../core/http';
+import {useTaskSlot} from '../ui/useTaskSlot';
+import {workspaceTask,write,type Definition,type RobotVariant,type RobotVariantSpec,type DeviceModel} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProtoCreateDialog from './ProtoCreateDialog';
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -21,7 +24,9 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  const [menu,setMenu]=useState<{left:number;top:number}|null>(null),[naming,setNaming]=useState<'copy'|'rename'|null>(null),[name,setName]=useState(''),[creating,setCreating]=useState(false);
  const pendingName=useRef<'copy'|'rename'|null>(null),trigger=useRef<HTMLButtonElement|null>(null),cancelName=useRef(false);
  const [anchor,setAnchor]=useState<HTMLElement|null>(null),[search,setSearch]=useState('');
- const records=useRef(variants),currentId=useRef(id),pending=useRef(draft),writing=useRef(false),mounted=useRef(true),blocked=useRef(false),conflict=useRef(false),failed=useRef<string|null>(null),flush=useRef(async()=>{});
+ const records=useRef(variants),currentId=useRef(id),pending=useRef(draft),writing=useRef(false),mounted=useRef(true),blocked=useRef(false),conflict=useRef(false),failed=useRef<string|null>(null),flush=useRef(() => {});
+ const [writer] = useState(() => new DraftWriter());
+ const listing = useTaskSlot();
  records.current=variants;currentId.current=id;pending.current=draft;
  useEffect(()=>{
   if(assembling&&id==='assembly')try{localStorage.setItem(endpoint+'.selected',id);}catch{/* Optional storage. */}
@@ -29,8 +34,28 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  const cacheKey=endpoint+'/'+id;
  const selected=variants.find(v=>v.id===id),base=variants.find(v=>v.id==='default'),dirty=!!selected&&!!draft&&!same(selected.spec,draft);
  const trimmedName=name.trim(),nameTooLong=[...trimmedName].length>64;
- const load=useCallback(async(discard=false)=>{try{const values=await request<RobotVariant[]>(endpoint);if(mounted.current){setVariants(values);if(!values.some(v=>v.id===currentId.current)){setId('default');setDraft(null);}if(discard)setDraft(values.find(v=>v.id===currentId.current)?.spec||null);setError('');}}catch(e){if(mounted.current){setError(String(e));notify('PROTO 加载失败：'+String(e),'error');}}},[endpoint,notify]);
- useEffect(()=>{mounted.current=true;void load();return()=>{mounted.current=false;void flush.current();};},[load]);
+ const load = useCallback(async (discard = false) => {
+  await listing.start(workspaceTask(exchange<RobotVariant[]>(endpoint)), {
+   success(values) {
+    setVariants(values);
+    if (!values.some(v => v.id === currentId.current)) { setId('default'); setDraft(null); }
+    if (discard) setDraft(values.find(v => v.id === currentId.current)?.spec || null);
+    setError('');
+   },
+   failure(error) {
+    setError(String(error));
+    notify('PROTO 加载失败：' + error, 'error');
+   },
+  }, 'latest');
+ }, [endpoint, notify, listing]);
+ useEffect(() => {
+  mounted.current = true;
+  void load();
+  return () => {
+   mounted.current = false;
+   writer.leave(() => flush.current());
+  };
+ }, [load, writer]);
  useEffect(()=>{
   if(!selected||draft)return;
   let cached:{revision:string;spec:RobotVariantSpec}|null=null;
@@ -40,25 +65,47 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
   setDraft(cached?.spec||selected.spec);
   if(blocked.current)setError('配置已更新，本地修改已保留。右键重新载入可放弃本地修改。');
  },[selected,draft,cacheKey]);
- flush.current=async()=>{
-  const variant=records.current.find(v=>v.id===currentId.current),snapshot=pending.current;
-  if(writing.current||blocked.current||!variant||!snapshot||variant.id==='default'||same(variant.spec,snapshot)||!snapshot.name.trim())return;
-  writing.current=true;if(mounted.current)setSyncing(true);
-  try{
-   const saved=await write<RobotVariant>(endpoint+'/'+encodeURIComponent(variant.id),{revision:variant.revision,spec:snapshot},'PUT');
-   records.current=records.current.map(v=>v.id===saved.id?saved:v);
-   const latest=pending.current;
-   try{if(same(latest,snapshot))localStorage.removeItem(endpoint+'/'+saved.id);else localStorage.setItem(endpoint+'/'+saved.id,JSON.stringify({revision:saved.revision,spec:latest}));}catch{/* Optional storage. */}
-   if(mounted.current){setVariants(records.current);setDraft(current=>same(current,snapshot)?saved.spec:current);setError('');onSaved?.();}
-  }catch(e){blocked.current=true;conflict.current=String(e).includes('conflict');failed.current=JSON.stringify(snapshot);if(mounted.current){setError(String(e));notify('自动保存失败：'+String(e)+'；本地修改已保留','error');}}
-  finally{writing.current=false;if(mounted.current)setSyncing(false);else if(!blocked.current)void flush.current();}
+ flush.current = () => {
+  const variant = records.current.find(v => v.id === currentId.current), snapshot = pending.current;
+  if (writer.busy || writing.current || blocked.current || !variant || !snapshot ||
+      variant.id === 'default' || same(variant.spec, snapshot) || !snapshot.name.trim()) return;
+  if (mounted.current) setSyncing(true);
+  const path = endpoint + '/' + encodeURIComponent(variant.id);
+  writer.save({
+   task: workspaceTask(exchange<RobotVariant>(path, 'PUT', {body:{revision:variant.revision, spec:snapshot}})),
+   success(saved) {
+    records.current = records.current.map(v => v.id === saved.id ? saved : v);
+    const latest = pending.current;
+    if (same(latest, snapshot)) pending.current = saved.spec;
+    try {
+     if (same(latest, snapshot)) localStorage.removeItem(endpoint + '/' + saved.id);
+     else localStorage.setItem(endpoint + '/' + saved.id, JSON.stringify({revision:saved.revision, spec:latest}));
+    } catch { /* Optional storage. */ }
+    if (mounted.current) {
+     setVariants(records.current);
+     setDraft(current => same(current, snapshot) ? saved.spec : current);
+     setError('');
+     onSaved?.();
+    }
+   },
+   failure(error) {
+    blocked.current = true;
+    conflict.current = String(error).includes('conflict');
+    failed.current = JSON.stringify(snapshot);
+    if (mounted.current) {
+     setError(String(error));
+     notify('自动保存失败：' + error + '，本地修改已保留', 'error');
+    }
+   },
+   settled() { if (mounted.current) setSyncing(false); },
+  });
  };
  useEffect(()=>{
   if(!dirty||!draft||!selected)return;
   try{localStorage.setItem(cacheKey,JSON.stringify({revision:selected.revision,spec:draft}));}catch{/* Optional storage. */}
   if(blocked.current&&!conflict.current&&failed.current!==JSON.stringify(draft)){blocked.current=false;}
   if(blocked.current||syncing||naming)return;
-  const timer=setTimeout(()=>void flush.current(),650);return()=>clearTimeout(timer);
+  return writer.schedule(650, () => flush.current());
  },[dirty,draft,selected,syncing,naming,cacheKey]);
  useEffect(()=>{
   const leave=(e:BeforeUnloadEvent)=>{if(dirty){e.preventDefault();e.returnValue='';}};
@@ -70,7 +117,7 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
   blocked.current=false;conflict.current=false;setId(next);try{localStorage.setItem(endpoint+'.selected',next);}catch{/* Optional storage. */}setDraft(null);setError('');
  };
  const createVariant=async(spec:RobotVariantSpec)=>{
-  if(writing.current||dirty)throw new Error('当前 PROTO 有待保存的修改');
+  if(writer.busy||writing.current||dirty)throw new Error('当前 PROTO 有待保存的修改');
   writing.current=true;setSyncing(true);
   try{
    const next='variant-'+crypto.randomUUID();
@@ -80,7 +127,7 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  };
  const finishName=async()=>{
   if(cancelName.current){cancelName.current=false;return;}
-  if(!naming||!trimmedName||nameTooLong||writing.current)return;
+  if(!naming||!trimmedName||nameTooLong||writer.busy||writing.current)return;
   if(naming==='rename'){patch({name:trimmedName});setSearch('');setNaming(null);return;}
   if(!draft||dirty)return;
   setNaming(null);
@@ -89,7 +136,7 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  const remove=async()=>{
   const target=selected;
   setMenu(null);
-  if(!target||target.id==='default'||writing.current||dirty)return;
+  if(!target||target.id==='default'||writer.busy||writing.current||dirty)return;
   writing.current=true;setSyncing(true);
   try{
    await write(endpoint+'/'+encodeURIComponent(target.id),{revision:target.revision},'DELETE');

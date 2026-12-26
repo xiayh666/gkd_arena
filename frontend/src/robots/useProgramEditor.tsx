@@ -1,80 +1,122 @@
 import {robotKey} from './robot-definition';
 import ModuleTree from "./ModuleTree";
 import {programValidation} from "./program-validation";
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Box,ListItemIcon,Menu,MenuItem,TextField,Typography} from '@mui/material';
 import {Plus,RefreshCw,Pencil,Trash2,Terminal,Code} from 'lucide-react';
-import {request,write,type Definition,type ProgramDocument,type ProgramSpec} from '../api';
+import {DraftWriter} from '../core/DraftWriter';
+import {exchange} from '../core/http';
+import {useTaskSlot} from '../ui/useTaskSlot';
+import {workspaceTask,type Definition,type ProgramDocument,type ProgramSpec} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProgramProperties from './ProgramProperties';
 export function useProgramEditor(definition:Definition,active:boolean,selected:string|null,onSelect:(id:string|null)=>void,onSaved?:()=>void,variantId?:string){
  const notify=useNotifications(),[saved,setSaved]=useState<ProgramDocument|null>(null),[draft,setDraft]=useState<ProgramSpec[]>([]),[busy,setBusy]=useState(false),[adding,setAdding]=useState(false),[name,setName]=useState(''),[error,setError]=useState('');
  const [syncing,setSyncing]=useState(false),[syncError,setSyncError]=useState('');
- const documentRef=useRef<ProgramDocument|null>(null),draftRef=useRef<ProgramSpec[]>([]),writing=useRef(false),blocked=useRef(false),conflict=useRef(false),failedSnapshot=useRef<string|null>(null),flush=useRef<()=>Promise<void>>(async()=>{});
  const [menu,setMenu]=useState<{left:number;top:number;id:string|null}|null>(null),[renaming,setRenaming]=useState<string|null>(null);
- const generation=useRef(0),mounted=useRef(true),cancelEdit=useRef(false),pendingEdit=useRef<(()=>void)|null>(null);
- useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;void flush.current();};},[]);
- const endpoint='definitions/'+encodeURIComponent(robotKey(definition))+(variantId&&variantId!=='default'?'/variants/'+encodeURIComponent(variantId):'')+'/programs';
- const lastEndpoint=useRef(endpoint);
- useEffect(()=>{if(lastEndpoint.current!==endpoint){lastEndpoint.current=endpoint;generation.current++;setSaved(null);setDraft([]);documentRef.current=null;setError('');blocked.current=false;setBusy(false);}},[endpoint]);
- const cacheKey='arena.program.draft.v1.'+endpoint;
- const reload=useCallback(async(discard=false)=>{
-  const current=++generation.current;setBusy(true);setError('');
-  try{const doc=await request<ProgramDocument>(endpoint);if(current===generation.current&&mounted.current){
-   let pending:{revision:string;programs:ProgramSpec[]}|null=null;
-   try{if(discard)window.localStorage.removeItem(cacheKey);else pending=JSON.parse(window.localStorage.getItem(cacheKey)||'null');}catch{/* Storage is optional. */}
-   if(pending&&(!Array.isArray(pending.programs)||typeof pending.revision!=='string'))pending=null;
-   const differs=!!pending&&JSON.stringify(pending.programs)!==JSON.stringify(doc.programs);
-   blocked.current=differs&&pending!.revision!==doc.revision;
-   conflict.current=blocked.current;
-   documentRef.current=blocked.current?{...doc,revision:pending!.revision}:doc;
-   draftRef.current=differs?pending!.programs:doc.programs;
-   setSaved(documentRef.current);setDraft(draftRef.current);
-   setSyncError(blocked.current?'配置已被其他页面修改，本地内容已保留。':'');
-  }}
-  catch(e){if(current===generation.current&&mounted.current){const message=String(e instanceof Error?e.message:e);setError(message);notify('程序配置加载失败：'+message,'error');}}
-  finally{if(current===generation.current&&mounted.current)setBusy(false);}
- },[endpoint,notify,cacheKey]);
- useEffect(()=>{if(active&&!saved&&!busy&&!error)void reload();},[active,saved,busy,error,reload]);
+ const cancelEdit = useRef(false), pendingEdit = useRef<(() => void) | null>(null);
+ const endpoint = 'definitions/' + encodeURIComponent(robotKey(definition)) +
+  (variantId && variantId !== 'default' ? '/variants/' + encodeURIComponent(variantId) : '') + '/programs';
+ const cacheKey = 'arena.program.draft.v1.' + endpoint;
+ const listing = useTaskSlot();
+ // Write completions and deferred flushes retain their original variant's
+ // state. Switching endpoints never gives an old request the new draft.
+ const edit = useMemo(() => ({
+  writer: new DraftWriter(), mounted: false, blocked: false, conflict: false,
+  base: null as ProgramDocument | null, latest: [] as ProgramSpec[],
+  failedSnapshot: '', flush: () => {},
+ }), [endpoint]);
+ useLayoutEffect(() => {
+  edit.mounted = true;
+  setSaved(null); setDraft([]); setError(''); setBusy(false);
+  setSyncing(false); setSyncError('');
+  return () => {
+   listing.cancel();
+   edit.mounted = false;
+   edit.writer.leave(() => edit.flush());
+  };
+ }, [edit, listing]);
+ const reload = useCallback((discard = false) => {
+  setBusy(true);
+  setError('');
+  return listing.start(workspaceTask(exchange<ProgramDocument>(endpoint)), {
+   success(doc) {
+    let pending: {revision:string; programs:ProgramSpec[]} | null = null;
+    try {
+     if (discard) window.localStorage.removeItem(cacheKey);
+     else pending = JSON.parse(window.localStorage.getItem(cacheKey) || 'null');
+    } catch { /* Optional storage. */ }
+    if (pending && (!Array.isArray(pending.programs) || typeof pending.revision !== 'string')) pending = null;
+    const differs = pending && JSON.stringify(pending.programs) !== JSON.stringify(doc.programs);
+    edit.blocked = edit.conflict = !!differs && pending!.revision !== doc.revision;
+    edit.base = edit.blocked ? {...doc, revision:pending!.revision} : doc;
+    edit.latest = differs ? pending!.programs : doc.programs;
+    setSaved(edit.base);
+    setDraft(edit.latest);
+    setSyncError(edit.blocked ? '配置已被其他页面修改，本地内容已保留。' : '');
+   },
+   failure(error) {
+    setError(error.message);
+    notify('程序配置加载失败：' + error.message, 'error');
+   },
+   settled: () => setBusy(false),
+  }, 'latest');
+ }, [endpoint, notify, cacheKey, edit, listing]);
+ useEffect(() => {
+  if (active && !saved && !busy && !error) void reload();
+ }, [active, saved, busy, error, reload]);
 
- const dirty=!!saved&&JSON.stringify(saved.programs)!==JSON.stringify(draft);
- draftRef.current=draft;
- const validation=programValidation(draft,definition);
- flush.current=async()=>{
-  const base=documentRef.current,snapshot=draftRef.current;
-  if(writing.current||blocked.current||!base||programValidation(snapshot,definition)||JSON.stringify(base.programs)===JSON.stringify(snapshot))return;
-  writing.current=true;
-  if(mounted.current){setSyncing(true);setSyncError('');}
-  let succeeded=false;
-  try{
-   const doc=await write<ProgramDocument>(endpoint,{revision:base.revision,programs:snapshot},'PUT');
-   documentRef.current=doc;succeeded=true;
-   const latest=draftRef.current;
-   try{if(JSON.stringify(latest)===JSON.stringify(doc.programs))window.localStorage.removeItem(cacheKey);else window.localStorage.setItem(cacheKey,JSON.stringify({revision:doc.revision,programs:latest}));}catch{/* Storage is optional. */}
-   if(mounted.current){setSaved(doc);onSaved?.();}
-  }catch(e){
-   const message=String(e instanceof Error?e.message:e);
-   blocked.current=true;conflict.current=message.includes('conflict');failedSnapshot.current=JSON.stringify(snapshot);
-   if(mounted.current){setSyncError('自动保存失败：'+message);notify('自动保存失败：'+message+'。本地内容已保留。','error');}
-  }finally{
-   writing.current=false;
-   if(mounted.current)setSyncing(false);
-   else if(succeeded)void flush.current();
-  }
+ const dirty = !!saved && JSON.stringify(saved.programs) !== JSON.stringify(draft);
+ if (edit.base === saved) edit.latest = draft;
+ const validation = programValidation(draft, definition);
+ edit.flush = () => {
+  const base = edit.base, snapshot = edit.latest;
+  if (edit.writer.busy || edit.blocked || !base || programValidation(snapshot, definition) ||
+      JSON.stringify(base.programs) === JSON.stringify(snapshot)) return;
+  if (edit.mounted) { setSyncing(true); setSyncError(''); }
+  edit.writer.save({
+   task: workspaceTask(exchange<ProgramDocument>(endpoint, 'PUT', {body:{revision:base.revision, programs:snapshot}})),
+   success(doc) {
+    edit.base = doc;
+    try {
+     if (JSON.stringify(edit.latest) === JSON.stringify(doc.programs)) window.localStorage.removeItem(cacheKey);
+     else window.localStorage.setItem(cacheKey, JSON.stringify({revision:doc.revision, programs:edit.latest}));
+    } catch { /* Optional storage. */ }
+    if (edit.mounted) { setSaved(doc); onSaved?.(); }
+   },
+   failure(error) {
+    const message = error.message;
+    edit.blocked = true;
+    edit.conflict = message.includes('conflict');
+    edit.failedSnapshot = JSON.stringify(snapshot);
+    if (edit.mounted) {
+     setSyncError('自动保存失败：' + message);
+     notify('自动保存失败：' + message + '。本地内容已保留。', 'error');
+    }
+   },
+   settled() { if (edit.mounted) setSyncing(false); },
+  });
  };
- useEffect(()=>{
-  if(!saved)return;
-  if(!dirty){if(!writing.current){try{window.localStorage.removeItem(cacheKey);}catch{/* Optional storage. */}}return;}
-  try{window.localStorage.setItem(cacheKey,JSON.stringify({revision:saved.revision,programs:draft}));}catch{/* Storage is optional. */}
-  if(blocked.current&&!conflict.current&&failedSnapshot.current!==JSON.stringify(draft)){blocked.current=false;setSyncError('');}
-  if(validation||adding||renaming||blocked.current||syncing)return;
-  const timer=window.setTimeout(()=>void flush.current(),500);
-  return()=>window.clearTimeout(timer);
- },[saved,draft,dirty,validation,adding,renaming,syncing,cacheKey]);
- useEffect(()=>{
-  const retry=()=>{if(!conflict.current){blocked.current=false;void flush.current();}};
-  window.addEventListener('online',retry);return()=>window.removeEventListener('online',retry);
- },[syncError]);
+ useEffect(() => {
+  if (!saved || edit.base !== saved) return;
+  if (!dirty) {
+   if (!edit.writer.busy) try { window.localStorage.removeItem(cacheKey); } catch { /* Optional storage. */ }
+   return;
+  }
+  try { window.localStorage.setItem(cacheKey, JSON.stringify({revision:saved.revision, programs:draft})); }
+  catch { /* Optional storage. */ }
+  if (edit.blocked && !edit.conflict && edit.failedSnapshot !== JSON.stringify(draft)) {
+   edit.blocked = false;
+   setSyncError('');
+  }
+  if (validation || adding || renaming || edit.blocked || syncing) return;
+  return edit.writer.schedule(500, () => edit.flush());
+ }, [edit, saved, draft, dirty, validation, adding, renaming, syncing, cacheKey]);
+ useEffect(() => {
+  const retry = () => { if (!edit.conflict) { edit.blocked = false; edit.flush(); } };
+  window.addEventListener('online', retry);
+  return () => window.removeEventListener('online', retry);
+ }, [edit]);
  const program=draft.find(p=>'program:'+p.id===selected);
  const invalidName=!/^[a-zA-Z0-9_-]{1,64}$/.test(name)||draft.some(p=>p.id===name&&p.id!==renaming);
  const finishEdit=()=>{
@@ -113,7 +155,7 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
    {target&&!saved?.programs.some(p=>p.id===target.id)&&<MenuItem disabled={busy} onClick={editAction(()=>{cancelEdit.current=false;setName(target.id);setRenaming(target.id);})}><ListItemIcon><Pencil size={20}/></ListItemIcon>重命名</MenuItem>}
    {target?.command===null&&!target.native_launch&&<MenuItem disabled={busy} onClick={action(()=>{setDraft(draft.map(p=>p.id===target.id?{...p,command:['']}:p));onSelect('program:'+target.id);})}><ListItemIcon><Terminal size={20}/></ListItemIcon>修改启动入口</MenuItem>}
    {target&&<MenuItem disabled={busy} onClick={action(()=>{setDraft(draft.filter(p=>p.id!==target.id));if(selected==='program:'+target.id)onSelect(null);})} sx={{color:'error.main'}}><ListItemIcon sx={{color:'inherit'}}><Trash2 size={20}/></ListItemIcon>删除程序</MenuItem>}
-   {(syncError||error)&&<MenuItem onClick={action(()=>{blocked.current=false;setSyncError('');if(!documentRef.current)void reload();else void flush.current();})}><ListItemIcon><RefreshCw size={20}/></ListItemIcon>重试同步</MenuItem>}
+   {(syncError||error)&&<MenuItem onClick={action(()=>{edit.blocked=false;setSyncError('');if(!edit.base)void reload();else edit.flush();})}><ListItemIcon><RefreshCw size={20}/></ListItemIcon>重试同步</MenuItem>}
    {(syncError||error)&&<MenuItem onClick={action(()=>{setAdding(false);setRenaming(null);void reload(true);})}>放弃本地更改并重新加载</MenuItem>}
   </Menu>
  </Box>;

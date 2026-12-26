@@ -1,7 +1,11 @@
-import {resourceResponse} from '../downloads/resources';
+import * as Effect from 'effect/Effect';
+import {exchange} from '../core/http';
+import {fromPromise, observe} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
+import {resourceTask} from '../downloads/resources';
 import {Suspense,useEffect,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,LinearProgress,MenuItem,Stack,Step,StepLabel,Stepper,TextField,Typography} from '@mui/material';
-import {request,write,type Definition,type VisualModel} from '../api';
+import {workspaceTask,type Definition,type VisualModel} from '../api';
 import {robotKey} from './robot-definition';
 
 import {RobotPreviewModel as Model} from '../downloads/ModelPreview';
@@ -23,6 +27,7 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
  const [unit,setUnit]=useState('mm'),[uploading,setUploading]=useState(false);
  const [part,setPart]=useState(''),[library,setLibrary]=useState(false);
  const inspect=selected?.visual.cad_format?'核对部件':'核对关节';
+ const uploadSlot = useTaskSlot(), creation = useTaskSlot();
  async function upload(file:File,scale=unit){
   if(uploading||working)return;
   setError('');setSelected(undefined);setPart('');
@@ -31,35 +36,43 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
   if(!file.size||file.size>320*1024*1024){setError('请选择非空且不超过 320 MB 的文件');return;}
   setStl(ext==='stl'?file:undefined);
   setUploading(true);
-  try{
-   const path=ext==='stl'?'stl/'+scale:'step/mm';
-   const response=await resourceResponse('/api/v1/robot-models/upload/'+path,{method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}});
-   if(response.status===413)throw Error('模型超过上传限制');
-   const data=await response.json();
-   if(!response.ok)throw Error(data.message||'上传失败');
-   setSelected({...data,filename:file.name});
-   setLibrary(false);
-  }catch(e){setError(String(e));}finally{setUploading(false);}
+  const path = ext === 'stl' ? 'stl/' + scale : 'step/mm';
+  const request = resourceTask('/api/v1/robot-models/upload/' + path, {
+   method:'POST', body:file, headers:{'Content-Type':'application/octet-stream'},
+  });
+  const model = Effect.flatMap(request, response => fromPromise<Choice>(async () => {
+   if (response.status === 413) throw Error('模型超过上传限制');
+   const data = await response.json();
+   if (!response.ok) throw Error(data.message || '上传失败');
+   return {...data, filename:file.name};
+  }));
+  await uploadSlot.start(model, {
+   success(data) { setSelected(data); setLibrary(false); },
+   failure: error => setError(String(error)),
+   settled: () => setUploading(false),
+  });
  }
  const id=name+':'+version;
  const duplicate=robots.some(r=>robotKey(r)===id);
  const valid=/^[a-zA-Z0-9_-]{1,48}$/.test(name)&&/^[a-zA-Z0-9_.-]{1,16}$/.test(version)&&!duplicate;
  useEffect(()=>{
   if(step!==1||!library||choices)return;
-  let active=true;
   setLoadError('');
-  request<Choice[]>('robot-models').then(items=>{
-   if(!Array.isArray(items))throw Error('请更新 Arena 服务');
-   if(active)setChoices(items);
-  }).catch(e=>{if(active)setLoadError(String(e));});
-  return ()=>{active=false;};
+  return observe(workspaceTask(exchange<Choice[]>('robot-models')), {
+   success(items) {
+    if (Array.isArray(items)) setChoices(items);
+    else setLoadError('请更新 Arena 服务');
+   },
+   failure: error => setLoadError(String(error)),
+  });
  },[step,choices,library]);
  async function create(model?:Choice){
   setWorking(true);setError('');
-  try{
-   await write('robots',{name,version,...(model?{model:model.id}:{})},'POST');
-   onCreated(id,!!model);
-  }catch(e){setError(String(e));setWorking(false);}
+  const body = {name, version, ...(model ? {model:model.id} : {})};
+  await creation.start(workspaceTask(exchange('robots', 'POST', {body})), {
+   success: () => onCreated(id, !!model),
+   failure(error) { setError(String(error)); setWorking(false); },
+  });
  }
  return <Dialog open fullWidth maxWidth="md" onClose={()=>{if(!working&&!uploading)onClose();}}>
   <DialogTitle>新建机器人{step>0?' · '+id:''}</DialogTitle>

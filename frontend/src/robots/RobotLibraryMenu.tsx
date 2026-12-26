@@ -3,7 +3,10 @@ import {robotKey} from './robot-definition';
 import {useRef,useState,type MouseEvent} from 'react';
 import {Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,ListItemIcon,Menu,MenuItem,Stack,TextField,Typography} from '@mui/material';
 import {Copy,Plus,Trash2} from 'lucide-react';
-import {request,write,type Definition} from '../api';
+import type * as Effect from 'effect/Effect';
+import {exchange, type WorkspaceTransport} from '../core/http';
+import {useTaskSlot} from '../ui/useTaskSlot';
+import {workspaceTask,type Definition} from '../api';
 import {useNotifications} from '../ui/notifications';
 
 interface Usage {revision:string;loaded:boolean;scenes:{project:string;scene:string;instance:string}[]}
@@ -14,9 +17,33 @@ export default function RobotLibraryMenu({robots,busy,onRefresh,onAssembly,child
  const [deleting,setDeleting]=useState<{key:string;usage:Usage}|null>(null);
  const context=(e:MouseEvent,key:string|null)=>{e.preventDefault();e.stopPropagation();setMenu({left:e.clientX,top:e.clientY,key});};
  const begin=(key?:string)=>{setSource(key||'');setName('');setVersion('1.0.0');setCreating(true);};
- const create=async()=>{setWorking(true);try{await write('robots',{name,version,...(source?{source}:{})},'POST');setCreating(false);onRefresh();notify('机器人已创建','success');}catch(e){notify('创建失败：'+String(e),'error');}finally{setWorking(false);}};
- const prepareDelete=async(key:string)=>{setWorking(true);try{const usage=await request<Usage>('robots/'+encodeURIComponent(key)+'/usage');setDeleting({key,usage});}catch(e){notify('无法查询引用：'+String(e),'error');}finally{setWorking(false);}};
- const remove=async()=>{if(!deleting)return;setWorking(true);try{await write('robots/'+encodeURIComponent(deleting.key),{revision:deleting.usage.revision},'DELETE');setDeleting(null);onRefresh();notify('机器人已删除','success');}catch(e){notify('删除失败：'+String(e),'error');}finally{setWorking(false);}};
+ const operation = useTaskSlot();
+ function submit<A>(task: Effect.Effect<A,Error,WorkspaceTransport>, label:string, success:(value:A) => void) {
+  if (operation.busy) return;
+  setWorking(true);
+  return operation.start(workspaceTask(task), {
+   success, failure: error => notify(label + '：' + error, 'error'), settled: () => setWorking(false),
+  });
+ }
+ const create = () => {
+  const body = {name, version, ...(source ? {source} : {})};
+  return submit(exchange('robots', 'POST', {body}), '创建失败', () => {
+   setCreating(false);
+   onRefresh();
+   notify('机器人已创建', 'success');
+  });
+ };
+ const prepareDelete = (key:string) => submit(exchange<Usage>('robots/' + encodeURIComponent(key) + '/usage'),
+  '无法查询引用', usage => setDeleting({key, usage}));
+ const remove = () => {
+  if (!deleting) return;
+  const body = {revision:deleting.usage.revision};
+  return submit(exchange('robots/' + encodeURIComponent(deleting.key), 'DELETE', {body}), '删除失败', () => {
+   setDeleting(null);
+   onRefresh();
+   notify('机器人已删除', 'success');
+  });
+ };
  const disabled=busy||working;
  const paper={width:560,height:360,maxWidth:'calc(100vw - 48px)',borderRadius:'12px','& .MuiOutlinedInput-root':{borderRadius:'8px'}};
  return <>{children(context,()=>begin())}
