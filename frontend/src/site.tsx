@@ -24,30 +24,20 @@ import { makeTheme } from './theme';
 import {
   AccountContext,
   accountRequest,
+  accountTask,
   pageSession,
   announceSessionChange,
-  tabId,
   type Session,
 } from './accounts/account';
 import { LaunchProgress } from './accounts/LaunchProgress';
 import { SignIn, Waiting } from './accounts/SignIn';
-import { peer } from './downloads/peer';
-import { loadIndex } from './downloads/browserIndex';
-import { prepareCovers, clearCovers } from './downloads/covers';
+import * as Effect from 'effect/Effect';
+import {clearSession, sessionWatch, transition, warmSession} from './accounts/session';
+import {useTaskSlot} from './ui/useTaskSlot';
 
 const Workspace = lazy(() => import('./accounts/Workspace'));
-
-function prepare(value: Session, warm: boolean) {
-  if (!value.user || value.user.access === 'pending' || !value.peer) return;
-  peer.configure(value.user.id, value.peer);
-  prepareCovers(value.user.id, value.peer);
-  if (value.peer.index) void loadIndex(value.user.id, value.peer.index).catch(() => {});
-  if (warm && value.user.access === 'workspace' && !['/users', '/resources'].includes(location.pathname))
-    void peer.connect().catch(() => {});
-}
-
 const initial = pageSession();
-if (initial) prepare(initial, true);
+if (initial) warmSession(initial, true);
 
 function Unavailable() {
   return (
@@ -80,101 +70,47 @@ function Site() {
   const [session, setSession] = useState<Session | undefined>(initial);
   const [failed, setFailed] = useState(false);
   const current = useRef<Session | undefined>(initial);
-  const sequence = useRef(0);
-  const checking = useRef(false);
+  const check = useTaskSlot();
   const refresh = useCallback(async (received?: Session) => {
-    const id = ++sequence.current;
-    checking.current = true;
-    try {
-      const value = received ?? (await accountRequest<Session>('session'));
-      if (id !== sequence.current) return;
-      const previous = current.current;
-      // Signing in and leaving the waiting screen need no document reload.
-      // Neither public page has ever mounted a protected workspace.
-      if (
-        previous?.user &&
-        (previous.user.id !== value.user?.id ||
-          (previous.user.access !== 'pending' && previous.user.access !== value.user?.access))
-      ) {
-        // Discard all in-memory models, queued downloads, and project state
-        // before another identity or a smaller set of permissions is used.
-        peer.close();
-        clearCovers();
-        location.replace(
-          value.user && !['/login', '/register'].includes(location.pathname)
-            ? location.href
-            : value.user
-              ? '/'
-              : '/login',
-        );
-        return;
-      }
-      if (
-        previous &&
-        previous.user?.id === value.user?.id &&
-        previous.user?.revision === value.user?.revision &&
-        previous.pending === value.pending &&
-        previous.peer?.previews === value.peer?.previews &&
-        previous.peer?.stun === value.peer?.stun &&
-        previous.peer?.fallback === value.peer?.fallback &&
-        previous.peer?.index === value.peer?.index
-      )
-        return;
-      prepare(value, !previous?.user);
-      current.current = value;
-      setSession(value);
-      setFailed(false);
-    } catch (error) {
-      if (!current.current && id === sequence.current) setFailed(true);
-      throw error;
-    } finally {
-      if (id === sequence.current) checking.current = false;
-    }
-  }, []);
+    await check.start(received ? Effect.succeed(received) : accountTask<Session>('session'), {
+      success(value) {
+        const previous = current.current;
+        switch (transition(previous, value)) {
+          case 'replace':
+            clearSession();
+            location.replace(value.user
+              ? (['/login', '/register'].includes(location.pathname) ? '/' : location.href)
+              : '/login');
+            return;
+          case 'same': return;
+          case 'admit':
+            warmSession(value, !previous?.user);
+            current.current = value;
+            setSession(value);
+            setFailed(false);
+        }
+      },
+      failure(error) {
+        if (!current.current) setFailed(true);
+        throw error;
+      },
+    }, 'latest');
+  }, [check]);
   const signOut = useCallback(async () => {
-    await accountRequest('logout', { method: 'POST' });
-    ++sequence.current;
-    peer.close();
-    clearCovers();
+    await accountRequest('logout', {method:'POST'});
+    check.cancel();
+    clearSession();
     announceSessionChange();
     location.replace('/login');
-  }, []);
+  }, [check]);
   useEffect(() => {
-    const check = () => {
-      if (!document.hidden && !checking.current) void refresh().catch(() => {});
-    };
-    const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) check();
-    };
-    if (!current.current) void refresh().catch(() => {});
-    const timer = setInterval(check, session?.user?.access === 'pending' ? 6000 : 15000);
-    window.addEventListener('focus', check);
-    // Allow the existing remote release handler to send before closing the peer.
-    const suspend = () => queueMicrotask(() => peer.close());
-    window.addEventListener('pagehide', suspend);
-    window.addEventListener('pageshow', restore);
-    window.addEventListener('arena-session-refresh', check);
-    document.addEventListener('visibilitychange', check);
-    let channel: BroadcastChannel | undefined;
-    try {
-      channel = new BroadcastChannel('arena-account');
-      channel.onmessage = (event) => {
-        if (event.data?.source !== tabId) void refresh().catch(() => {});
-      };
-    } catch {
-      /* Some browsers disallow channels. */
-    }
-    return () => {
-      ++sequence.current;
-      clearInterval(timer);
-      channel?.close();
-      window.removeEventListener('focus', check);
-      window.removeEventListener('pagehide', suspend);
-      window.removeEventListener('pageshow', restore);
-      window.removeEventListener('arena-session-refresh', check);
-      document.removeEventListener('visibilitychange', check);
-    };
-  }, [refresh, session?.user?.access]);
+    const invalidate = () => { void refresh().catch(() => {}); };
+    if (!current.current) invalidate();
+    return Effect.runCallback(Effect.scoped(sessionWatch(
+      () => { if (!document.hidden && !check.busy) invalidate(); },
+      invalidate, session?.user?.access === 'pending' ? 6000 : 15000,
+    )));
+  }, [refresh, check, session?.user?.access]);
   if (!session) return failed ? <Unavailable /> : <LaunchProgress done={1} total={2} label="正在检查登录状态" />;
   if (!session.user) return <SignIn onSuccess={refresh} />;
   return (

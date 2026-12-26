@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {attempt, fromPromise, run, withDeadline} from '../core/tasks';
 import { createContext, useContext } from 'react';
 
 export const accessLabels = {
@@ -73,35 +75,45 @@ export class AccountError extends Error {
     super(message);
   }
 }
-export async function accountRequest<T = void>(
-  path: string,
-  options: { method?: 'POST' | 'PATCH'; body?: unknown; signal?: AbortSignal } = {},
-): Promise<T> {
-  const { method, body, signal } = options;
-  const deadline = AbortSignal.timeout(path === 'session' ? 8000 : 20000);
-  const response = await fetch('/api/account/' + path, {
-    method: method ?? 'GET',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: method ? {
-      'Content-Type': 'application/json',
-      'X-Arena-Account': '1',
-      ...((path === 'login' || path === 'register') && { Prefer: 'return=representation' }),
-    } : undefined,
-    body: method ? JSON.stringify(body ?? {}) : undefined,
-    signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+interface AccountOptions {
+  method?: 'POST' | 'PATCH';
+  body?: unknown;
+}
+
+export function accountTask<T = void>(path: string, {method, body}: AccountOptions = {}) {
+  const task = Effect.gen(function*() {
+    const payload = method ? yield* attempt(() => JSON.stringify(body ?? {})) : undefined;
+    const {response, data} = yield* fromPromise(async signal => {
+      const response = await fetch('/api/account/' + path, {
+        method: method ?? 'GET',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: method ? {
+          'Content-Type': 'application/json',
+          'X-Arena-Account': '1',
+          ...((path === 'login' || path === 'register') && {Prefer: 'return=representation'}),
+        } : undefined,
+        body: payload,
+        signal,
+      });
+      const data = response.status === 204 ? undefined
+        : response.ok ? await response.json() : await response.json().catch(() => null);
+      return {response, data};
+    });
+    if (!response.ok) {
+      if (response.status === 401 && path !== 'login') window.dispatchEvent(new Event('arena-session-refresh'));
+      return yield* Effect.fail(new AccountError(
+        response.status,
+        data?.message || (response.status === 429 ? '请求过于频繁，请稍后再试' : '账号服务暂时不可用，请重试'),
+      ));
+    }
+    return data as T;
   });
-  if (!response.ok) {
-    const detail = await response.json().catch(() => null);
-    if (response.status === 401 && path !== 'login') window.dispatchEvent(new Event('arena-session-refresh'));
-    throw new AccountError(
-      response.status,
-      detail?.message ||
-        (response.status === 429 ? '请求过于频繁，请稍后再试' : '账号服务暂时不可用，请重试'),
-    );
-  }
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  return withDeadline(task, path === 'session' ? 8000 : 20000);
+}
+
+export function accountRequest<T = void>(path: string, options: AccountOptions & {signal?: AbortSignal} = {}) {
+  return run(accountTask<T>(path, options), options.signal);
 }
 
 export const messageFor = (error: unknown) =>

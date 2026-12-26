@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {attempt, fromPromise, run, withDeadline} from '../core/tasks';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { Pack } from './library';
@@ -5,25 +7,23 @@ import { peer } from './peer';
 
 let active: { user: number; hash: string; controller: AbortController; promise: Promise<Pack[]> } | undefined;
 
-async function getIndex(user: number, hash: string, signal: AbortSignal) {
-  const key = 'arena-model-index-v1.' + user;
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(key);
-  } catch {
-    /* Optional cache. */
-  }
-  if (!raw || bytesToHex(sha256(new TextEncoder().encode(raw))) !== hash) {
-    const data = await peer.buffer('/browser-index', {
-      hash, limit: 2 * 1024 * 1024, signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-    });
-    raw = new TextDecoder().decode(data);
-    try {
-      localStorage.setItem(key, raw);
-    } catch {
-      /* Keep using the verified in-memory copy. */
-    }
-  }
+function getIndex(user: number, hash: string) {
+  return Effect.gen(function*() {
+    const key = 'arena-model-index-v1.' + user;
+    const cached = yield* attempt(() => localStorage.getItem(key)).pipe(Effect.catch(() => Effect.succeed(null)));
+    if (cached && bytesToHex(sha256(new TextEncoder().encode(cached))) === hash)
+      return yield* attempt(() => parseIndex(cached));
+    const data = yield* withDeadline(fromPromise(signal => peer.buffer('/browser-index', {
+      hash, limit: 2 * 1024 * 1024, signal,
+    })), 12000);
+    const raw = new TextDecoder().decode(data);
+    const packs = yield* attempt(() => parseIndex(raw));
+    yield* Effect.ignore(attempt(() => localStorage.setItem(key, raw)));
+    return packs;
+  });
+}
+
+function parseIndex(raw: string) {
   const packs = JSON.parse(raw) as Pack[];
   if (
     !Array.isArray(packs) ||
@@ -54,8 +54,9 @@ async function getIndex(user: number, hash: string, signal: AbortSignal) {
 
 export function loadIndex(user: number, hash: string) {
   if (active?.user === user && active.hash === hash) return active.promise;
+  cancelIndex();
   const controller = new AbortController();
-  const promise = getIndex(user, hash, controller.signal);
+  const promise = run(getIndex(user, hash), controller.signal);
   active = { user, hash, controller, promise };
   void promise.catch(() => {
     if (active?.promise === promise) active = undefined;

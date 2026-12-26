@@ -2,6 +2,8 @@
 // workspace stylesheet so opening a card does not wait on a second CSS preload.
 import 'flexlayout-react/style/light.css';
 import '../style.css';
+import * as Effect from 'effect/Effect';
+import {fromPromise, observe} from '../core/tasks';
 import { LaunchProgress } from './LaunchProgress';
 import { useEffect, useState } from 'react';
 import { Button, Stack, Typography } from '@mui/material';
@@ -24,24 +26,20 @@ export default function Workspace({ index }: { index?: string }) {
   }
   useEffect(() => {
     if (ready) return;
-    let canceled = false;
-    const open = async () => {
-      if (!index) throw Error('资源清单暂不可用，请刷新页面');
-      const packs = await loadIndex(user.id, index);
-      if (canceled) return;
+    setError('');
+    const open = Effect.gen(function*() {
+      if (!index) return yield* Effect.fail(Error('资源清单暂不可用，请刷新页面'));
+      const packs = yield* fromPromise(() => loadIndex(user.id, index));
       if (!downloads.enabled) {
         downloads.configure(packs);
-        void downloads.start(true, user.owner ? undefined : user.id);
+        // The asset gates also depend on the local installation snapshot.
+        yield* fromPromise(() => downloads.start(true, user.owner ? undefined : user.id));
       }
-      setReady(true);
-    };
-    setError('');
-    void open().catch((e) => {
-      if (!canceled) setError(e instanceof Error && e.name === 'Error' ? e.message : offlineMessage);
     });
-    return () => {
-      canceled = true;
-    };
+    return observe(open, {
+      success: () => setReady(true),
+      failure: error => setError(error.name === 'Error' ? error.message : offlineMessage),
+    });
   }, [user.id, user.owner, ready, index, attempt]);
   useEffect(() => {
     if (ready || !error) return;

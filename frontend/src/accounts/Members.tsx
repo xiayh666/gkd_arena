@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {observe} from '../core/tasks';
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
@@ -42,6 +44,7 @@ import {
 import {
   accountLabel,
   accountRequest,
+  accountTask,
   accessDetails,
   accessLabels,
   AccountError,
@@ -102,13 +105,10 @@ function AccessHistory({ member }: { member: Member }) {
   const [items, setItems] = useState<Change[]>();
   const [error, setError] = useState('');
   useEffect(() => {
-    const request = new AbortController();
-    void accountRequest<{ events: Change[] }>('members/' + member.id + '/events', { signal: request.signal })
-      .then((value) => setItems(value.events))
-      .catch((e) => {
-        if (!request.signal.aborted) setError(messageFor(e));
-      });
-    return () => request.abort();
+    return observe(accountTask<{events: Change[]}>('members/' + member.id + '/events'), {
+      success: value => setItems(value.events),
+      failure: error => setError(messageFor(error)),
+    });
   }, [member.id]);
   if (error) return <Alert severity="error">{error}</Alert>;
   if (!items) return <LinearProgress />;
@@ -333,35 +333,22 @@ export function Members({ navigation }: { navigation: ReactNode }) {
     void refresh().catch(() => {});
   };
   useEffect(() => {
-    const controller = new AbortController();
     setLoading(true);
-    const timer = setTimeout(
-      () => {
-        const params = new URLSearchParams({ q: term.trim(), filter, page: String(page) });
-        void accountRequest<MembersPage>('members?' + params, { signal: controller.signal })
-          .then((result) => {
-            if (controller.signal.aborted) return;
-            const last = Math.max(1, Math.ceil(result.counts[filter] / result.pageSize));
-            if (page > last) {
-              setPage(last);
-              return;
-            }
-            setData(result);
-            setError('');
-          })
-          .catch((e) => {
-            if (!controller.signal.aborted) setError(messageFor(e));
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) setLoading(false);
-          });
+    const params = new URLSearchParams({q: term.trim(), filter, page: String(page)});
+    const search = Effect.delay(accountTask<MembersPage>('members?' + params), term ? 240 : 0);
+    return observe(search, {
+      success(result) {
+        setLoading(false);
+        const last = Math.max(1, Math.ceil(result.counts[filter] / result.pageSize));
+        if (page > last) return setPage(last);
+        setData(result);
+        setError('');
       },
-      term ? 240 : 0,
-    );
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+      failure(error) {
+        setLoading(false);
+        setError(messageFor(error));
+      },
+    });
   }, [filter, page, term, round, pending]);
   const pages = data ? Math.ceil(data.counts[filter] / data.pageSize) : 0;
   const columns = 'minmax(145px,1fr) minmax(112px,.6fr) 155px 155px 86px';

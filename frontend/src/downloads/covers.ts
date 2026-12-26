@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {attempt, fromPromise, run} from '../core/tasks';
 import { useSyncExternalStore } from 'react';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -15,7 +17,7 @@ const blank: Covers = {};
 let current = blank;
 let identity = '',
   pending: Promise<void> | undefined,
-  version = 0;
+  controller: AbortController | undefined;
 let retry: (() => Promise<void>) | undefined;
 
 export function useCovers() {
@@ -50,7 +52,8 @@ export function prepareCovers(user: number, cfg: PeerConfig) {
   const id = user + '-' + cfg.previews;
   if (identity === id) return;
   identity = id;
-  const run = ++version;
+  controller?.abort();
+  const active = controller = new AbortController();
   pending = undefined;
   publish(blank);
   retry = undefined;
@@ -62,32 +65,26 @@ export function prepareCovers(user: number, cfg: PeerConfig) {
   } catch {
     /* Storage can be disabled. The in-memory copy is still useful. */
   }
-  const load = async () => {
-    const buf = await peer.buffer('/previews', { hash: cfg.previews, limit: 2 * 1024 * 1024 });
+  const load = Effect.gen(function*() {
+    const buf = yield* fromPromise(signal => peer.buffer('/previews', {
+      hash: cfg.previews, limit: 2 * 1024 * 1024, signal,
+    }));
     const raw = new TextDecoder().decode(buf);
-    const next = readBundle(raw, cfg.previews);
-    // Decode first so all visible cards switch from their placeholders together.
-    await Promise.all(
-      Object.values(next).map((src) => {
-        const img = new Image();
-        img.src = src;
-        return img.decode().catch(() => {});
-      }),
-    );
-    if (version !== run) return;
+    const next = yield* attempt(() => readBundle(raw, cfg.previews));
+    // Bound decode concurrency. A single bad thumbnail need not block the others.
+    yield* Effect.forEach(Object.values(next), src => Effect.ignore(fromPromise(() => {
+      const img = new Image();
+      img.src = src;
+      return img.decode();
+    })), {concurrency: 4, discard: true});
     publish(next);
-    try {
-      localStorage.setItem(key, raw);
-    } catch {
-      /* Session-only preview. */
-    }
-  };
+    yield* Effect.ignore(attempt(() => localStorage.setItem(key, raw)));
+  });
   retry = () => {
     if (current !== blank) return Promise.resolve();
-    if (!pending)
-      pending = load().finally(() => {
-        if (version === run) pending = undefined;
-      });
+    if (!pending) pending = run(load, active.signal).finally(() => {
+      if (controller === active) pending = undefined;
+    });
     return pending;
   };
   if (current === blank) void retry().catch(() => {});
@@ -96,7 +93,8 @@ export function retryCovers() {
   return retry?.() ?? Promise.resolve();
 }
 export function clearCovers() {
-  version++;
+  controller?.abort();
+  controller = undefined;
   pending = undefined;
   retry = undefined;
   identity = '';
