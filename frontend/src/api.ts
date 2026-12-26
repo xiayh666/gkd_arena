@@ -1,12 +1,3 @@
-import * as Effect from 'effect/Effect';
-import * as Layer from 'effect/Layer';
-import {WorkspaceTransport} from './core/http';
-import {workspaceResponse} from './downloads/workspace';
-
-const live = Layer.succeed(WorkspaceTransport, {send: workspaceResponse});
-export const workspaceTask = <A, E>(task: Effect.Effect<A, E, WorkspaceTransport>) =>
-  Effect.provide(task, live);
-
 export interface Program {
   id: string;
   phase: string;
@@ -22,7 +13,7 @@ export interface Robot {
   environment_running: boolean;
   devices_ready: boolean;
   programs: Program[];
-  failure: string | null;
+  failure?: string | null;
   isolation?: { generation?:string; can_buses: string[]; serial_ports: string[] } | null;
 }
 export interface Status {
@@ -38,7 +29,7 @@ export interface Status {
 export interface Operation {
   id: string;
   state: string;
-  message?: string;
+  message?: string | null;
 }
 export const phase: Record<string, string> = {
   unknown: "未知",

@@ -1,12 +1,14 @@
 import {robotKey} from './robot-definition';
 import {resolveInterfaceDefinition} from "./robot-interfaces";
-import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Box,Button,Chip,Menu,MenuItem,ListItemIcon,TextField,Popover,Typography,IconButton,List,ListItem,ListItemButton,ListItemText,Divider,InputAdornment} from '@mui/material';
 import {Copy,Pencil,RefreshCw,Trash2,ChevronDown,Layers,Check,MoreHorizontal,Plus,Search} from 'lucide-react';
 import {DraftWriter} from '../core/DraftWriter';
-import {exchange} from '../core/http';
+import {isConflict} from '../core/http';
+import {variantRepository, isVariantDraft} from './repository';
 import {useTaskSlot} from '../ui/useTaskSlot';
-import {workspaceTask,type Definition,type RobotVariant,type RobotVariantSpec,type DeviceModel} from '../api';
+import {workspaceTask} from '../application/workspace';
+import {type Definition,type RobotVariant,type RobotVariantSpec,type DeviceModel} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProtoCreateDialog from './ProtoCreateDialog';
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
@@ -19,8 +21,9 @@ function ProtoRowContent({icon,label,selected=false}:{icon:ReactNode;label:strin
 }
 export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:DeviceModel[]=[],assembling=false){
  const notify=useNotifications();
- const endpoint='definitions/'+encodeURIComponent(robotKey(definition))+'/variants';
- const [variants,setVariants]=useState<RobotVariant[]>([]),[id,setId]=useState(()=>{if(assembling)return 'assembly';try{return localStorage.getItem(endpoint+'.selected')||'default';}catch{return 'default';}}),[draft,setDraft]=useState<RobotVariantSpec|null>(null),[syncing,setSyncing]=useState(false),[error,setError]=useState('');
+ const key = robotKey(definition);
+ const repository = useMemo(() => variantRepository(key), [key]);
+ const [variants,setVariants]=useState<RobotVariant[]>([]),[id,setId]=useState(()=>{if(assembling)return 'assembly';try{return localStorage.getItem(repository.selectionKey)||'default';}catch{return 'default';}}),[draft,setDraft]=useState<RobotVariantSpec|null>(null),[syncing,setSyncing]=useState(false),[error,setError]=useState('');
  const [menu,setMenu]=useState<{left:number;top:number}|null>(null),[naming,setNaming]=useState<'copy'|'rename'|null>(null),[name,setName]=useState(''),[creating,setCreating]=useState(false);
  const pendingName=useRef<'copy'|'rename'|null>(null),trigger=useRef<HTMLButtonElement|null>(null),cancelName=useRef(false);
  const [anchor,setAnchor]=useState<HTMLElement|null>(null),[search,setSearch]=useState('');
@@ -29,13 +32,13 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  const listing = useTaskSlot(), mutation = useTaskSlot();
  records.current=variants;currentId.current=id;pending.current=draft;
  useEffect(()=>{
-  if(assembling&&id==='assembly')try{localStorage.setItem(endpoint+'.selected',id);}catch{/* Optional storage. */}
- },[assembling,id,endpoint]);
- const cacheKey=endpoint+'/'+id;
+  if(assembling&&id==='assembly')try{localStorage.setItem(repository.selectionKey,id);}catch{/* Optional storage. */}
+ },[assembling,id,repository]);
+ const cacheKey=repository.draftKey(id);
  const selected=variants.find(v=>v.id===id),base=variants.find(v=>v.id==='default'),dirty=!!selected&&!!draft&&!same(selected.spec,draft);
  const trimmedName=name.trim(),nameTooLong=[...trimmedName].length>64;
  const load = useCallback(async (discard = false) => {
-  await listing.start(workspaceTask(exchange<RobotVariant[]>(endpoint)), {
+  await listing.start(workspaceTask(repository.read), {
    success(values) {
     setVariants(values);
     if (!values.some(v => v.id === currentId.current)) { setId('default'); setDraft(null); }
@@ -47,7 +50,7 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
     notify('PROTO 加载失败：' + error, 'error');
    },
   }, 'latest');
- }, [endpoint, notify, listing]);
+ }, [repository, notify, listing]);
  useEffect(() => {
   mounted.current = true;
   void load();
@@ -60,7 +63,7 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
   if(!selected||draft)return;
   let cached:{revision:string;spec:RobotVariantSpec}|null=null;
   try{cached=JSON.parse(localStorage.getItem(cacheKey)||'null');}catch{/* Optional storage. */}
-  if(id==='default'||cached&&(typeof cached.revision!=='string'||!cached.spec||typeof cached.spec.name!=='string'||!cached.spec.colors||!cached.spec.motors||cached.spec.parts&&(!Object.values(cached.spec.parts).every(nodes=>Array.isArray(nodes)&&nodes.every(n=>typeof n==='string')))||![...Object.values(cached.spec.colors),...Object.values(cached.spec.motors)].every(v=>typeof v==='string')))cached=null;
+  if (id === 'default' || !isVariantDraft(cached)) cached = null;
   blocked.current=!!cached&&cached.revision!==selected.revision;conflict.current=blocked.current;
   setDraft(cached?.spec||selected.spec);
   if(blocked.current)setError('配置已更新，本地修改已保留。右键重新载入可放弃本地修改。');
@@ -70,16 +73,15 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
   if (writer.busy || mutation.busy || blocked.current || !variant || !snapshot ||
       variant.id === 'default' || same(variant.spec, snapshot) || !snapshot.name.trim()) return;
   if (mounted.current) setSyncing(true);
-  const path = endpoint + '/' + encodeURIComponent(variant.id);
   writer.save({
-   task: workspaceTask(exchange<RobotVariant>(path, 'PUT', {body:{revision:variant.revision, spec:snapshot}})),
+   task: workspaceTask(repository.save(variant.id, variant.revision, snapshot)),
    success(saved) {
     records.current = records.current.map(v => v.id === saved.id ? saved : v);
     const latest = pending.current;
     if (same(latest, snapshot)) pending.current = saved.spec;
     try {
-     if (same(latest, snapshot)) localStorage.removeItem(endpoint + '/' + saved.id);
-     else localStorage.setItem(endpoint + '/' + saved.id, JSON.stringify({revision:saved.revision, spec:latest}));
+     if (same(latest, snapshot)) localStorage.removeItem(repository.draftKey(saved.id));
+     else localStorage.setItem(repository.draftKey(saved.id), JSON.stringify({revision:saved.revision, spec:latest}));
     } catch { /* Optional storage. */ }
     if (mounted.current) {
      setVariants(records.current);
@@ -90,7 +92,7 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
    },
    failure(error) {
     blocked.current = true;
-    conflict.current = String(error).includes('conflict');
+    conflict.current = isConflict(error);
     failed.current = JSON.stringify(snapshot);
     if (mounted.current) {
      setError(String(error));
@@ -114,17 +116,17 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
   const patch=(value:Partial<RobotVariantSpec>)=>{if(id==='default'){notify('打开 PROTO 管理面板，添加或复制 PROTO 后即可编辑','info');return;}setDraft(d=>{if(!d)return d;const next={...d,...value};if(value.motors||value.entries){const names=new Set([...Object.values(next.motors),...Object.values(next.entries||{}).flatMap(e=>e.motor?[e.motor.model]:[])]);const frozen=[...(next.device_models||[])];for(const name of names){const model=models.find(m=>m.name===name&&m.read_only===false);if(model&&!frozen.some(m=>m.name===name)){const {read_only:_,...definition}=model;frozen.push(definition);}}if(frozen.length)next.device_models=frozen;}return next;});};
  const choose=(next:string)=>{
   if(dirty||syncing){notify('当前 PROTO 有待保存的修改','warning');return;}
-  blocked.current=false;conflict.current=false;setId(next);try{localStorage.setItem(endpoint+'.selected',next);}catch{/* Optional storage. */}setDraft(null);setError('');
+  blocked.current=false;conflict.current=false;setId(next);try{localStorage.setItem(repository.selectionKey,next);}catch{/* Optional storage. */}setDraft(null);setError('');
  };
  const createVariant=async(spec:RobotVariantSpec)=>{
   if(writer.busy||mutation.busy||dirty)throw new Error('当前 PROTO 有待保存的修改');
   setSyncing(true);
   const next='variant-'+crypto.randomUUID();
-  const create=exchange<RobotVariant>(endpoint+'/'+next,'PUT',{body:{revision:null,spec}});
+  const create=repository.save(next, null, spec);
   await mutation.start(workspaceTask(create), {
    success(saved) {
     setVariants(v=>[...v,saved]); setId(saved.id);
-    try{localStorage.setItem(endpoint+'.selected',saved.id);}catch{/* Optional storage. */}
+    try{localStorage.setItem(repository.selectionKey,saved.id);}catch{/* Optional storage. */}
     setDraft(saved.spec);setError('');setSearch('');onSaved?.();
    },
    failure(error) { throw error; }, // The dialog keeps the name and source on failure.
@@ -144,12 +146,12 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
   setMenu(null);
   if(!target||target.id==='default'||writer.busy||mutation.busy||dirty)return;
   setSyncing(true);
-  const remove=exchange<void>(endpoint+'/'+encodeURIComponent(target.id),'DELETE',{body:{revision:target.revision}});
+  const remove=repository.remove(target);
   await mutation.start(workspaceTask(remove), {
    success() {
     const remaining=records.current.filter(v=>v.id!==target.id);
     records.current=remaining;setVariants(remaining);setId('default');setDraft(null);setNaming(null);setSearch('');setError('');blocked.current=false;conflict.current=false;
-    try{localStorage.removeItem(endpoint+'/'+target.id);localStorage.setItem(endpoint+'.selected','default');}catch{/* Optional storage. */}
+    try{localStorage.removeItem(repository.draftKey(target.id));localStorage.setItem(repository.selectionKey,'default');}catch{/* Optional storage. */}
     onSaved?.();notify('PROTO 已删除','success');
    },
    failure(error) { notify('删除 PROTO 失败：'+String(error),'error'); },

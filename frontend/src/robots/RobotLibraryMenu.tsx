@@ -4,12 +4,13 @@ import {useRef,useState,type MouseEvent} from 'react';
 import {Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,ListItemIcon,Menu,MenuItem,Stack,TextField,Typography} from '@mui/material';
 import {Copy,Plus,Trash2} from 'lucide-react';
 import type * as Effect from 'effect/Effect';
-import {exchange, type WorkspaceTransport} from '../core/http';
+import type {WorkspaceTransport} from '../core/http';
 import {useTaskSlot} from '../ui/useTaskSlot';
-import {workspaceTask,type Definition} from '../api';
+import {workspaceTask} from '../application/workspace';
+import {type Definition} from '../api';
 import {useNotifications} from '../ui/notifications';
 
-interface Usage {revision:string;loaded:boolean;scenes:{project:string;scene:string;instance:string}[]}
+import {createRobot, robotUsage, removeRobot, type Usage} from './repository';
 export default function RobotLibraryMenu({robots,busy,onRefresh,onAssembly,children}:{robots:Definition[];busy:boolean;onRefresh:()=>void;onAssembly?:(id:string)=>void;children:(context:(e:MouseEvent,key:string|null)=>void,newRobot:()=>void)=>React.ReactNode}){
  const notify=useNotifications(),pending=useRef<(()=>void)|null>(null);
  const [menu,setMenu]=useState<{left:number;top:number;key:string|null}|null>(null),[creating,setCreating]=useState(false),[working,setWorking]=useState(false);
@@ -26,19 +27,17 @@ export default function RobotLibraryMenu({robots,busy,onRefresh,onAssembly,child
   });
  }
  const create = () => {
-  const body = {name, version, ...(source ? {source} : {})};
-  return submit(exchange('robots', 'POST', {body}), '创建失败', () => {
+  return submit(createRobot(name, version, source ? {source} : undefined), '创建失败', () => {
    setCreating(false);
    onRefresh();
    notify('机器人已创建', 'success');
   });
  };
- const prepareDelete = (key:string) => submit(exchange<Usage>('robots/' + encodeURIComponent(key) + '/usage'),
+ const prepareDelete = (key:string) => submit(robotUsage(key),
   '无法查询引用', usage => setDeleting({key, usage}));
  const remove = () => {
   if (!deleting) return;
-  const body = {revision:deleting.usage.revision};
-  return submit(exchange('robots/' + encodeURIComponent(deleting.key), 'DELETE', {body}), '删除失败', () => {
+  return submit(removeRobot(deleting.key, deleting.usage), '删除失败', () => {
    setDeleting(null);
    onRefresh();
    notify('机器人已删除', 'success');

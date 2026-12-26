@@ -1,4 +1,4 @@
-import {hosted,offlineMessage,peer} from './downloads/peer';
+import {hosted,offlineMessage} from './downloads/peer';
 import {PeerDownloads, PeerStatus} from './downloads/PeerTransfer';
 import {AccountMenu} from './accounts/AccountMenu';
 import {useAccount} from './accounts/account';
@@ -7,7 +7,7 @@ import {LaunchProgress} from './accounts/LaunchProgress';
 import {Badge, useMediaQuery} from '@mui/material';
 import {Users} from 'lucide-react';
 import {robotKey} from './robots/robot-definition';
-import {createContext, lazy, Suspense, useContext, useSyncExternalStore, type ReactNode} from "react";
+import {createContext, lazy, Suspense, useContext, type ReactNode} from "react";
 import {browserWorker} from "./simulation/engine";
 const ObstacleExperiment=lazy(()=>import("./navigation/ObstacleExperiment"));
 import ResourceCenter from "./downloads/ResourceCenter";
@@ -63,13 +63,7 @@ import {
   Layers,
   Activity,
 } from "lucide-react";
-import * as Effect from 'effect/Effect';
-import {workspaceTask, type Status} from './api';
-import {exchange} from './core/http';
-import {directory, operation} from './core/workbench';
-import {poll} from './core/tasks';
-import {useTaskSlot} from './ui/useTaskSlot';
-import type { Catalog, Workspace } from "./api";
+import {useWorkbench} from './ui/useWorkbench';
 type Page = "projects" | "robots" | "devices" | "resources" | "users";
 const navigation = [
   { id: "projects" as const, label: "项目", Icon: FolderOpen },
@@ -294,8 +288,6 @@ function DirectoryPage({page,loading}:{page:Page;loading?:ReactNode}) {
   return page==='users'?<Members navigation={navigation}/>:<ResourceCenter navigation={navigation}/>;
 }
 function Workbench() {
-  const link=useSyncExternalStore(peer.subscribe,peer.snapshot);
-  const offline=hosted&&link==='failed';
   const notify = useNotifications();
   const simulationActive = useRef(false);
   const onSimulationChange = useCallback((active:boolean)=>{simulationActive.current=active;},[]);
@@ -308,8 +300,6 @@ function Workbench() {
     notify("请先停止仿真，再切换页面。","warning");
     blocker.reset();
   },[blocker,notify]);
-  const connectionState = useRef<boolean | null>(null),
-    catalogFailure = useRef<string | null>(null);
   const navigate = useNavigate(),
     location = useLocation(),
     { item } = useParams();
@@ -346,14 +336,10 @@ function Workbench() {
     />
   );
   const [robotCategory, setRobotCategory] = useState("component");
-  const [status, setStatus] = useState<Status | null>(null),
-    [connected, setConnected] = useState(false),
-    [busy, setBusy] = useState(false),
-    [catalog, setCatalog] = useState<Catalog | null>(null),
-    [workspace, setWorkspace] = useState<Workspace | null>(null);
-  const [projects,setProjects]=useState<{id:string}[]>([]);
-  const [catalogError,setCatalogError]=useState(false);
-  const [statusError,setStatusError]=useState(false);
+  const {snapshot, refresh, retry, operate, replaceModels} = useWorkbench(!computers);
+  const {directory, status, linkDown: offline} = snapshot;
+  const catalog = directory?.catalog, workspace = directory?.project, projects = directory?.projects ?? [];
+  const busy = !!snapshot.command, connected = snapshot.connection === 'online';
   useLayoutEffect(()=>{
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
     const content=document.querySelector<HTMLElement>('main .page-content')||document.querySelector<HTMLElement>('main');
@@ -366,80 +352,7 @@ function Workbench() {
     return()=>{animation.cancel();delete content.dataset.moduleMotion;};
   },[page,!!catalog,!!status?.scene]);
   const models = catalog?.device_models ?? [];
-  const statusRead = useTaskSlot();
-  const catalogRead = useTaskSlot();
-  const command = useTaskSlot();
-  const refresh = useCallback(() => {
-    if (hosted) return;
-    return statusRead.start(workspaceTask(exchange<Status>('status')), {
-      success(data) {
-        setStatus(data);
-        setStatusError(false);
-        setConnected(true);
-        if (connectionState.current === false) notify('运行服务已重新连接', 'success');
-        connectionState.current = true;
-      },
-      failure() {
-        setConnected(false);
-        setStatusError(true);
-        if (connectionState.current !== false) notify('连接已中断，请检查运行服务。', 'warning');
-        connectionState.current = false;
-      },
-    });
-  }, [notify, statusRead]);
-  const refreshCatalog = useCallback(() => catalogRead.start(workspaceTask(directory), {
-    success({catalog, project, projects}) {
-      if (hosted) setConnected(true);
-      setCatalog(catalog);
-      setCatalogError(false);
-      setWorkspace(project);
-      setProjects(projects);
-      catalogFailure.current = null;
-    },
-    failure({message}) {
-      if (catalogFailure.current !== message && (!hosted || peer.snapshot() !== 'failed'))
-        notify('内容目录加载失败：' + message, 'error');
-      catalogFailure.current = message;
-      if (hosted) setConnected(false);
-      setCatalogError(true);
-    },
-  }, 'latest'), [catalogRead, notify]);
-  useEffect(() => {
-    if (computers) return;
-    void refreshCatalog();
-    const unsubscribe = hosted ? peer.subscribe(() => {
-      if (peer.snapshot() === 'connected' && catalogFailure.current) void refreshCatalog();
-    }) : undefined;
-    const stop = hosted ? undefined : Effect.runCallback(poll(Effect.sync(() => {
-      if ((!document.hidden || connectionState.current === null) && !command.busy) void refresh();
-    }), 2000));
-    return () => {
-      unsubscribe?.();
-      stop?.();
-      statusRead.cancel();
-      catalogRead.cancel();
-    };
-  }, [refresh, refreshCatalog, computers, statusRead, catalogRead, command]);
-
   const webots = status?.capabilities?.includes('webots_physics') ?? false;
-  const cancelling = useRef(false);
-  async function operate(path: string, label: string) {
-    const stopping = webots && path === 'scene/stop' && status?.scene.phase === 'starting' && !cancelling.current;
-    if (hosted || (command.busy && !stopping) || !connected) return false;
-    cancelling.current = stopping;
-    setBusy(true);
-    const progress = () => { if (webots && path === 'scene/start') void refresh(); };
-    const completed = await command.start(workspaceTask(Effect.as(operation(path, progress), true)), {
-      success: () => notify(label + '：完成', 'success'),
-      failure: error => notify(label + '：' + error.message, 'error'),
-      settled() {
-        cancelling.current = false;
-        setBusy(false);
-        void refresh();
-      },
-    }, stopping ? 'latest' : 'exclusive');
-    return completed === true;
-  }
   const scene = hosted && workspace ? {
       id:workspace.loaded_scene, phase:'configured', physics_running:false, competition_enabled:false, robots:[],
     } : status?.scene,
@@ -472,7 +385,7 @@ function Workbench() {
   const missingCatalog = (page==='robots'||page==='projects'||page==='devices')&&!catalog;
   const missingStatus = page==='projects'&&!scene;
   if(hosted && (missingCatalog||missingStatus)){
-    const failed=offline||(missingCatalog&&catalogError)||(missingStatus&&statusError);
+    const failed=offline || !!snapshot.directoryError;
     if(!failed)return <Box sx={{display:'flex'}}>{navigationPanel}
       <Box component="main" sx={{flex:1,minWidth:0}}>
         <LaunchProgress embedded label={page==='robots'?'正在读取机器人目录':page==='devices'?'正在读取设备目录':missingCatalog?'正在读取项目目录':'正在同步仿真状态'}/>
@@ -482,10 +395,7 @@ function Workbench() {
       <Stack component="main" role="status" sx={{minHeight:'80dvh',flex:1,minWidth:0,p:3,gap:2,alignItems:'center',justifyContent:'center',textAlign:'center'}}>
         <Activity size={32} />
         <Typography color="text.secondary">{offline?offlineMessage:'暂时无法读取工作空间，请重试'}</Typography>
-        <Button variant="outlined" startIcon={<RefreshCw size={16}/>} onClick={()=>{
-          setCatalogError(false);setStatusError(false);
-          if(missingCatalog || missingStatus)void refreshCatalog();
-        }}>重试</Button>
+        <Button variant="outlined" startIcon={<RefreshCw size={16}/>} onClick={retry}>重试</Button>
       </Stack>
     </Box>;
   }
@@ -495,16 +405,16 @@ function Workbench() {
       onSimulationChange={onSimulationChange} openExperiment={()=>changeRoute('/experiments/obstacles')}
       projects={projects} connected={connected} selected={selected} activeProjectId={workspace.id}
       onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)}
-      onRefresh={()=>{void refresh();void refreshCatalog();}} navigation={navigationPanel} expanded={navigationExpanded} busy={busy}/>;
+      onRefresh={refresh} navigation={navigationPanel} expanded={navigationExpanded} busy={busy}/>;
   }
   if (page === "robots" && catalog)
     return <RobotWorkspace robots={catalog.robots} models={models} selected={selected}
       onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)} category={robotCategory}
-      onCategoryChange={setRobotCategory} onRefresh={()=>{void refresh();void refreshCatalog();}}
+      onCategoryChange={setRobotCategory} onRefresh={refresh}
       navigation={navigationPanel} expanded={navigationExpanded} connected={connected} busy={busy}/>;
   if (page === "devices")
     return <Suspense fallback={<DirectoryPage page="devices" loading={<LaunchProgress embedded done={5} label="正在加载设备面板"/>}/>}><DeviceWorkspace models={models} selected={selected} onSelect={setSelected}
-      onModelsChanged={models=>setCatalog(current=>current?{...current,device_models:models}:current)}
+      onModelsChanged={replaceModels}
       navigation={navigationPanel} expanded={navigationExpanded} connected={connected}/></Suspense>;
   return (
     <Box className="app-shell">
@@ -565,11 +475,7 @@ function Workbench() {
             <Button
               variant="outlined"
               startIcon={<RefreshCw size={17} />}
-              onClick={() => {
-                void refresh();
-                void refreshCatalog();
-
-              }}
+              onClick={refresh}
               disabled={busy}
             >
               刷新

@@ -1,0 +1,90 @@
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import {afterEach, expect, test, vi} from 'vitest';
+import {Workbench, WorkbenchHost, workbenchLayer, type Host} from '@/application/workbench';
+import {WorkspaceTransport} from '@/core/http';
+import {catalog, data, workspace} from '../../fixtures/workspace';
+
+const disposers = new Set<() => Promise<void>>();
+afterEach(async () => {
+  for (const dispose of disposers) await dispose();
+  disposers.clear();
+});
+
+function open(host: Host, send: (path: string, init: RequestInit) => Promise<Response>) {
+  const services = Layer.merge(Layer.succeed(WorkbenchHost, host), Layer.succeed(WorkspaceTransport, {send}));
+  const runtime = ManagedRuntime.make(Layer.provide(workbenchLayer, services));
+  disposers.add(runtime.dispose);
+  return {
+    snapshot: () => runtime.runPromise(Effect.flatMap(Workbench, app => app.snapshot)),
+    refresh: () => runtime.runPromise(Effect.flatMap(Workbench, app => app.refresh)),
+    operate: () => runtime.runPromise(Effect.flatMap(Workbench, app => app.operate('scene/start', '启动'))),
+    async close() { disposers.delete(runtime.dispose); await runtime.dispose(); },
+  };
+}
+
+const answer = (path: string) => Response.json(path.endsWith('/project') ? workspace
+  : path.endsWith('/catalog') ? catalog : path.endsWith('/status') ? data : {projects: [{id:workspace.id}]});
+
+test('a hosted session recovers its complete directory on reconnect without local calls or command replay', async () => {
+  let reconnect!: () => void, online = false;
+  const notify = vi.fn(), unsubscribe = vi.fn();
+  const paths: string[] = [];
+  const session = open({mode:'hosted', notify, link: {
+    snapshot: () => online ? 'connected' : 'failed',
+    subscribe(listener) { reconnect = listener; return unsubscribe; },
+  }}, async path => {
+    paths.push(path);
+    if (!online && path.endsWith('/catalog')) throw Error('link lost');
+    return answer(path);
+  });
+  await vi.waitFor(async () => expect((await session.snapshot()).directoryError).toBe('link lost'));
+  expect(notify).not.toHaveBeenCalled();
+  online = true;
+  reconnect();
+  await vi.waitFor(async () => expect((await session.snapshot()).directory?.project.id).toBe(workspace.id));
+  expect((await session.snapshot()).connection).toBe('online');
+  expect(await session.operate()).toBe(false);
+  expect(paths.every(path => /\/(catalog|project|directory)$/.test(path))).toBe(true);
+  await session.close();
+  expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+test('supersession and disposal abort owned reads and never report a disconnection', async () => {
+  const pending: AbortSignal[] = [];
+  const notify = vi.fn();
+  const session = open({mode:'local', hidden: () => true, notify}, async (path, init) => {
+    if (!path.endsWith('/catalog')) return answer(path);
+    pending.push(init.signal!);
+    return new Promise<Response>(() => {});
+  });
+  await session.snapshot();
+  expect(pending).toHaveLength(1);
+  await session.refresh();
+  expect(pending[0].aborted).toBe(true);
+  expect(pending[1].aborted).toBe(false);
+  await session.close();
+  expect(pending[1].aborted).toBe(true);
+  expect(notify).not.toHaveBeenCalled();
+});
+
+test('a pending command excludes another submission and releases the slot after rejection', async () => {
+  let finish!: (reply: Response) => void;
+  const notify = vi.fn();
+  let writes = 0;
+  const session = open({mode:'local', hidden: () => true, notify}, async (path, init) => {
+    if (init.method !== 'POST') return answer(path);
+    writes++;
+    return new Promise<Response>(resolve => { finish = resolve; });
+  });
+  await vi.waitFor(async () => expect((await session.snapshot()).connection).toBe('online'));
+  const first = session.operate();
+  await vi.waitFor(() => expect(writes).toBe(1));
+  expect(await session.operate()).toBe(false);
+  finish(Response.json({message:'busy'}, {status:409}));
+  expect(await first).toBe(false);
+  expect(writes).toBe(1);
+  expect((await session.snapshot()).command).toBeUndefined();
+  expect(notify).toHaveBeenCalledExactlyOnceWith('启动：busy', 'error');
+});

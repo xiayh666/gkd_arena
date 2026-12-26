@@ -3,6 +3,7 @@ import {ProductImage,ProductDocument} from '../downloads/PeerImage';
 import {Alert,Box,Chip,Link,LinearProgress,List,ListItemButton,Menu,MenuItem,Stack,Typography} from '@mui/material';
 import type {DeviceModel} from '../api';
 import {details as modelDetails} from './catalog';
+import {workspaceTask} from '../application/workspace';
 import {observe} from '../core/tasks';
 import DeviceParameterForm from './DeviceParameterForm';
 import {useDeviceModelEditor} from './useDeviceModelEditor';
@@ -20,7 +21,7 @@ export default forwardRef<DeviceEditorHandle,Props>(function DeviceModelDetails(
  useImperativeHandle(ref,()=>({dirty:editor.dirty,saving:editor.saving,blocked:editor.blocked,discard:editor.discard,retry:editor.retry}));
  useEffect(() => {
   setError('');
-  return observe(modelDetails(entry.definition.name), {
+  return observe(workspaceTask(modelDetails(entry.definition.name)), {
    success: setDetails,
    failure(error) { setDetails(null); setError(String(error)); },
   });

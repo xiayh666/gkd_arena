@@ -1,6 +1,6 @@
 import * as Effect from 'effect/Effect';
 import {fromPromise, run as execute} from '../core/tasks';
-import {waitForOperation} from '../core/workbench';
+import {waitForOperation} from '../application/operations';
 import type {Catalog, Operation, SceneDocument, Status} from '../api';
 
 const endpoint = 'http://127.0.0.1:17906/api/v1/';

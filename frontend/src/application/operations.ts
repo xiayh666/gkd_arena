@@ -1,11 +1,14 @@
 import * as Effect from 'effect/Effect';
-import type {Catalog, Operation, Workspace} from '../api';
-import {exchange} from './http';
+import type {Operation} from '../api';
+import {exchange} from '../core/http';
+import {catalogResponse, operationResponse, projectListing, projectResponse, statusResponse} from './contracts';
 
+export const runtimeStatus = Effect.flatMap(exchange('status'), statusResponse);
 export const directory = Effect.all({
-  catalog: exchange<Catalog>('catalog'),
-  project: exchange<Workspace>('project'),
-  listing: exchange<{projects: {id: string}[]}>('directory').pipe(
+  catalog: Effect.flatMap(exchange('catalog'), catalogResponse),
+  project: Effect.flatMap(exchange('project'), projectResponse),
+  listing: exchange('directory').pipe(
+    Effect.flatMap(projectListing),
     Effect.catch(() => Effect.succeed(null)),
   ),
 }, {concurrency: 'unbounded'}).pipe(
@@ -32,7 +35,10 @@ export function waitForOperation<R>(initial: Operation, read: (id: string) => Ef
 }
 
 export function operation(path: string, progress: () => void, delay = 500) {
-  return Effect.flatMap(exchange<Operation>(path, 'POST'), op => waitForOperation(
-    op, id => exchange<Operation>('operations/' + encodeURIComponent(id)), delay, progress,
-  ));
+  return exchange(path, 'POST').pipe(
+    Effect.flatMap(operationResponse),
+    Effect.flatMap(op => waitForOperation(op,
+      id => Effect.flatMap(exchange('operations/' + encodeURIComponent(id)), operationResponse),
+      delay, progress)),
+  );
 }

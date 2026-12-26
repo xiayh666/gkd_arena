@@ -1,32 +1,53 @@
 import * as Effect from 'effect/Effect';
-import {workspaceTask, type DeviceModel} from '../api';
+import * as S from 'effect/Schema';
+import type {DeviceModel} from '../api';
+import {deviceModel} from '../application/contracts';
+import {contract, list} from '../core/contract';
 import {exchange} from '../core/http';
 import type {DeviceModelEntry, ModelDetails, ProtocolSchema} from './device-models';
 
 const path = (name: string) => 'device-models/' + encodeURIComponent(name);
+const id = S.NonEmptyString;
+const entry = S.Struct({definition: deviceModel, revision: id, read_only: S.Boolean});
+const modelResponse = contract<DeviceModelEntry>(entry, '设备型号响应无效');
+const catalogResponse = contract<{models: DeviceModelEntry[]}>(S.Struct({models: list(entry)}), '设备目录响应无效');
+const protocol = S.Struct({
+  id, name: S.String, command_mode: S.String, command_unit: S.String, example: deviceModel,
+  fields: list(S.Struct({
+    key: id, label: S.String, kind: S.Literals(['integer', 'number', 'can_id', 'can_ids']), min: S.Finite,
+  })),
+});
+const protocolsResponse = contract<{protocols: ProtocolSchema[]}>(S.Struct({protocols: list(protocol)}), '协议定义响应无效');
 
-export function models(restore = false) {
-  const source = restore ? 'device-models/restore-builtins' : 'device-models';
-  return workspaceTask(Effect.flatMap(exchange<{models:DeviceModelEntry[]}>(source, restore ? 'POST' : 'GET'),
-    data => Array.isArray(data.models) ? Effect.succeed(data.models) : Effect.fail(Error('设备型号响应无效')),
-  ));
-}
+const detailsResponse = contract<ModelDetails>(S.Struct({
+  history_available: S.Boolean, usage_available: S.Boolean,
+  history: list(S.Struct({definition: deviceModel, revision: id, is_current: S.Boolean})),
+  usage: list(S.Struct({
+    library: S.String, robot: S.String, version: S.String, proto_id: S.String, proto_name: S.String,
+    proto_revision: S.String, is_current_proto: S.Boolean, model_revision: S.String,
+    component: S.String, component_name: S.String,
+    scenes: list(S.Struct({project: id, scene: id, instance: id})),
+  })),
+}), '型号详情响应无效');
 
-export const protocols = workspaceTask(Effect.flatMap(exchange<{protocols:ProtocolSchema[]}>('device-protocols'),
-  data => Array.isArray(data.protocols) ? Effect.succeed(data.protocols) : Effect.fail(Error('协议定义响应无效')),
-));
+const modelList = (request: ReturnType<typeof exchange>) =>
+  request.pipe(Effect.flatMap(catalogResponse), Effect.map(result => result.models));
 
-export function details(name: string, history = true) {
-  return workspaceTask(Effect.flatMap(exchange<ModelDetails>(path(name) + '/details'), data =>
-    Array.isArray(data.usage) && (!history || Array.isArray(data.history))
-      ? Effect.succeed(data) : Effect.fail(Error(history ? '型号详情响应无效' : '引用查询响应无效')),
-  ));
-}
+export const models = modelList(exchange('device-models'));
+export const restoreBuiltins = modelList(exchange('device-models/restore-builtins', 'POST'));
+export const protocols = exchange('device-protocols').pipe(
+  Effect.flatMap(protocolsResponse), Effect.map(result => result.protocols),
+);
+
+export const details = (name: string) => Effect.flatMap(exchange(path(name) + '/details'), detailsResponse);
 
 export function saveModel(definition: DeviceModel, revision: string | null) {
-  return workspaceTask(exchange<DeviceModelEntry>(path(definition.name), 'PUT', {body:{revision, definition}}));
+  return exchange(path(definition.name), 'PUT', {body: {revision, definition}}).pipe(
+    Effect.flatMap(modelResponse),
+    Effect.filterOrFail(saved => saved.definition.name === definition.name, () => Error('设备型号保存标识不一致')),
+  );
 }
 
 export function deleteModel(entry: DeviceModelEntry) {
-  return workspaceTask(exchange<void>(path(entry.definition.name), 'DELETE', {body:{revision:entry.revision}}));
+  return exchange(path(entry.definition.name), 'DELETE', {body: {revision: entry.revision}});
 }

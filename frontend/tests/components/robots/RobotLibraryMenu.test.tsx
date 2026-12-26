@@ -28,7 +28,7 @@ test('steps from a new identity to the model joints without copying a robot',asy
  const onAssembly=vi.fn();
  const model='test/model/Test.proto';
  const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,opts)=>new Response(JSON.stringify(opts?.method==='POST'?{}:[
-  {id:model,drives:1,visual:{hinges:[{name:'wheel',axis:[1,0,0],anchor:[0,0,0],passive:false}]}}
+  {id:model,drives:1,visual:{url:'/test.glb',poster:'',up_axis:'Z',triangles:1,nodes:[],hinges:[{name:'wheel',axis:[1,0,0],anchor:[0,0,0],passive:false}]}}
  ])));
  render(<Notifications><RobotLibraryMenu robots={[]} busy={false} onRefresh={()=>{}} onAssembly={onAssembly}>
   {(_,begin)=><button onClick={begin}>new</button>}</RobotLibraryMenu></Notifications>);
@@ -48,7 +48,7 @@ test('steps from a new identity to the model joints without copying a robot',asy
 
 test('uploads a local STP and submits only its generated model id',async()=>{
  const file=new File(['ISO-10303-21;'],'装配.STP');
- const choice={id:'uploads/test/Imported.proto',drives:0,visual:{nodes:['Part_1'],triangles:12,cad_format:'step',size_m:[.1,.2,.3],hinges:[]}};
+ const choice={id:'uploads/test/Imported.proto',drives:0,visual:{url:'/upload.glb',poster:'',up_axis:'Z',nodes:['Part_1'],triangles:12,cad_format:'step',size_m:[.1,.2,.3],hinges:[]}};
  const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response(JSON.stringify(choice))).mockResolvedValueOnce(new Response('{}'));
  const done=vi.fn();
  render(<Notifications><RobotLibraryMenu robots={[]} busy={false} onRefresh={done}>

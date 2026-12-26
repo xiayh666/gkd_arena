@@ -10,7 +10,9 @@ import {loadDeviceLayout,saveDeviceLayout,resetDeviceLayout} from './device-layo
 import type * as Effect from 'effect/Effect';
 import type {DeviceModel} from '../api';
 import {useTaskSlot} from '../ui/useTaskSlot';
-import {models, protocols, saveModel, deleteModel, details} from './catalog';
+import {workspaceTask} from '../application/workspace';
+import type {WorkspaceTransport} from '../core/http';
+import {models, restoreBuiltins, protocols, saveModel, deleteModel, details} from './catalog';
 import {useNotifications} from '../ui/notifications';
 import {deviceSurface,productFor} from './device-products';
 import {useRobotPreviewFrame} from '../robots/robot-preview-frame';
@@ -46,11 +48,11 @@ export default function DeviceLibrary(props:Props){
   setLoadError('');
   window.dispatchEvent(new Event('arena-device-details-refresh'));
  }, [update]);
- const reload = useCallback((initial = false) => listing.start(models(), {
+ const reload = useCallback((initial = false) => listing.start(workspaceTask(models), {
   success: received,
   failure: error => initial ? setLoadError(String(error)) : notify('设备型号加载失败：' + error, 'error'),
  }, 'latest'), [listing, received, notify]);
- const loadSchemas = useCallback(() => schema.start(protocols, {
+ const loadSchemas = useCallback(() => schema.start(workspaceTask(protocols), {
   success: setSchemas,
   failure: error => notify('协议加载失败：' + error, 'error'),
  }, 'latest'), [schema, notify]);
@@ -87,10 +89,10 @@ export default function DeviceLibrary(props:Props){
  },[preparation,document,loadError,entry,product,ready,failed]);
  const context=(event:React.MouseEvent,name:string|null)=>{event.preventDefault();event.stopPropagation();setMenu({left:event.clientX,top:event.clientY,name});};
  const target=entries.find(e=>e.definition.name===menu?.name),blockedEdit=!!editor.current?.dirty||!!editor.current?.saving;
- function submit<A>(task: Effect.Effect<A, Error>, success: (value:A) => void, label: string) {
+ function submit<A>(task: Effect.Effect<A, Error, WorkspaceTransport>, success: (value:A) => void, label: string) {
   if (edit.busy) return;
   setBusy(true);
-  return edit.start(task, {
+  return edit.start(workspaceTask(task), {
    success, failure: error => notify(label + '：' + error, 'error'), settled: () => setBusy(false),
   });
  }
@@ -104,7 +106,7 @@ export default function DeviceLibrary(props:Props){
    view.open(saved.definition.name);
   }, '创建型号失败');
  };
- const prepareDelete = (entry: DeviceModelEntry) => submit(details(entry.definition.name, false),
+ const prepareDelete = (entry: DeviceModelEntry) => submit(details(entry.definition.name),
   details => setDeleting({entry, details}), '无法查询使用情况');
  const remove = () => {
   if (!deleting) return;
@@ -115,7 +117,7 @@ export default function DeviceLibrary(props:Props){
    if (current.current.selected === entry.definition.name) current.current.onSelect(null);
   }, '删除型号失败');
  };
- const reloadEditor = (discard: boolean) => submit(models(), entries => {
+ const reloadEditor = (discard: boolean) => submit(models, entries => {
   received(entries);
   if (current.current.selected !== props.selected) return;
   const latest = entries.find(e => e.definition.name === props.selected);
@@ -161,7 +163,7 @@ export default function DeviceLibrary(props:Props){
    <MenuItem disabled={!props.selected||busy||!!editor.current?.saving} onClick={()=>{setMenu(null);if(editor.current?.dirty||editor.current?.blocked){pending.current=()=>setDiscarding(true);}else void reloadEditor(true);}}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>重新加载型号</MenuItem>
    {editor.current?.blocked&&<MenuItem disabled={busy} onClick={()=>{setMenu(null);void reloadEditor(false);}}><ListItemIcon><RotateCcw size={18}/></ListItemIcon>以当前草稿重试</MenuItem>}
    <MenuItem disabled={!document||!target||busy||blockedEdit} onClick={()=>{pending.current=()=>void prepareDelete(target!);setMenu(null);}}><ListItemIcon><Trash2 size={18}/></ListItemIcon>删除型号</MenuItem>
-   <MenuItem disabled={!document||busy||blockedEdit} onClick={()=>{setMenu(null);void submit(models(true), update, '恢复失败');}}><ListItemIcon><RotateCcw size={18}/></ListItemIcon>恢复内置型号</MenuItem>
+   <MenuItem disabled={!document||busy||blockedEdit} onClick={()=>{setMenu(null);void submit(restoreBuiltins, update, '恢复失败');}}><ListItemIcon><RotateCcw size={18}/></ListItemIcon>恢复内置型号</MenuItem>
   </Menu>
   <Dialog open={creating} onClose={()=>{if(!busy)setCreating(false);}} maxWidth={false} slotProps={{paper:{sx:{width:760,height:640,maxWidth:'calc(100vw - 48px)',borderRadius:'12px','& .MuiOutlinedInput-root':{borderRadius:'8px'}}}}}><DialogTitle>{source?'复制为新型号':'新建电机型号'}</DialogTitle><DialogContent dividers sx={{overflowY:'auto'}}><Stack spacing={2} sx={{pt:1}}><TextField autoFocus label="型号名称" value={name} disabled={busy} onChange={e=>setName(e.target.value)}/>{source?<TextField select label="基于型号" value={source} disabled={busy} onChange={e=>setSource(e.target.value)}>{sources.map(e=><MenuItem key={e.name} value={e.name}>{e.name}</MenuItem>)}</TextField>:newDefinition&&<DeviceParameterForm blankProtocol draft={newDefinition} parameters={newParameters} readOnly={busy} schemas={schemas} errors={{}} patch={patchNew} raw={value=>{setNewParameters(value);try{const parameters=JSON.parse(value);if(parameters&&!Array.isArray(parameters)&&typeof parameters==='object')setNewDefinition(d=>d?{...d,parameters}:d);}catch{/* Keep incomplete JSON locally. */}}}/>}</Stack></DialogContent><DialogActions><Button disabled={busy} onClick={()=>setCreating(false)}>取消</Button><Button variant="contained" disabled={busy||(!source&&Object.keys(newErrors).length>0)||!/^[a-zA-Z0-9_.-]{1,64}$/.test(name)||entries.some(e=>e.definition.name===name)} onClick={()=>void create()}>创建</Button></DialogActions></Dialog>
   <Dialog open={!!deleting} onClose={()=>{if(!busy)setDeleting(null);}} maxWidth="sm" fullWidth slotProps={{paper:{sx:{borderRadius:'12px'}}}}><DialogTitle>删除电机型号</DialogTitle><DialogContent dividers><Typography>删除 {deleting?.entry.definition.name}？</Typography><Typography sx={{mt:2}} color="text.secondary">{deleting?.details.usage_available?`有 ${deleting.details.usage.length} 个组件引用。`:'当前存储模式不提供全局引用统计。'}已有机器人和场景保留各自使用的参数修订。{deleting?.entry.read_only?'可通过目录菜单恢复内置型号。':''}</Typography></DialogContent><DialogActions><Button disabled={busy} onClick={()=>setDeleting(null)}>取消</Button><Button color="error" disabled={busy} onClick={()=>void remove()}>删除</Button></DialogActions></Dialog>

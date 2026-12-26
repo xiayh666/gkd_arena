@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {DeviceModel} from '../api';
 import {DraftWriter} from '../core/DraftWriter';
+import {workspaceTask} from '../application/workspace';
 import {saveModel} from './catalog';
 import {useNotifications} from '../ui/notifications';
 import {modelErrors,sameModel,type DeviceModelEntry,type ProtocolSchema} from './device-models';
@@ -24,7 +25,7 @@ export function useDeviceModelEditor(entry:DeviceModelEntry,schemas:ProtocolSche
   if(writer.busy||snapshot.blocked||c.entry.read_only||sameModel(snapshot.draft,c.entry.definition)||Object.keys(modelErrors(snapshot.draft,c.schemas.find(s=>s.id===snapshot.draft.protocol),snapshot.parameters)).length)return;
   if (mounted.current) setSaving(true);
   writer.save({
-   task: saveModel(snapshot.draft, snapshot.revision),
+   task: workspaceTask(saveModel(snapshot.draft, snapshot.revision)),
    success(saved) {
     current.current.entry = saved;
     const latest = current.current.state, next = {...latest, revision:saved.revision};

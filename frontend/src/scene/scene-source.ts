@@ -1,6 +1,8 @@
 import * as Effect from 'effect/Effect';
-import {exchange} from '../core/http';
-import {workspaceTask, type SceneDocument, type SceneDraft, type Workspace} from '../api';
+import {sceneCommands} from './scene-commands';
+import {isDraftCache} from './contracts';
+import {workspaceTask} from '../application/workspace';
+import {type SceneDocument, type SceneDraft, type Workspace} from '../api';
 import {offlineEditor} from '../simulation/engine';
 import {afterTask, task, type Resource} from '../core/preparation';
 
@@ -17,20 +19,6 @@ export function draftKey(project: Workspace) {
   return key + '.offline.' + project.templates.map(t => [t.key,t.model_revision,...t.programs].join(':')).sort().join('/');
 }
 
-export function projectPath(id: string, scoped: boolean) {
-  return scoped ? 'projects/' + encodeURIComponent(id) : 'project';
-}
-
-export function readWorkspace(id: string, scoped: boolean) {
-  return Effect.gen(function*() {
-    const current = yield* exchange<Workspace>(projectPath(id, scoped));
-    if (current.id !== id) return yield* Effect.fail(
-      Error('运行环境已经切换到 ' + current.id + '，请返回项目列表刷新。当前草稿保留在本机。'),
-    );
-    return current;
-  });
-}
-
 function selectedScene(project: Workspace, scoped: boolean) {
   if (scoped || offlineEditor) {
     try {
@@ -44,8 +32,8 @@ function selectedScene(project: Workspace, scoped: boolean) {
 function restore(workspace: Workspace, scoped: boolean, saved: SceneDocument): SceneSource {
   try {
     const cached = JSON.parse(sessionStorage.getItem(draftKey(workspace)) || 'null');
-    if (cached?.saved?.key && Array.isArray(cached?.draft?.robots)) {
-      const draft = cached.draft;
+    if (isDraftCache(cached)) {
+      const draft: SceneDraft = cached.draft;
       if (draft.world === undefined) draft.world = saved.document.world;
       return {workspace, scoped, saved:cached.saved, draft};
     }
@@ -55,10 +43,11 @@ function restore(workspace: Workspace, scoped: boolean, saved: SceneDocument): S
 
 // Never switch the running service just to inspect a different project.
 export function sceneSource(id: string, scoped: boolean): Resource<SceneSource> {
-  const workspace = task(workspaceTask(readWorkspace(id, scoped)));
+  const commands = sceneCommands(id, scoped);
+  const workspace = task(workspaceTask(commands.project));
   const document = afterTask([workspace], project => {
     const key = selectedScene(project, scoped);
-    return workspaceTask(exchange<SceneDocument>(projectPath(id, scoped) + '/scenes/' + encodeURIComponent(key)));
+    return workspaceTask(commands.read(key));
   });
   return afterTask([workspace, document], (project, saved) => Effect.sync(() => restore(project, scoped, saved)));
 }

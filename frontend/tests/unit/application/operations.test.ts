@@ -1,7 +1,8 @@
 import * as Effect from 'effect/Effect';
 import {expect, test, vi} from 'vitest';
 import {WorkspaceTransport, exchange} from '@/core/http';
-import {directory, operation, waitForOperation} from '@/core/workbench';
+import {directory, operation, waitForOperation} from '@/application/operations';
+import {catalog, workspace} from '../../fixtures/workspace';
 import {TaskSlot} from '@/core/TaskSlot';
 import {fromPromise, run} from '@/core/tasks';
 
@@ -12,7 +13,7 @@ function execute<T>(task: Effect.Effect<T, Error, WorkspaceTransport>, send: (pa
 test('directory survives an unavailable optional listing and retains the active project', async () => {
   const result = await execute(directory, async path => {
     if (path.endsWith('directory')) throw Error('older host');
-    return Response.json(path.endsWith('project') ? {id: 'arena'} : {robots: []});
+    return Response.json(path.endsWith('project') ? {...workspace, id: 'arena'} : {...catalog, robots: []});
   });
   expect(result.projects).toEqual([{id:'arena'}]);
   expect(result.catalog.robots).toEqual([]);
@@ -37,7 +38,7 @@ test('a server error preserves status and message without resubmitting a write',
 });
 
 test('a no-content response completes a write and a non-JSON error retains its status', async () => {
-  const remove = exchange<void>('items/one', 'DELETE');
+  const remove = exchange('items/one', 'DELETE');
   await expect(execute(remove, async () => new Response(null, {status:204}))).resolves.toBeUndefined();
   await expect(execute(remove, async () => new Response('offline', {status:503})))
     .rejects.toMatchObject({status:503, message:'请求失败 (503)'});

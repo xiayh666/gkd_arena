@@ -1,15 +1,13 @@
-import * as Effect from 'effect/Effect';
-import {exchange} from '../core/http';
-import {fromPromise, observe} from '../core/tasks';
+import {createRobot, modelChoices, uploadModel, type Choice} from './repository';
+import {observe} from '../core/tasks';
 import {useTaskSlot} from '../ui/useTaskSlot';
-import {resourceTask} from '../downloads/resources';
 import {Suspense,useEffect,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,LinearProgress,MenuItem,Stack,Step,StepLabel,Stepper,TextField,Typography} from '@mui/material';
-import {workspaceTask,type Definition,type VisualModel} from '../api';
+import {workspaceTask} from '../application/workspace';
+import type {Definition} from '../api';
 import {robotKey} from './robot-definition';
 
 import {RobotPreviewModel as Model} from '../downloads/ModelPreview';
-type Choice={id:string;drives:number;filename?:string;visual:VisualModel};
 export const stages=['命名','选择模型','核对关节','接口','组件','外观','程序'];
 export function AssemblySteps({step,review=stages[2]}:{step:number;review?:string}){
  return <Stepper activeStep={step} sx={{minWidth:680,py:2}}>
@@ -31,23 +29,13 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
  async function upload(file:File,scale=unit){
   if(uploading||working)return;
   setError('');setSelected(undefined);setPart('');
-  const ext=file.name.split('.').pop()?.toLowerCase();
-  if(!ext||!['stl','step','stp'].includes(ext)){setError('请选择 STL、STEP 或 STP 文件');return;}
-  if(!file.size||file.size>320*1024*1024){setError('请选择非空且不超过 320 MB 的文件');return;}
-  setStl(ext==='stl'?file:undefined);
   setUploading(true);
-  const path = ext === 'stl' ? 'stl/' + scale : 'step/mm';
-  const request = resourceTask('/api/v1/robot-models/upload/' + path, {
-   method:'POST', body:file, headers:{'Content-Type':'application/octet-stream'},
-  });
-  const model = Effect.flatMap(request, response => fromPromise<Choice>(async () => {
-   if (response.status === 413) throw Error('模型超过上传限制');
-   const data = await response.json();
-   if (!response.ok) throw Error(data.message || '上传失败');
-   return {...data, filename:file.name};
-  }));
-  await uploadSlot.start(model, {
-   success(data) { setSelected(data); setLibrary(false); },
+  await uploadSlot.start(uploadModel(file, scale), {
+   success(data) {
+    setStl(file.name.toLowerCase().endsWith('.stl') ? file : undefined);
+    setSelected(data);
+    setLibrary(false);
+   },
    failure: error => setError(String(error)),
    settled: () => setUploading(false),
   });
@@ -58,18 +46,14 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
  useEffect(()=>{
   if(step!==1||!library||choices)return;
   setLoadError('');
-  return observe(workspaceTask(exchange<Choice[]>('robot-models')), {
-   success(items) {
-    if (Array.isArray(items)) setChoices(items);
-    else setLoadError('请更新 Arena 服务');
-   },
+  return observe(workspaceTask(modelChoices), {
+   success: setChoices,
    failure: error => setLoadError(String(error)),
   });
  },[step,choices,library]);
  async function create(model?:Choice){
   setWorking(true);setError('');
-  const body = {name, version, ...(model ? {model:model.id} : {})};
-  await creation.start(workspaceTask(exchange('robots', 'POST', {body})), {
+  await creation.start(workspaceTask(createRobot(name, version, model ? {model:model.id} : undefined)), {
    success: () => onCreated(id, !!model),
    failure(error) { setError(String(error)); setWorking(false); },
   });

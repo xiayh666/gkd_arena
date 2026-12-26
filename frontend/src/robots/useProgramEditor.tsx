@@ -5,9 +5,11 @@ import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'rea
 import {Box,ListItemIcon,Menu,MenuItem,TextField,Typography} from '@mui/material';
 import {Plus,RefreshCw,Pencil,Trash2,Terminal,Code} from 'lucide-react';
 import {DraftWriter} from '../core/DraftWriter';
-import {exchange} from '../core/http';
+import {isConflict} from '../core/http';
+import {programRepository, isProgramDraft} from './repository';
 import {useTaskSlot} from '../ui/useTaskSlot';
-import {workspaceTask,type Definition,type ProgramDocument,type ProgramSpec} from '../api';
+import {workspaceTask} from '../application/workspace';
+import {type Definition,type ProgramDocument,type ProgramSpec} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProgramProperties from './ProgramProperties';
 export function useProgramEditor(definition:Definition,active:boolean,selected:string|null,onSelect:(id:string|null)=>void,onSaved?:()=>void,variantId?:string){
@@ -15,9 +17,9 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
  const [syncing,setSyncing]=useState(false),[syncError,setSyncError]=useState('');
  const [menu,setMenu]=useState<{left:number;top:number;id:string|null}|null>(null),[renaming,setRenaming]=useState<string|null>(null);
  const cancelEdit = useRef(false), pendingEdit = useRef<(() => void) | null>(null);
- const endpoint = 'definitions/' + encodeURIComponent(robotKey(definition)) +
-  (variantId && variantId !== 'default' ? '/variants/' + encodeURIComponent(variantId) : '') + '/programs';
- const cacheKey = 'arena.program.draft.v1.' + endpoint;
+ const key = robotKey(definition);
+ const repository = useMemo(() => programRepository(key, variantId), [key, variantId]);
+ const cacheKey = repository.draftKey;
  const listing = useTaskSlot();
  // Write completions and deferred flushes retain their original variant's
  // state. Switching endpoints never gives an old request the new draft.
@@ -25,7 +27,7 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
   writer: new DraftWriter(), mounted: false, blocked: false, conflict: false,
   base: null as ProgramDocument | null, latest: [] as ProgramSpec[],
   failedSnapshot: '', flush: () => {},
- }), [endpoint]);
+ }), [repository]);
  useLayoutEffect(() => {
   edit.mounted = true;
   setSaved(null); setDraft([]); setError(''); setBusy(false);
@@ -39,14 +41,14 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
  const reload = useCallback((discard = false) => {
   setBusy(true);
   setError('');
-  return listing.start(workspaceTask(exchange<ProgramDocument>(endpoint)), {
+  return listing.start(workspaceTask(repository.read), {
    success(doc) {
     let pending: {revision:string; programs:ProgramSpec[]} | null = null;
     try {
      if (discard) window.localStorage.removeItem(cacheKey);
      else pending = JSON.parse(window.localStorage.getItem(cacheKey) || 'null');
     } catch { /* Optional storage. */ }
-    if (pending && (!Array.isArray(pending.programs) || typeof pending.revision !== 'string')) pending = null;
+    if (pending && !isProgramDraft(pending)) pending = null;
     const differs = pending && JSON.stringify(pending.programs) !== JSON.stringify(doc.programs);
     edit.blocked = edit.conflict = !!differs && pending!.revision !== doc.revision;
     edit.base = edit.blocked ? {...doc, revision:pending!.revision} : doc;
@@ -61,7 +63,7 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
    },
    settled: () => setBusy(false),
   }, 'latest');
- }, [endpoint, notify, cacheKey, edit, listing]);
+ }, [repository, notify, cacheKey, edit, listing]);
  useEffect(() => {
   if (active && !saved && !busy && !error) void reload();
  }, [active, saved, busy, error, reload]);
@@ -75,7 +77,7 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
       JSON.stringify(base.programs) === JSON.stringify(snapshot)) return;
   if (edit.mounted) { setSyncing(true); setSyncError(''); }
   edit.writer.save({
-   task: workspaceTask(exchange<ProgramDocument>(endpoint, 'PUT', {body:{revision:base.revision, programs:snapshot}})),
+   task: workspaceTask(repository.save(base.revision, snapshot)),
    success(doc) {
     edit.base = doc;
     try {
@@ -87,7 +89,7 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
    failure(error) {
     const message = error.message;
     edit.blocked = true;
-    edit.conflict = message.includes('conflict');
+    edit.conflict = isConflict(error);
     edit.failedSnapshot = JSON.stringify(snapshot);
     if (edit.mounted) {
      setSyncError('自动保存失败：' + message);

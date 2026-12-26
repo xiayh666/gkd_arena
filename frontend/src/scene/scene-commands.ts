@@ -2,19 +2,39 @@ import * as Effect from 'effect/Effect';
 import type {SceneDocument, SceneDraft, Workspace} from '../api';
 import {exchange} from '../core/http';
 import {attempt, fromPromise} from '../core/tasks';
-import {projectPath, readWorkspace} from './scene-source';
+import {projectResponse} from '../application/contracts';
+import {importDocument, sceneResponse} from './contracts';
+
+export function projectPath(id: string, scoped: boolean) {
+  return scoped ? 'projects/' + encodeURIComponent(id) : 'project';
+}
+
+export function readWorkspace(id: string, scoped: boolean) {
+  return Effect.gen(function*() {
+    const current = yield* Effect.flatMap(exchange(projectPath(id, scoped)), projectResponse);
+    if (current.id !== id) return yield* Effect.fail(
+      Error('运行环境已经切换到 ' + current.id + '，请返回项目列表刷新。当前草稿保留在本机。'),
+    );
+    return current;
+  });
+}
 
 export function sceneCommands(id: string, scoped: boolean) {
   const root = projectPath(id, scoped) + '/scenes/';
   const path = (key: string) => root + encodeURIComponent(key);
   const project = readWorkspace(id, scoped);
-  const read = (key: string) => exchange<SceneDocument>(path(key));
+  const forKey = (key: string) => (value: unknown) => sceneResponse(value).pipe(
+    Effect.filterOrFail(doc => doc.key === key && !!doc.revision, () => Error('场景标识或修订号不一致，请刷新。')),
+  );
+  const read = (key: string) => Effect.flatMap(exchange(path(key)), forKey(key));
   const save = (saved: SceneDocument, draft: SceneDraft) =>
-    exchange<SceneDocument>(path(saved.key), 'PUT', {body: {revision: saved.revision || null, document: draft}});
+    Effect.flatMap(exchange(path(saved.key), 'PUT', {body: {
+      revision: saved.revision || null, document: draft,
+    }}), forKey(saved.key));
   const validate = (key: string, draft: SceneDraft) =>
-    exchange<void>(path(key) + '/validate', 'POST', {body: draft});
+    exchange(path(key) + '/validate', 'POST', {body: draft});
   const load = (doc: SceneDocument) =>
-    exchange<void>(path(doc.key) + '/load', 'POST', {body: {revision: doc.revision}});
+    exchange(path(doc.key) + '/load', 'POST', {body: {revision: doc.revision}});
 
   function prepare(doc: SceneDocument) {
     return Effect.gen(function*() {
@@ -39,10 +59,8 @@ export function sceneCommands(id: string, scoped: boolean) {
         Effect.flatMap(text => attempt(() => JSON.parse(text))),
         Effect.mapError(() => Error('无法读取场景 JSON 文件。')),
       );
-      if (scene?.format !== 'arena.scene.v1' || !scene.document)
-        return yield* Effect.fail(Error('请选择从 Arena 导出的场景文件。'));
-      // Validate against the installed edition before exposing a draft to the renderer.
-      const input: SceneDraft = scene.document;
+      // Check the file shape locally, then validate the installed edition.
+      const {document: input} = yield* importDocument(scene);
       yield* exchange(root + 'import/validate', 'POST', {body: input});
       const known = new Set(workspace.scenes.flatMap(s => [s.key, s.id]));
       let key = input.id;
