@@ -1,4 +1,6 @@
-import { useId, useState, type ReactNode } from "react";
+import * as Effect from "effect/Effect";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { io, observe } from "./transport";
 import { Box, Dialog, DialogActions, DialogTitle, IconButton, Tooltip, Typography } from "@mui/material";
 import { Copy, X } from "lucide-react";
 import { useNotifications } from "./notifications";
@@ -13,28 +15,32 @@ export function Badge({ children }: { children: ReactNode }) {
 export function CopyButton({ label, value }: { label: string; value: string }) {
   const notify = useNotifications();
   const [copied, setCopied] = useState(false);
-  async function copy(target: HTMLElement) {
-    const previous = document.activeElement;
-    const text = document.createElement("textarea");
-    try {
-      if (navigator.clipboard) {
-        await navigator.clipboard.writeText(value);
-      } else {
-        text.value = value;
-        text.style.position = "fixed";
-        text.style.opacity = "0";
-        (target.closest('[role="dialog"]') || document.body).append(text);
-        text.select();
-        if (!document.execCommand("copy")) throw new Error("Clipboard unavailable");
-      }
+  const cancel = useRef<() => void>();
+  useEffect(() => () => cancel.current?.(), [value]);
+  function copy(target: HTMLElement) {
+    cancel.current?.();
+    const write = navigator.clipboard
+      ? io(() => navigator.clipboard.writeText(value))
+      : Effect.scoped(Effect.gen(function*() {
+          const previous = document.activeElement;
+          const text = yield* Effect.acquireRelease(
+            Effect.sync(() => document.createElement("textarea")),
+            element => Effect.sync(() => {
+              element.remove();
+              if (previous instanceof HTMLElement) previous.focus({preventScroll: true});
+            })
+          );
+          text.value = value;
+          text.style.position = "fixed";
+          text.style.opacity = "0";
+          (target.closest('[role="dialog"]') || document.body).append(text);
+          text.select();
+          if (!document.execCommand("copy")) return yield* Effect.fail(Error("Clipboard unavailable"));
+        }));
+    cancel.current = observe(write, () => {
       notify("已复制", "success");
       setCopied(true);
-    } catch {
-      window.prompt(label, value);
-    } finally {
-      text.remove();
-      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
-    }
+    }, () => window.prompt(label, value));
   }
   return <Tooltip title={copied ? "已复制" : label} onClose={() => setCopied(false)}>
     <IconButton aria-label={label} onClick={event => void copy(event.currentTarget)}>

@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import { observe, read } from "./transport";
 import { useEffect, useState } from "react";
 import {
   Alert, Box, Button, Chip, IconButton, MenuItem, Paper, Stack, TextField, Tooltip, Typography
@@ -52,24 +54,20 @@ function TryRequest({ path }: { path: string }) {
   const example = examples(path)[language];
   useEffect(() => {
     if (!attempt) return;
-    const ctrl = new AbortController();
-    let live = true;
     const start = performance.now();
-    const timer = window.setTimeout(() => ctrl.abort(), 15000);
-    (async () => {
-      try {
-        const res = await fetch(path, { signal: ctrl.signal });
-        const body = JSON.stringify(await res.json(), null, 2);
-        if (live) setResponse({ ok: res.ok, status: "HTTP " + res.status + " · " + Math.round(performance.now() - start) + " ms",
-          body: body.length > 10000 ? body.slice(0, 10000) + "\n… 仅显示前 10,000 个字符" : body });
-      } catch {
-        if (live) setResponse({ ok: false, status: "请求失败，请检查服务后重试。", body: "" });
-      } finally {
-        window.clearTimeout(timer);
-        if (live) setBusy(false);
-      }
-    })();
-    return () => { live = false; ctrl.abort(); window.clearTimeout(timer); };
+    const request = read(path, async res => {
+      const body = JSON.stringify(await res.json(), null, 2);
+      return {
+        ok: res.ok, status: "HTTP " + res.status + " · " + Math.round(performance.now() - start) + " ms",
+        body: body.length > 10000 ? body.slice(0, 10000) + "\n… 仅显示前 10,000 个字符" : body
+      };
+    });
+    const finish = (value: NonNullable<typeof response>) => {
+      setResponse(value);
+      setBusy(false);
+    };
+    return observe(Effect.timeout(request, 15_000), finish, () =>
+      finish({ok: false, status: "请求失败，请检查服务后重试。", body: ""}));
   }, [attempt, path]);
   return <Stack spacing={1.5}>
     <Endpoint label="请求地址" path={path}/>

@@ -1,3 +1,5 @@
+import * as Effect from "effect/Effect";
+import { checked, io, observe } from "./transport";
 import { useEffect, useRef, useState } from "react";
 import { Box, Button, IconButton, LinearProgress, Tooltip, Typography } from "@mui/material";
 import { RotateCcw } from "lucide-react";
@@ -62,7 +64,6 @@ export default function Viewer({ file }: { file: FileEntry }) {
     rim.position.set(-2, 1, 2);
     scene.add(new T.HemisphereLight(0xffffff, 0x53505a, 0.55), key, rim);
     let environment: T.WebGLRenderTarget | undefined;
-    const request = new AbortController();
     const render = () => renderer.render(scene, camera);
     let radius = 0;
     reset.current = () => {
@@ -92,14 +93,13 @@ export default function Viewer({ file }: { file: FileEntry }) {
     observer.observe(canvas);
     controls.addEventListener("change", render);
     setState("loading");
-    (async () => {
-      try {
-        const response = await fetch(file.download_url, { signal: request.signal });
-        if (!response.ok) throw new Error("Download failed");
-        const bytes = await response.arrayBuffer();
-        if (request.signal.aborted) return;
-        const model = await decode(bytes, file.format);
-        if (request.signal.aborted) { release(model); return; }
+    const preview = Effect.scoped(Effect.gen(function*() {
+      const bytes = yield* checked(file.download_url, reply => reply.arrayBuffer());
+      // Decoders cannot cancel mid-parse. Acquire and register release as a
+      // single step so a late model is disposed without touching the renderer.
+      const model = yield* Effect.acquireRelease(io(() => decode(bytes, file.format)),
+        object => Effect.sync(() => { scene.remove(object); release(object); }));
+      yield* Effect.sync(() => {
         scene.add(model);
         if (file.format === "GLB") {
           // Match Arena's device viewport so dark brushed metal keeps its reflections.
@@ -122,17 +122,16 @@ export default function Viewer({ file }: { file: FileEntry }) {
         resize();
         reset.current?.();
         setState("ready");
-      } catch {
-        if (!request.signal.aborted) setState("error");
-      }
-    })();
+      });
+      yield* Effect.never;
+    }));
+    const stop = observe(preview, () => {}, () => setState("error"));
     return () => {
-      request.abort();
+      stop();
       observer.disconnect();
       reset.current = undefined;
       controls.removeEventListener("change", render);
       controls.dispose();
-      release(scene);
       environment?.dispose();
       renderer.dispose();
     };

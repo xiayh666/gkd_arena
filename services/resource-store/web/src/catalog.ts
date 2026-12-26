@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import * as Effect from "effect/Effect";
+import { loadPage, watchLibrary, type Library } from "./repository";
+import { observe } from "./transport";
 
 export type FileEntry = {
   name: string; filename: string; size: number; sha256: string; format: string;
@@ -57,52 +60,14 @@ export function withDependencies(pack: Pack, snapshot: Snapshot) {
   return Array.from(selected);
 }
 
-async function loadPage<T>(path: string, signal: AbortSignal, all: boolean) {
-  const result = await get<Page<T>>(path, signal);
-  if (all && result.items.length < result.total) {
-    const url = new URL(path, location.origin);
-    url.searchParams.set("revision", result.revision);
-    while (result.items.length < result.total && !signal.aborted) {
-      url.searchParams.set("offset", String(result.items.length));
-      const page = await get<Page<T>>(url.pathname + url.search, signal);
-      if (!page.items.length) break;
-      result.items.push(...page.items);
-    }
-  }
-  return result;
-}
-
-async function loadSnapshot(revision: string, signal: AbortSignal): Promise<Snapshot> {
-  const packs = revision ?
-    (await loadPage<Pack>("/api/v1/resources?limit=200&revision=" + revision, signal, true)).items : [];
-  return {
-    revision, packs, byId: new Map(packs.map(pack => [pack.id, pack])),
-    bytes: packs.reduce((sum, p) => sum + p.size, 0),
-    files: packs.reduce((sum, p) => sum + p.file_count, 0)
-  };
-}
-
 export function usePage<T>(path: string, delay = 0, all = false) {
   const [result, setResult] = useState<{ path: string; data?: Page<T>; failed?: boolean }>();
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!path) return;
-    const controller = new AbortController();
-    let alive = true;
-    const timer = window.setTimeout(() => controller.abort(), 15000);
-    const start = window.setTimeout(() => {
-      loadPage<T>(path, controller.signal, all).then(data => {
-        if (alive) setResult({ data, path });
-      }).catch(() => { if (alive) setResult({ failed: true, path }); })
-        .finally(() => window.clearTimeout(timer));
-    }, delay);
-    return () => {
-      alive = false;
-      window.clearTimeout(start);
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [path, retry, all]);
+    const task = Effect.delay(Effect.timeout(loadPage<T>(path, all), 15_000), delay);
+    return observe(task, data => setResult({data, path}), () => setResult({failed: true, path}));
+  }, [path, delay, retry, all]);
   return {
     data: result?.path === path ? result.data : undefined,
     failed: result?.path === path && result.failed,
@@ -110,59 +75,20 @@ export function usePage<T>(path: string, delay = 0, all = false) {
   };
 }
 
-export async function get<T>(path: string, signal: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal, cache: "no-store" });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
-}
-
-type Library = { status: Status; snapshot: Snapshot; requested: string };
 export function useLibrary(requested: string) {
   const [data, setData] = useState<Library>();
   const [offline, setOffline] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const cache = useRef<Snapshot>();
-
   useEffect(() => {
-    let stopped = false;
-    let pending: AbortController | undefined;
-    async function load(manual = false) {
-      if (pending || (!manual && document.hidden)) return;
-      const controller = new AbortController();
-      pending = controller;
-      const timer = window.setTimeout(() => controller.abort(), 15_000);
-      if (manual) setRefreshing(true);
-      try {
-        const status = await get<Status>("/api/v1/status", controller.signal);
-        const revision = status.revisions.some(r => r.id === requested) ? requested : status.current;
-        let snapshot = cache.current;
-        if (!snapshot || snapshot.revision !== revision || manual) {
-          snapshot = await loadSnapshot(revision, controller.signal);
-        }
-        if (!stopped) {
-          cache.current = snapshot;
-          setData({ status, snapshot, requested });
-          setOffline(false);
-        }
-      } catch {
-        if (!stopped) setOffline(true);
-      } finally {
-        window.clearTimeout(timer);
-        pending = undefined;
-        if (!stopped) setRefreshing(false);
-      }
-    }
-    const poll = () => void load();
-    void load(true);
-    const interval = window.setInterval(poll, 10_000);
-    document.addEventListener("visibilitychange", poll);
-    return () => {
-      stopped = true;
-      pending?.abort();
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", poll);
+    setRefreshing(true);
+    setOffline(false);
+    const update = (value?: Library) => {
+      if (value) setData(value);
+      setOffline(!value);
+      setRefreshing(false);
     };
+    return observe(watchLibrary(requested, update), () => {}, () => update());
   }, [requested, refresh]);
 
   return { data: data?.requested === requested ? data : undefined, offline, refreshing,
