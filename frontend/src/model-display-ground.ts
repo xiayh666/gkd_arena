@@ -2,8 +2,8 @@ import * as T from 'three';
 import {Reflector} from 'three/addons/objects/Reflector.js';
 // One presentation ground for robot and device workspaces. Scale is geometric only;
 // reflection strength, palette, grid divisions and render quality are shared.
-export function createModelDisplayGround(scene:T.Scene,bottom:number,scale=1){
- const floor=new Reflector(new T.PlaneGeometry(200*scale,200*scale),{textureWidth:1024,textureHeight:1024,clipBias:.001,color:0xffffff,multisample:0});
+export function createModelDisplayGround(scene:T.Scene,bottom:number,scale=1,resolution=1024){
+ const floor=new Reflector(new T.PlaneGeometry(200*scale,200*scale),{textureWidth:resolution,textureHeight:resolution,clipBias:.001,color:0xffffff,multisample:0});
  floor.position.z=bottom-.002*scale;
  const material=floor.material as T.ShaderMaterial;
  material.fragmentShader=material.fragmentShader.replace('vec4( blendOverlay( base.rgb, color ), 1.0 )','vec4( mix( vec3(0.98, 0.96, 0.98), base.rgb, 0.22 ), 1.0 )');

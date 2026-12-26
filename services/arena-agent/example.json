@@ -1,0 +1,15 @@
+{
+  "listen": "127.0.0.1:17905",
+  "behindTLS": true,
+  "origins": ["https://arena.xiayh.com.cn"],
+  "users": ["robot"],
+  "sshPort": 22,
+  "hostPublicKey": "/etc/ssh/ssh_host_ed25519_key.pub",
+  "buses": ["can0", "can1", "can2"],
+  "shortcuts": [
+    {"id": "uptime", "name": "系统负载", "command": "uptime"},
+    {"id": "disk", "name": "磁盘空间", "command": "df -h /"},
+    {"id": "memory", "name": "内存占用", "command": "free -h"},
+    {"id": "can", "name": "CAN 接口状态", "command": "ip -details -statistics link show type can"}
+  ]
+}

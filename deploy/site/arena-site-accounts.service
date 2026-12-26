@@ -1,0 +1,20 @@
+[Unit]
+Description=GKD Arena account and resource gateway
+After=arena-site.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/services/arena
+EnvironmentFile=%h/services/arena/conf/app.env
+EnvironmentFile=%h/services/arena/conf/accounts.env
+ExecStart=%h/services/arena/bin/arena-accounts
+UMask=0077
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=40s
+MemoryMax=384M
+Environment=GOMEMLIMIT=218MiB
+
+[Install]
+WantedBy=default.target

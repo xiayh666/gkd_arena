@@ -1,13 +1,26 @@
+import {hosted,offlineMessage,peer} from './downloads/peer';
+import {PeerDownloads, PeerStatus} from './downloads/PeerTransfer';
+import {AccountMenu} from './accounts/AccountMenu';
+import {useAccount} from './accounts/account';
+import {Members} from './accounts/Members';
+import {LaunchProgress} from './accounts/LaunchProgress';
+import {Badge, useMediaQuery} from '@mui/material';
+import {Users} from 'lucide-react';
 import {robotKey} from './robot-definition';
-import {lazy, Suspense} from "react";
+import {createContext, lazy, Suspense, useContext, useSyncExternalStore, type ReactNode} from "react";
+import {browserWorker} from "./simulation/engine";
 const ObstacleExperiment=lazy(()=>import("./ObstacleExperiment"));
 import ResourceCenter from "./ResourceCenter";
-import DeviceWorkspace from "./DeviceWorkspace";
+const NucDevices=lazy(()=>import("./vehicle/NucDevices"));
+const DeviceWorkspace=lazy(()=>import("./DeviceWorkspace"));
 import {robotRouteMotion} from "./route-motion";
 import {flushSync} from "react-dom";
 import RobotWorkspace from "./RobotWorkspace";
 import {
-  BrowserRouter,
+  createBrowserRouter,
+  RouterProvider,
+  useBlocker,
+  type BlockerFunction,
   Routes,
   Route,
   Navigate,
@@ -32,16 +45,6 @@ import {
   Box,
   Stack,
   Button,
-  Card,
-  CardContent,
-  CardActionArea,
-  TableContainer,
-  Table,
-  TableHead,
-  TableRow,
-  TableCell,
-  TableBody,
-  Avatar,
 } from "@mui/material";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
@@ -60,19 +63,20 @@ import {
   Layers,
   Activity,
 } from "lucide-react";
-import { request, phase, type Status, type Operation, type Robot } from "./api";
+import { request, type Status, type Operation } from "./api";
 import type { Catalog, Workspace } from "./api";
-type Page = "projects" | "robots" | "devices" | "resources";
+type Page = "projects" | "robots" | "devices" | "resources" | "users";
 const navigation = [
   { id: "projects" as const, label: "项目", Icon: FolderOpen },
   { id: "robots" as const, label: "机器人", Icon: Bot },
   { id: "devices" as const, label: "设备", Icon: Cpu },
-  { id: "resources" as const, label: "资源包", Icon: PackageOpen },
+  { id: "users" as const, label: "用户管理", Icon: Users },
+  { id: "resources" as const, label: "下载中心", Icon: PackageOpen },
 ];
 function WorkspaceNavigation({
   page,
-  expanded,
-  onToggle,
+  expanded: preferredExpanded,
+  onToggle: toggleDesktop,
   onNavigate,
 }: {
   page: Page;
@@ -81,12 +85,23 @@ function WorkspaceNavigation({
   onToggle: () => void;
   onNavigate: (page: Page) => void;
 }) {
-  const width = expanded ? 240 : 80;
+  const account = useAccount();
+  const narrow = useMediaQuery('(max-width:899px)') && !!account;
+  const [mobileOpen,setMobileOpen] = useState(false);
+  const expanded = narrow ? mobileOpen : preferredExpanded;
+  const overlay = narrow && mobileOpen;
+  const width = expanded ? 240 : narrow ? 64 : 80;
+  const onToggle = narrow ? () => setMobileOpen(open=>!open) : toggleDesktop;
+  useEffect(()=>{if (!narrow) setMobileOpen(false)},[narrow]);
+  const entries = navigation.filter(({id})=>id==='users'?account?.user.owner:
+    id==='resources'||!account||account.user.access==='workspace');
   return (
     <Drawer
-      variant="permanent"
+      variant={overlay ? 'temporary' : 'permanent'}
+      open
+      onClose={()=>setMobileOpen(false)}
       sx={{
-        width,
+        width:overlay ? 'auto' : width,
         transition:"width var(--motion-layout) var(--motion-standard)",
         flexShrink: 0,
         "& .MuiDrawer-paper": {
@@ -106,7 +121,7 @@ function WorkspaceNavigation({
           flexShrink: 0,
           display: "flex",
           alignItems: "center",
-          px: 2,
+          px: narrow && !expanded ? 1 : 2,
           gap: 1.5,
         }}
       >
@@ -129,7 +144,7 @@ function WorkspaceNavigation({
             variant="subtitle2"
             sx={{ fontWeight: 600, whiteSpace: "nowrap" }}
           >
-            工作空间
+            {account && account.user.access !== 'workspace' ? 'GKD Arena' : '工作空间'}
           </Typography>
         )}
       </Box>
@@ -137,14 +152,15 @@ function WorkspaceNavigation({
         component="nav"
         aria-label="主导航"
         sx={{
-          px: 1.5,
-          pt: 2,
+          flex: "1 0 auto",
+          px: narrow && !expanded ? 0.5 : 1.5,
+          py: 2,
           display: "flex",
           flexDirection: "column",
           gap: 1,
         }}
       >
-        {navigation.map(({ id, label, Icon }) => {
+        {entries.map(({ id, label, Icon }) => {
           const active = page === id;
           return (
             <ListItemButton
@@ -152,13 +168,16 @@ function WorkspaceNavigation({
               aria-label={label}
               aria-current={active ? "page" : undefined}
               selected={active}
-              onClick={() => onNavigate(id)}
+              onClick={() => {setMobileOpen(false);onNavigate(id)}}
               sx={{
+                flex: "0 0 auto",
+                mt: id === "resources" ? "auto" : 0,
                 minHeight: expanded ? 56 : 72,
               transition:"min-height var(--motion-layout) var(--motion-standard), border-radius var(--motion-layout) var(--motion-standard), background-color var(--motion-fast) var(--motion-standard)",
                 borderRadius: expanded ? "28px" : "16px",
                 px: expanded ? 2 : 0,
                 py: expanded ? 1 : 1.5,
+                "@media (max-height: 440px)": { minHeight: 56, py: 0.5 },
                 flexDirection: expanded ? "row" : "column",
                 justifyContent: expanded ? "flex-start" : "center",
                 gap: expanded ? 1.5 : 0.5,
@@ -187,7 +206,9 @@ function WorkspaceNavigation({
                   bgcolor: !expanded && active ? "#e8def8" : "transparent",
                 }}
               >
-                <Icon size={24} strokeWidth={active ? 2.2 : 1.8} />
+                {id==='users'&&account?.pending ? <Badge badgeContent={account.pending} color="primary" max={99}>
+                  <Icon size={24} strokeWidth={active ? 2.2 : 1.8} />
+                </Badge> : <Icon size={24} strokeWidth={active ? 2.2 : 1.8} />}
               </Box>
               <Typography
                 component="span"
@@ -205,27 +226,48 @@ function WorkspaceNavigation({
           );
         })}
       </List>
+      {account&&<Box sx={{mx:1.5,pt:1,mb:1.5,borderTop:1,borderColor:'divider',display:'flex',flexDirection:expanded?'row-reverse':'column',alignItems:'center'}}>
+        <PeerStatus/>
+        <Box sx={{minWidth:0,width:'100%'}}><AccountMenu expanded={expanded}/></Box>
+      </Box>}
     </Drawer>
   );
 }
-export default function App() {
+const WorkspaceLoading = createContext<ReactNode>(null);
+export default function App({loading}:{loading?:ReactNode}={}) {
+  const [router,setRouter] = useState<ReturnType<typeof createBrowserRouter>>();
+  useLayoutEffect(()=>{
+    const routes = createBrowserRouter([{path:"*",element:<AppRoutes/>}]);
+    setRouter(routes);
+    return ()=>routes.dispose();
+  },[]);
+  return <WorkspaceLoading.Provider value={loading}>
+    {router && <RouterProvider router={router} useTransitions={false}/>}
+  </WorkspaceLoading.Provider>;
+}
+function AppRoutes() {
+  const loading = useContext(WorkspaceLoading);
+  const account=useAccount();
+  const workspace=!account || account.user.access==='workspace';
+  const pending=(page:Page)=>loading&&<DirectoryPage page={page} loading={loading}/>;
   return (
-    <BrowserRouter>
       <Notifications>
+        <PeerDownloads>
         <Routes>
-          <Route path="/experiments/obstacles" element={<Suspense fallback={null}><ObstacleExperiment/></Suspense>} />
-          <Route path="/" element={<Navigate to="/projects" replace />} />
-          <Route path="/resources" element={<ResourcePage/>}/>
-          {["projects", "robots", "devices"].map((section) => (
+          {workspace&&<Route path="/experiments/obstacles" element={pending("projects")||<Suspense fallback={<LaunchProgress done={5} label="正在加载避障实验"/>}><ObstacleExperiment/></Suspense>} />}
+          {account?.user.owner&&<Route path="/users" element={<DirectoryPage page="users"/>}/>}
+          {['/','/login','/register','/index.html'].map(path=><Route key={path} path={path} element={<Navigate to={workspace?'/projects':'/resources'} replace/>}/>)}
+          <Route path="/resources" element={pending("resources")||<DirectoryPage page="resources"/>}/>
+          {workspace&&["projects", "robots", "devices"].map((section) => (
             <Route
               key={section}
               path={"/" + section + "/:item?"}
-              element={<Workbench />}
+              element={pending(section as Page)||<Workbench />}
             />
           ))}
           <Route
             path="*"
-            element={
+            element={account?<Navigate to={workspace?'/projects':'/resources'} replace/>:
               <Box sx={{ p: 4 }}>
                 <Typography variant="h5">页面不存在</Typography>
                 <Button href="/projects">返回项目</Button>
@@ -233,18 +275,34 @@ export default function App() {
             }
           />
         </Routes>
+        </PeerDownloads>
       </Notifications>
-    </BrowserRouter>
   );
 }
-function ResourcePage() {
-  const [expanded,setExpanded]=useState(true);
+function DirectoryPage({page,loading}:{page:Page;loading?:ReactNode}) {
+  const account=useAccount();
+  const [expanded,setExpanded]=useState(!account || account.user.access==='workspace');
   const navigate=useNavigate();
-  return <ResourceCenter navigation={<WorkspaceNavigation page="resources" focused={false}
-    expanded={expanded} onToggle={()=>setExpanded(v=>!v)} onNavigate={id=>navigate("/"+id)}/>}/>;
+  const navigation=<WorkspaceNavigation page={page} focused={false}
+    expanded={expanded} onToggle={()=>setExpanded(v=>!v)} onNavigate={id=>navigate("/"+id)}/>;
+  if(loading)return <Box sx={{display:'flex'}}>{navigation}<Box component="main" sx={{flex:1,minWidth:0}}>{loading}</Box></Box>;
+  return page==='users'?<Members navigation={navigation}/>:<ResourceCenter navigation={navigation}/>;
 }
 function Workbench() {
+  const link=useSyncExternalStore(peer.subscribe,peer.snapshot);
+  const offline=hosted&&link==='failed';
   const notify = useNotifications();
+  const simulationActive = useRef(false);
+  const onSimulationChange = useCallback((active:boolean)=>{simulationActive.current=active;},[]);
+  // Block in-app navigation, including Back/Forward. A document reload
+  // disposes the current worker through pagehide and never enters this guard.
+  const blocker = useBlocker(useCallback<BlockerFunction>(({currentLocation,nextLocation})=>
+    simulationActive.current && currentLocation.pathname!==nextLocation.pathname,[]));
+  useEffect(()=>{
+    if(blocker.state!=='blocked')return;
+    notify("请先停止仿真，再切换页面。","warning");
+    blocker.reset();
+  },[blocker,notify]);
   const connectionState = useRef<boolean | null>(null),
     catalogFailure = useRef<string | null>(null);
   const navigate = useNavigate(),
@@ -252,8 +310,10 @@ function Workbench() {
     { item } = useParams();
   const page = location.pathname.split("/")[1] as Page,
     selected = item ?? null;
+  const query=new URLSearchParams(location.search);
+  const computers=page==='devices'&&query.get('type')==='nuc';
   const changeRoute=(path:string)=>{
-    if(path===location.pathname)return;
+    if(path===location.pathname+location.search)return;
     const robotLink=location.pathname.startsWith('/robots')&&path.startsWith('/robots')&&location.pathname!==path;
     const deviceLink=location.pathname.startsWith('/devices')&&path.startsWith('/devices')&&location.pathname!==path;
     document.documentElement.dataset.robotTransition=String(robotLink);
@@ -287,7 +347,8 @@ function Workbench() {
     [catalog, setCatalog] = useState<Catalog | null>(null),
     [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [projects,setProjects]=useState<{id:string}[]>([]);
-  const projectSwitch=useRef(false);
+  const [catalogError,setCatalogError]=useState(false);
+  const [statusError,setStatusError]=useState(false);
   useLayoutEffect(()=>{
     if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
     const content=document.querySelector<HTMLElement>('main .page-content')||document.querySelector<HTMLElement>('main');
@@ -304,12 +365,13 @@ function Workbench() {
     mounted = useRef(true),
     operationLock = useRef(false);
   const refresh = useCallback(async () => {
-    if (loading.current) return;
+    if (hosted || loading.current) return;
     loading.current = true;
     try {
       const data = await request<Status>("status");
       if (mounted.current) {
         setStatus(data);
+        setStatusError(false);
         setConnected(true);
         if (connectionState.current === false)
           notify("运行服务已重新连接", "success");
@@ -318,8 +380,9 @@ function Workbench() {
     } catch (e) {
       if (mounted.current) {
         setConnected(false);
+        setStatusError(true);
         if (connectionState.current !== false)
-          notify("连接已中断，请检查运行服务。", "warning");
+          notify(hosted && peer.snapshot()==='failed'?offlineMessage:"连接已中断，请检查运行服务。", "warning");
         connectionState.current = false;
       }
     } finally {
@@ -328,85 +391,101 @@ function Workbench() {
   }, [notify]);
   const refreshCatalog = useCallback(async () => {
     try {
-      const [data, project] = await Promise.all([
+      const [data, project, directory] = await Promise.all([
         request<Catalog>("catalog"),
         request<Workspace>("project"),
+        request<{projects:{id:string}[]}>("directory").catch(()=>null),
       ]);
       if (mounted.current) {
+        if (hosted) setConnected(true);
         setCatalog(data);
+        setCatalogError(false);
         setWorkspace(project);
-        try{const directory=await request<{projects:{id:string}[]}>("directory");if(mounted.current)setProjects(directory.projects);}catch{setProjects([{id:project.id}]);}
+        setProjects(directory?.projects ?? [{id:project.id}]);
         catalogFailure.current = null;
       }
     } catch (e) {
       if (mounted.current) {
         const message = e instanceof Error ? e.message : String(e);
-        if (catalogFailure.current !== message)
+        if (catalogFailure.current !== message && (!hosted||peer.snapshot()!=='failed'))
           notify("内容目录加载失败：" + message, "error");
         catalogFailure.current = message;
+        if (hosted) setConnected(false);
+        setCatalogError(true);
       }
     }
   }, [notify]);
   useEffect(() => {
     mounted.current = true;
+    if(computers){
+      return ()=>{mounted.current=false;};
+    }
     void refresh();
     void refreshCatalog();
+    const reconnected=hosted?peer.subscribe(()=>{
+      if(peer.snapshot()==='connected' && (connectionState.current===false||catalogFailure.current)){
+        void refresh();void refreshCatalog();
+      }
+    }):undefined;
     const timer = setInterval(() => {
-      if (!document.hidden && !operationLock.current) void refresh();
+      if (!document.hidden && !operationLock.current && (!hosted||peer.snapshot()!=='failed')) void refresh();
     }, 2000);
     return () => {
       mounted.current = false;
+      reconnected?.();
       clearInterval(timer);
     };
-  }, [refresh, refreshCatalog]);
+  }, [refresh, refreshCatalog,computers]);
+  const actionSequence = useRef(0);
+  const webots = status?.capabilities?.includes('webots_physics') ?? false;
+  const cancelling = useRef(false);
   async function operate(path: string, label: string) {
-    if (operationLock.current || !connected) return;
+    const stopDuringStart = webots && path === 'scene/stop' && status?.scene.phase === 'starting' && !cancelling.current;
+    if (hosted || (operationLock.current && !stopDuringStart) || !connected) return;
+    const sequence = ++actionSequence.current;
+    cancelling.current = stopDuringStart;
     operationLock.current = true;
     setBusy(true);
 
     try {
       let op = await request<Operation>(path, "POST");
       while (op.state === "queued" || op.state === "running") {
-        if (!mounted.current) return;
-
+        if (!mounted.current || sequence !== actionSequence.current) return;
+        if (webots && path === 'scene/start') void refresh();
         await new Promise((r) => setTimeout(r, 500));
-        if (!mounted.current) return;
+        if (!mounted.current || sequence !== actionSequence.current) return;
         op = await request<Operation>(
           "operations/" + encodeURIComponent(op.id),
         );
       }
+      if (sequence !== actionSequence.current) return;
       if (op.state !== "completed") throw Error(op.message || "操作失败");
       notify(label + "：完成", "success");
     } catch (e) {
-      if (mounted.current)
+      if (mounted.current && sequence === actionSequence.current)
         notify(
           label + "：" + (e instanceof Error ? e.message : String(e)),
           "error",
         );
     } finally {
-      operationLock.current = false;
-      if (mounted.current) {
-        setBusy(false);
-        void refresh();
+      if (sequence === actionSequence.current) {
+        operationLock.current = false;
+        cancelling.current = false;
+        if (mounted.current) {
+          setBusy(false);
+          void refresh();
+        }
       }
     }
   }
-  async function selectProject(id:string){
-    if(projectSwitch.current||operationLock.current)return;
-    projectSwitch.current=true;operationLock.current=true;setBusy(true);
-    try{
-      await request("projects/"+encodeURIComponent(id)+"/load","POST");
-      await Promise.all([refresh(),refreshCatalog()]);
-      setSelected(id);
-    }catch(e){notify(e instanceof Error?e.message:'项目加载失败','error');setSelected(null);}
-    finally{projectSwitch.current=false;operationLock.current=false;setBusy(false);}
-  }
-  useEffect(()=>{
-    if(page==='projects'&&selected&&workspace&&selected!==workspace.id&&projects.some(p=>p.id===selected))void selectProject(selected);
-  },[page,selected,workspace?.id,projects]);
-  const scene = status?.scene,
+  const scene = hosted && workspace ? {
+      id:workspace.loaded_scene, phase:'configured', physics_running:false, competition_enabled:false, robots:[],
+    } : status?.scene,
     title = navigation.find((n) => n.id === page)!.label,
     disabled = busy || !connected;
+  if(computers)return <Suspense fallback={<LaunchProgress embedded done={5} label="正在加载设备工具"/>}>
+    <NucDevices navigation={navigationPanel} expanded={navigationExpanded}/>
+  </Suspense>;
   const unknown =
     selected &&
     ((page === "projects" && workspace && selected !== workspace.id && !projects.some(p=>p.id===selected)) ||
@@ -426,21 +505,46 @@ function Workbench() {
         <Button onClick={() => setSelected(null)}>返回{title}</Button>
       </Box>
     );
-  if (page === "projects" && scene)
-    return <ProjectWorkspace key={workspace?.id} scene={scene} catalog={catalog} disabled={disabled} operate={operate}
-      projects={projects} onSelectProject={selectProject} connected={connected} selected={!!selected&&selected===workspace?.id} projectId={workspace?.id||scene.id} sceneCount={workspace?.scenes.length||1}
-      available={!!workspace&&!!catalog} onOpen={()=>setSelected(workspace?.id||scene.id)} onBack={()=>setSelected(null)}
-      onRefresh={()=>{void refresh();void refreshCatalog();}} navigation={navigationPanel} expanded={navigationExpanded} busy={busy}
-      runtimePanel={id=><SceneRobotPanel robot={scene.robots.find(r=>r.instance_id===id)!} disabled={disabled} operate={operate}/>}/>;
+  // Always keep navigation and account actions usable during the first
+  // connection. A failed read must not leave an empty workbench indefinitely.
+  const missingCatalog = (page==='robots'||page==='projects'||page==='devices')&&!catalog;
+  const missingStatus = page==='projects'&&!scene;
+  if(hosted && (missingCatalog||missingStatus)){
+    const failed=offline||(missingCatalog&&catalogError)||(missingStatus&&statusError);
+    if(!failed)return <Box sx={{display:'flex'}}>{navigationPanel}
+      <Box component="main" sx={{flex:1,minWidth:0}}>
+        <LaunchProgress embedded label={page==='robots'?'正在读取机器人目录':page==='devices'?'正在读取设备目录':missingCatalog?'正在读取项目目录':'正在同步仿真状态'}/>
+      </Box>
+    </Box>;
+    return <Box sx={{display:'flex'}}>{navigationPanel}
+      <Stack component="main" role="status" sx={{minHeight:'80dvh',flex:1,minWidth:0,p:3,gap:2,alignItems:'center',justifyContent:'center',textAlign:'center'}}>
+        <Activity size={32} />
+        <Typography color="text.secondary">{offline?offlineMessage:'暂时无法读取工作空间，请重试'}</Typography>
+        <Button variant="outlined" startIcon={<RefreshCw size={16}/>} onClick={()=>{
+          setCatalogError(false);setStatusError(false);
+          if(missingCatalog || missingStatus)void refreshCatalog();
+        }}>重试</Button>
+      </Stack>
+    </Box>;
+  }
+  if (page === "projects" && scene && workspace && catalog) {
+    const currentProject = selected || workspace?.id || scene.id;
+    const browserSimulation=hosted || webots || (!!browserWorker && typeof Worker!=='undefined') || currentProject!==workspace?.id;
+    return <ProjectWorkspace key={currentProject} browserSimulation={browserSimulation} scene={scene} catalog={catalog} disabled={disabled} operate={operate}
+      onSimulationChange={onSimulationChange} openExperiment={()=>changeRoute('/experiments/obstacles')}
+      projects={projects} connected={connected} selected={!!selected} projectId={currentProject}
+      available={!!workspace&&!!catalog} onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)}
+      onRefresh={()=>{void refresh();void refreshCatalog();}} navigation={navigationPanel} expanded={navigationExpanded} busy={busy}/>;
+  }
   if (page === "robots" && catalog)
     return <RobotWorkspace robots={catalog.robots} models={models} selected={selected}
       onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)} category={robotCategory}
       onCategoryChange={setRobotCategory} onRefresh={()=>{void refresh();void refreshCatalog();}}
       navigation={navigationPanel} expanded={navigationExpanded} connected={connected} busy={busy}/>;
   if (page === "devices")
-    return <DeviceWorkspace models={models} selected={selected} onSelect={setSelected}
+    return <Suspense fallback={<DirectoryPage page="devices" loading={<LaunchProgress embedded done={5} label="正在加载设备面板"/>}/>}><DeviceWorkspace models={models} selected={selected} onSelect={setSelected}
       onModelsChanged={models=>setCatalog(current=>current?{...current,device_models:models}:current)}
-      navigation={navigationPanel} expanded={navigationExpanded} connected={connected}/>;
+      navigation={navigationPanel} expanded={navigationExpanded} connected={connected}/></Suspense>;
   return (
     <Box className="app-shell">
       <AppBar
@@ -515,133 +619,15 @@ function Workbench() {
             <Box sx={{ textAlign: "center", py: 8, color: "text.secondary" }}>
               <Activity size={36} />
               <Typography variant="h6" component="h2" sx={{ mt: 2 }}>
-                等待运行服务
+                {offline?"暂时无法连接一体机":"等待运行服务"}
               </Typography>
               <Typography variant="body2">
-                服务连接后，将显示当前场景及机器人状态。
+                {offline?offlineMessage:"服务连接后，将显示当前场景及机器人状态。"}
               </Typography>
             </Box>
           )}
         </Box>
       </Box>
     </Box>
-  );
-}
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <Box>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        {label}
-      </Typography>
-      <Typography variant="h6">{value}</Typography>
-    </Box>
-  );
-}
-function SceneRobotPanel({
-  robot: r,
-  disabled,
-  operate,
-}: {
-  robot: Robot;
-  disabled: boolean;
-  operate: (path: string, label: string) => Promise<void>;
-}) {
-  return (
-    <Card variant="outlined">
-      <CardContent>
-        <Stack
-          direction="row"
-          sx={{ justifyContent: "space-between", alignItems: "center" }}
-        >
-          <Box>
-            <Typography variant="overline" color="text.secondary">
-              {r.definition_id}
-            </Typography>
-            <Typography variant="h5" component="h2">
-              {r.instance_id}
-            </Typography>
-          </Box>
-          <Avatar
-            sx={{ bgcolor: "primary.light", color: "primary.contrastText" }}
-          >
-            <Bot size={23} />
-          </Avatar>
-        </Stack>
-        <Box className="metrics">
-          <Metric
-            label="环境"
-            value={r.environment_running ? "运行中" : "未运行"}
-          />
-          <Metric label="设备" value={r.devices_ready ? "就绪" : "未就绪"} />
-          <Metric label="状态" value={phase[r.phase] || r.phase} />
-        </Box>
-        {r.failure && (
-          <Typography color="error" variant="body2">
-            {r.failure}
-          </Typography>
-        )}
-        <TableContainer>
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCell>程序</TableCell>
-                <TableCell>状态</TableCell>
-                <TableCell>重启次数</TableCell>
-                <TableCell>操作</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {r.programs.map((p) => (
-                <TableRow key={p.id}>
-                  <TableCell>
-                    {p.id}
-                    {p.error && (
-                      <Typography variant="caption" component="p" color="error">
-                        {p.error}
-                      </Typography>
-                    )}
-                  </TableCell>
-                  <TableCell>{phase[p.phase] || p.phase}</TableCell>
-                  <TableCell>{p.restart_count}</TableCell>
-                  <TableCell>
-                    <Stack direction="row" spacing={0.5}>
-                      {(["start", "stop", "restart"] as const).map(
-                        (action, i) => (
-                          <Button
-                            size="small"
-                            key={action}
-                            disabled={disabled}
-                            aria-label={`${r.instance_id} 的 ${p.id} 程序 ${["启动", "停止", "重启"][i]}`}
-                            onClick={() =>
-                              void operate(
-                                `robots/${encodeURIComponent(r.instance_id)}/programs/${encodeURIComponent(p.id)}/${action}`,
-                                `${r.instance_id} 的 ${p.id} 程序 ${["启动", "停止", "重启"][i]}`,
-                              )
-                            }
-                          >
-                            {["启动", "停止", "重启"][i]}
-                          </Button>
-                        ),
-                      )}
-                    </Stack>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
-        {r.isolation && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            component="p"
-            sx={{ mt: 2 }}
-          >
-            CAN：{r.isolation.can_buses.join("、") || "无"} · 串口：
-            {r.isolation.serial_ports.join("、") || "无"}
-          </Typography>
-        )}
-      </CardContent>
-    </Card>
   );
 }

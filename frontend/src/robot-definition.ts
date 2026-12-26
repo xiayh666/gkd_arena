@@ -5,6 +5,16 @@ export function robotKey(d:Pick<Definition,'definition_id'|'version'>){
  return d.definition_id+':'+(d.version||'unversioned');
 }
 
+export const armJoints = ['left', 'right'].flatMap(side =>
+ ['base','shoulder','elbow','wrist'].map(joint => 'arm_' + side + '_' + joint)
+);
+
+export function supportsTeaching(d:Definition) {
+ const controls = operatorControls(d);
+ return controls.magnetsEnabled && !controls.yawEnabled && !controls.pitchEnabled &&
+   armJoints.every(name => controls.armJointNames.includes(name));
+}
+
 // Only the compatibility adapter knows the historical name-based defaults.
 export function operatorControls(d:Definition){
  const layout=d.operator_profile??(d.definition_id==='heavy'?'dual_arm':'chassis_gimbal');
@@ -42,7 +52,7 @@ export function robotComponents(d:Definition){
   .map(([node,entry])=>({...entry,node,id:(entry.kind==='assembly'?'component':entry.kind)+':'+node}));
 }
 
-function partName(part:string){
+export function partName(part:string){
  const arm=/^arm_(left|right)_(.+)$/.exec(part);
  if(arm&&armNames[arm[2]])return (arm[1]==='left'?'左':'右')+armNames[arm[2]];
  return partNames[part]??part;

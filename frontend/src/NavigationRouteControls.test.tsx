@@ -55,6 +55,16 @@ test('submits explicit route planning in current localization session',async()=>
  await waitFor(()=>expect(fetch).toHaveBeenCalledTimes(2));expect(JSON.parse(fetch.mock.calls[1][1].body).enabled).toBe(false);
 });
 // 无支撑数据时不能仅凭障碍图的白色背景发起规划。
+test('waits for recent localization even when the last scan was tracking',()=>{
+ const props={robot:'sentry-1',route:[[0,0],[1,0]] as [number,number][],setRoute:()=>{},editing:false,setEditing:()=>{},response:vi.fn()};
+ const scan=(ready:boolean)=>({...value,snapshot:{...value.snapshot!,planner_ready:true,localization_ready:ready}});
+ const view=render(<NavigationRouteControls {...props} value={scan(false)}/>);
+ expect(screen.getByText('正在等待雷达定位稳定…')).toBeVisible();
+ expect(screen.getByRole('button',{name:'开始导航'})).toBeDisabled();
+ view.rerender(<NavigationRouteControls {...props} value={scan(true)}/>);
+ expect(screen.getByRole('button',{name:'开始导航'})).toBeEnabled();
+ expect(props.response).not.toHaveBeenCalled();
+});
 test('requires support evidence and at least two route points',()=>{
  render(<NavigationRouteControls robot="sentry-1" value={{...value,snapshot:{...value.snapshot!,support_grid:null}}} route={[[0,0],[1,0]]} setRoute={()=>{}} editing={false} setEditing={()=>{}}/>);
  expect(screen.getByText('开始导航')).toBeDisabled();

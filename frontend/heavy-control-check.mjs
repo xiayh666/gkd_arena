@@ -16,11 +16,10 @@ try{
  page.on('request',request=>{if(request.method()==='POST'&&request.url().includes('/remotes/')){const body=request.postDataJSON();if(body.action==='send'){report.frames=(report.frames||0)+1;if(body.values[12]>=12)report.target=body.values;if(body.values[4]===-660)report.unlockFrame=body.values;}}});
  await page.goto(api+'/projects/'+encodeURIComponent(workspace.id));
  await expect(page.getByLabel('三维场景画布',{exact:true})).toHaveAttribute('data-ready','true',{timeout:30000});
- await page.getByRole('tab',{name:'运行状态',exact:true}).click();
- await expect(page.getByRole("button",{name:"末端示教"})).toBeVisible();
+ await page.getByRole('button',{name:'项目菜单',exact:true}).click();
+ await page.getByRole('menuitem',{name:'遥控器',exact:true}).click();
+ await expect(page.getByRole('button',{name:'发送解锁手势'})).toBeEnabled();
  await page.waitForTimeout(800);
- await page.getByRole('button',{name:'接管输入',exact:true}).click();
- await expect(page.getByText('输入已接管',{exact:true})).toBeVisible();
  assert.equal((await get()).state,'no_force');
  await page.getByRole('button',{name:'发送解锁手势',exact:true}).click();
  try{await expect.poll(async()=>(await get()).state,{timeout:5000}).toBe('enabled');}catch(e){report.state=await get();report.pageText=await page.locator('body').innerText();await page.screenshot({path:'/tmp/arena-heavy-ui-failure.png'});throw e;}
@@ -55,7 +54,8 @@ try{
   report.actualElectromagnetControl=true;
  }
  const click=name=>page.getByRole('button',{name,exact:true}).click();
- await click('末端示教');
+ await click('项目菜单');
+ await page.getByRole('menuitem',{name:'末端示教',exact:true}).click();
  await expect(page.getByLabel('机械臂三维示教')).toHaveAttribute('data-ready','true',{timeout:30000});
  await click('关节微调');
  await page.screenshot({path:'/tmp/teachscreen.png'});

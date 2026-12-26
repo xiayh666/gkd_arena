@@ -54,7 +54,8 @@ try{
  await page.getByPlaceholder('搜索电机型号').fill('DM_J');
  for(const product of products){
   const card=page.getByRole('button',{name:product.models[0],exact:true});
-  await expect(card.getByRole('img',{name:product.models[0]+' 三维渲染',exact:true})).toHaveAttribute('src',/^data:image\//,{timeout:120000});
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.locator('canvas[data-preview-ready]')).toHaveAttribute('data-preview-ready','true',{timeout:120000});
  }
  await page.screenshot({path:'/tmp/arena-damiao-device-cards.png'});
  report.renderedCards=true;

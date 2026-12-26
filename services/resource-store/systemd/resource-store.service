@@ -1,0 +1,26 @@
+[Unit]
+Description=Resource Store read-only downloads
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+WorkingDirectory=%h/services/resource-store
+Environment=STORE_LISTEN=127.0.0.1:8090 STORE_LIMIT=12
+EnvironmentFile=-%h/services/resource-store/service.env
+ExecStart=%h/services/resource-store/current/resource-store serve -data %h/services/resource-store/store -listen ${STORE_LISTEN} -limit ${STORE_LIMIT}
+Restart=on-failure
+RestartSec=10s
+TimeoutStopSec=25s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/services/resource-store
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=default.target

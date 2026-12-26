@@ -7,7 +7,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use std::{path::PathBuf, process::Stdio, time::Duration};
+use std::{process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt, BufReader},
     process::{Child, ChildStdin, ChildStdout, Command},
@@ -22,9 +22,10 @@ struct Worker {
 }
 impl Worker {
     fn start() -> std::io::Result<Self> {
-        let script = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tools/navigation/obstacle_simulation.py");
-        let mut child = Command::new("python3")
+        let script = crate::workbench::tools_dir().join("navigation/obstacle_simulation.py");
+        let python =
+            std::env::var_os("ARENA_EXPERIMENT_PYTHON").unwrap_or_else(|| "python3".into());
+        let mut child = Command::new(python)
             .arg(script)
             .arg("--serve")
             .env("OPENBLAS_NUM_THREADS", "2")
@@ -94,6 +95,9 @@ pub(crate) async fn simulate(
         );
     };
     let cached = WORKER.lock().await.take();
+    // The first request also loads Python, the field sample and model weights.
+    // Reused workers only need the original computation budget.
+    let timeout = Duration::from_secs(if cached.is_some() { 30 } else { 90 });
     let mut worker = match cached.map(Ok).unwrap_or_else(Worker::start) {
         Ok(worker) => worker,
         Err(_) => return failure(StatusCode::SERVICE_UNAVAILABLE, "无法启动实验推理程序"),
@@ -104,7 +108,7 @@ pub(crate) async fn simulate(
         let bytes = worker.request(&input).await?;
         Ok::<_, std::io::Error>((worker, bytes))
     };
-    match tokio::time::timeout(Duration::from_secs(30), work).await {
+    match tokio::time::timeout(timeout, work).await {
         Ok(Ok((worker, bytes))) => {
             *WORKER.lock().await = Some(worker);
             (

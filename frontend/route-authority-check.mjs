@@ -1,4 +1,4 @@
-// Existing isolated scene only. Explicit navigation task and neutral manual lease.
+// Existing isolated scene only. Explicit navigation task and manual unlock.
 import {firefox,expect} from '@playwright/test';
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ let page;
 try{
  page=await browser.newPage({viewport:{width:1920,height:1080},reducedMotion:'reduce'});
  page.on('pageerror',e=>report.errors.push(e.message));
- page.on('request',r=>{if(r.url().endsWith('/remotes/operator')){const v=r.postDataJSON()?.values;if(v&&v.slice(0,5).some(x=>x!==0))report.nonzeroRcVelocityFrames++;}});
+ page.on('request',r=>{if(r.url().endsWith('/remotes/operator')){const v=r.postDataJSON()?.values;if(v&&(v.slice(0,4).some(x=>x!==0)||![0,-660].includes(v[4])))report.nonzeroRcVelocityFrames++;}});
  await page.goto('http://127.0.0.1:15173/projects/infantry');
  await page.getByRole('tab',{name:'导航视图',exact:true}).click();
  const start=page.getByRole('button',{name:'开始导航',exact:true});await expect(page.getByRole('button',{name:'绘制路线',exact:true})).toBeEnabled({timeout:30000});
@@ -22,8 +22,10 @@ try{
   await expect.poll(async()=>{const v=await page.evaluate(async()=>{const v=await(await fetch('/api/v1/robots/sentry-1/navigation')).json();return v.snapshot?.planning?.control_link;});if(v)report.states.push(v);return v?.control_source;},{timeout:15000}).toBe(source);
  }
  await start.click();await waitSource('navigation');
+ await page.getByRole('button',{name:'项目菜单',exact:true}).click();
+ await page.getByRole('menuitem',{name:'遥控器',exact:true}).click();
  const remote=page.getByLabel('sentry-1 仿真操控');
- await remote.getByRole('button',{name:'接管输入',exact:true}).click();
+ await remote.getByRole('button',{name:'发送解锁手势',exact:true}).click();
  await waitSource('remote');await expect(page.getByText('遥控已接管',{exact:true})).toBeVisible();
  await remote.getByRole('button',{name:'释放操控',exact:true}).click();
  await waitSource('navigation');

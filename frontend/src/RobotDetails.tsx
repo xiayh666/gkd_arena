@@ -1,3 +1,6 @@
+import {useRobotNuc} from './vehicle/RobotNuc';
+import {RobotPreviewModel as RobotModel} from './downloads/ModelPreview';
+import {useThumbnail} from './downloads/thumbnail';
 import {AssemblySteps,stages} from './RobotAssembly';
 import {motorEditorDefinition} from './motor-joints';
 import {resolveRobot,robotComponents,type LoadedParts} from './robot-definition';
@@ -16,7 +19,7 @@ import ModelWorkspaceLayout from "./ModelWorkspaceLayout";
 
 import {loadRobotLayout, saveRobotLayout, resetRobotLayout} from "./robot-layout";
 import MotorIcon from "./MotorIcon";
-import { lazy, Suspense, useState, useEffect, useCallback, useRef } from "react";
+import { Suspense, useState, useEffect, useCallback, useRef } from "react";
 import {
   Box,
   Button,
@@ -36,7 +39,6 @@ import {
 } from "@mui/material";
 import { Box as HeadIcon, Cpu, Radio, RotateCw, Cable, Code, Palette, ChevronLeft, Menu as MenuIcon, LayoutTemplate, Radar, Camera, Video, Plus, Pencil, Trash2 } from "lucide-react";
 import type { Definition, DeviceModel } from "./api";
-const RobotModel = lazy(() => import("./RobotModel"));
 interface Module {
   id: string;
   name: string;
@@ -44,8 +46,10 @@ interface Module {
   Icon: React.ComponentType<{ size?: number | string }>;
   values: Record<string, string>;
 }
+const nucId="nuc:onboard";
 export function robotModules(d: Definition, components=robotComponents(d)): Module[] {
   return [
+    {id:nucId,name:"车载 NUC",kind:"计算设备",Icon:Cpu,values:{}},
     ...components.map(({id,name,kind,properties,node})=>({
       id,name,kind:kind==='assembly'?'可拆组件':kind==='video'?'图传':'相机',
       Icon:kind==='assembly'?HeadIcon:kind==='video'?Video:Camera,
@@ -119,6 +123,7 @@ export default function RobotDetails({
   onBack,
   active = true,
   onModelReady,
+  onDefer,
   onModelError,
 }: {
   definition: Definition;
@@ -130,6 +135,7 @@ export default function RobotDetails({
   onBack?: () => void;
   active?:boolean;
   onModelReady?:()=>void;
+  onDefer?:()=>void;
   onModelError?:(message:string)=>void;
 }) {
   const variantEditor = useVariantEditor(baseDefinition,onProgramsSaved,deviceModels,assembling);
@@ -141,11 +147,13 @@ export default function RobotDetails({
   },[variantEditor.modelKey]);
   const robot=resolveRobot(variantEditor.definition,variantEditor.spec,loaded?.key===variantEditor.modelKey?loaded:undefined);
   const {definition:d,colors:appearanceColors}=robot;
+  const poster=useThumbnail(d.visual);
   useEffect(()=>{if(variantEditor.ready&&!variantEditor.definition.visual)onModelReady?.();},[variantEditor.ready,variantEditor.definition.visual,onModelReady]);
   useEffect(()=>{if(variantEditor.error)onModelError?.(variantEditor.error);},[variantEditor.error,onModelError]);
   const meshNames=Object.values(d.visual?.part_meshes||{}).flat();
   const [layout,setLayout] = useState(loadRobotLayout);
   const root=useRef<HTMLDivElement>(null);
+  const nuc=useRobotNuc(robot.key,active&&category==='component');
   const [menuAnchor,setMenuAnchor]=useState<HTMLElement|null>(null);
   const resetView=()=>{
     setMenuAnchor(null);
@@ -170,7 +178,7 @@ export default function RobotDetails({
   useEffect(()=>setEditingParts(false),[selected,category,variantEditor.readOnly]);
   const accepts = (id: string) =>
     category === "component"
-      ? id.startsWith("bearing:") || id.startsWith("motor:") ||
+      ? id===nucId || id.startsWith("bearing:") || id.startsWith("motor:") ||
         id.startsWith("imu:") ||
         id.startsWith("remote:") || id.startsWith("camera:") || id.startsWith("video:") || id.startsWith("component:")
       : category === "interface"
@@ -218,7 +226,7 @@ export default function RobotDetails({
       <Card
         onDragStartCapture={event=>event.preventDefault()}
         data-robot-surface={robot.key}
-        data-robot-poster={d.visual?.poster}
+        data-robot-poster={poster}
         elevation={0}
         sx={{
           viewTransitionName: `robot-${d.definition_id.replace(/[^a-zA-Z0-9_-]/g,"-")}`,
@@ -234,7 +242,7 @@ export default function RobotDetails({
         <Typography data-robot-caption variant="h5" sx={{position:"absolute",bottom:24,left:24,zIndex:1,fontWeight:700,fontFamily:'"Roboto", "Arial", sans-serif',viewTransitionName:`robot-title-${d.definition_id.replace(/[^a-zA-Z0-9_-]/g,"-")}`}}>{d.definition_id}</Typography>
         <Box sx={{ flex: 1, minHeight: 0 }}>
           <Suspense
-            fallback={d.visual ? <Box component="img" draggable={false} onDragStart={event=>event.preventDefault()} src={d.visual.poster} alt="机器人预览" sx={{width:"100%",height:"100%",objectFit:"contain"}}/> : <Typography sx={{p:3}}>加载模型预览…</Typography>}
+            fallback={poster ? <Box component="img" draggable={false} onDragStart={event=>event.preventDefault()} src={poster} alt="机器人预览" sx={{width:"100%",height:"100%",objectFit:"contain"}}/> : <Typography sx={{p:3}}>加载模型预览…</Typography>}
           >
             {variantEditor.ready&&!d.visual&&<Box sx={{height:"100%",display:"grid",placeItems:"center",color:"text.secondary"}}>尚未关联模型</Box>}
             {variantEditor.ready&&d.visual&&<RobotModel
@@ -243,6 +251,7 @@ export default function RobotDetails({
               colors={variantEditor.spec?.colors}
               meshColors={variantEditor.spec?.mesh_colors}
               onReady={onModelReady}
+              onDefer={onDefer}
               onLoadError={onModelError}
               visual={d.visual}
               selected={selected}
@@ -301,6 +310,7 @@ export default function RobotDetails({
   const entryContext=(event:React.MouseEvent,id:string|null)=>{
     if(!['component','appearance'].includes(category))return;
     event.preventDefault();event.stopPropagation();if(id)setSelected(id);
+    if(id===nucId)return;
     setEntryMenu({left:event.clientX,top:event.clientY,id});
   };
   const duplicateName=modules.some(m=>m.id!==entryEditing?.id&&accepts(m.id)&&m.name===entryName.trim());
@@ -325,7 +335,7 @@ export default function RobotDetails({
     <Box className="dock-content" aria-label="机器人模块" onContextMenu={event=>entryContext(event,null)}>
       {category === "program" ? programEditor.list : <ModuleTree selected={selected} onSelect={toggleSelected} onContextMenu={entryContext} extra={entryEditing&&!entryEditing.id?entryInput:undefined} groups={Array.from(new Set(modules.filter(m=>accepts(m.id)).map(m=>m.kind))).map(kind=>({id:'kind:'+kind,label:kind,items:modules.filter(m=>accepts(m.id)&&m.kind===kind).map(m=>({id:m.id,label:m.name,ariaLabel:m.kind+' '+m.name,icon:m.id.startsWith('appearance:')?<Box sx={{display:'flex',width:16,height:16,borderRadius:'4px',overflow:'hidden',border:'1px solid #0002'}}>
         {appearanceColors(m.id).map(color=><Box key={color} sx={{flex:1,bgcolor:color}}/>)}
-      </Box>:<m.Icon size={16}/>,detail:m.id.startsWith('appearance:')?appearanceColors(m.id).join(' / '):d.motors.find(motor=>'motor:'+motor.name===m.id)?.model,editor:entryEditing?.id===m.id?entryInput:undefined}))}))}/>}
+      </Box>:<m.Icon size={16}/>,detail:m.id===nucId?nuc.detail:m.id.startsWith('appearance:')?appearanceColors(m.id).join(' / '):d.motors.find(motor=>'motor:'+motor.name===m.id)?.model,editor:entryEditing?.id===m.id?entryInput:undefined}))}))}/>}
       {creatingComponent&&<ComponentDialog definition={motorEditorDefinition(d,variantEditor.spec)} models={deviceModels} names={modules.filter(m=>!m.id.startsWith('appearance:')).map(m=>m.name)} onClose={()=>setCreatingComponent(false)} onCreate={entry=>{const id='component:'+crypto.randomUUID();variantEditor.patch({entries:{...variantEditor.spec?.entries,[id]:entry},parts:{...variantEditor.spec?.parts,...(entry.motor?{}:{[id]:[]})}});setSelected(id);setCreatingComponent(false);}}/>}
       <Menu disableRestoreFocus open={!!entryMenu} onClose={()=>setEntryMenu(null)} anchorReference="anchorPosition" anchorPosition={entryMenu?{left:entryMenu.left,top:entryMenu.top}:undefined} slotProps={{transition:{onExited:()=>{pendingEntry.current?.();pendingEntry.current=null;}}}}>
         <MenuItem disabled={variantEditor.readOnly} onClick={()=>{pendingEntry.current=()=>startEntry(null);setEntryMenu(null);}}><ListItemIcon><Plus size={18}/></ListItemIcon>{category==='appearance'?'新建外观':'新建组件'}</MenuItem>
@@ -336,7 +346,7 @@ export default function RobotDetails({
   );
   const propertiesPanel = (
     <InspectorContext.Provider value={true}><Box component="section" aria-label="模块配置" className="dock-content robot-properties">
-      {category === "appearance" ? <Stack spacing={3}>
+      {category==="component"&&selected===nucId ? nuc.properties : category === "appearance" ? <Stack spacing={3}>
         {variantEditor.readOnly&&<Typography variant="body2">默认配置只读。要修改颜色，请在 PROTO 管理中选择「复制为新 PROTO」。</Typography>}
         {selected?.startsWith("appearance:") ? <><Typography variant="subtitle1">{module?.name||selected.slice(11)}</Typography><PropertySection title="外观设置"><PropertyTextField type="color" label="颜色" value={appearanceColors(selected)[0]} disabled={variantEditor.readOnly||!selectedParts.length} onChange={event=>variantEditor.patch({mesh_colors:{...variantEditor.spec!.mesh_colors,...Object.fromEntries(selectedParts.map(node=>[node,event.target.value]))}})} slotProps={{inputLabel:{shrink:true}}}/></PropertySection></> : <Typography color="text.secondary">选择部件</Typography>}
         {partEditor}

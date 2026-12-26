@@ -1,0 +1,14 @@
+[Unit]
+Description=GKD Arena HTTPS tunnel
+After=arena-site-gateway.service
+Wants=arena-site-gateway.service
+
+[Service]
+WorkingDirectory=%h/services/arena
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --config %h/services/arena/conf/tunnel.yml run
+NoNewPrivileges=yes
+Restart=always
+RestartSec=8s
+
+[Install]
+WantedBy=default.target

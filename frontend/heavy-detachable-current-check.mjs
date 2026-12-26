@@ -22,9 +22,11 @@ try{
  await page.waitForTimeout(800);const count=Number(await canvas.getAttribute('data-render-count'));await page.waitForTimeout(800);const idle=Number(await canvas.getAttribute('data-render-count'))-count;assert(idle<8,`idle redraws ${idle}`);
  await canvas.hover();await page.mouse.wheel(0,160);await expect.poll(async()=>Number(await canvas.getAttribute('data-render-count'))).toBeGreaterThan(count);
  await page.screenshot({path:'/tmp/heavy-detachable-current.png'});
- await page.getByRole('tab',{name:'运行状态',exact:true}).click();
+ await page.getByRole('button',{name:'项目菜单',exact:true}).click();
+ await page.getByRole('menuitem',{name:'遥控器',exact:true}).click();
  await expect(page.getByRole('button',{name:'左电磁铁',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'右电磁铁',exact:true})).toBeDisabled();
- await page.getByRole('button',{name:'末端示教'}).click();
+ await page.getByRole('button',{name:'项目菜单',exact:true}).click();
+ await page.getByRole('menuitem',{name:'末端示教',exact:true}).click();
  await page.getByRole('button',{name:'关节微调'}).click();
  await expect(page.getByLabel('腕微调',{exact:true})).toBeVisible();
  assert.deepEqual(report.errors,[]);Object.assign(report,{passed:true,version:'1.0.7',wristBindings:true,magnetButtons:true,noIdleContinuousRedraw:true,idleFrames:idle});

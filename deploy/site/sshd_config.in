@@ -1,0 +1,29 @@
+# Standalone unprivileged instance. No system SSH config, PAM, agent, or shell.
+ListenAddress 127.0.0.1:17984
+HostKey @ROOT@/delivery/host_ed25519
+PidFile @ROOT@/delivery/sshd.pid
+AuthorizedKeysFile @ROOT@/delivery/actions.pub
+AllowUsers @USER@
+StrictModes yes
+UsePAM no
+AuthenticationMethods publickey
+PubkeyAcceptedAlgorithms ssh-ed25519
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PermitEmptyPasswords no
+PermitUserEnvironment no
+DisableForwarding yes
+PermitTunnel no
+PermitTTY no
+PermitUserRC no
+PrintMotd no
+X11Forwarding no
+MaxStartups 3:50:8
+MaxAuthTries 2
+MaxSessions 1
+LoginGraceTime 15
+ClientAliveInterval 30
+ClientAliveCountMax 3
+ForceCommand /usr/bin/python3 -I @ROOT@/delivery/publish.py

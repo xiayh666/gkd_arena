@@ -10,6 +10,11 @@ pub(crate) fn root() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../frontend/dist"))
 }
+pub(crate) fn tools_dir() -> PathBuf {
+    std::env::var_os("ARENA_TOOLS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools"))
+}
 pub async fn index() -> Response {
     asset("index.html".into()).await
 }

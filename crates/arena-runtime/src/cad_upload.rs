@@ -61,7 +61,7 @@ fn convert(format: &str, unit: &str, body: Bytes) -> Result<Value> {
     let status = Command::new("timeout")
         .args(["-k", "5s", "240s"])
         .arg(python)
-        .arg(repo.join("tools/preview/upload_cad.py"))
+        .arg(crate::workbench::tools_dir().join("preview/upload_cad.py"))
         .arg(&source)
         .arg(unit)
         .env_clear()

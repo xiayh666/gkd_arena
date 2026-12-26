@@ -398,7 +398,12 @@ impl Postgres {
    let v=t.query_one("SELECT v.*,r.robot_key FROM arena_catalog.robot_version v JOIN arena_catalog.robot r ON r.id=v.robot_id WHERE v.id=$1",&[&version]).map_err(StorageError::from)?;
    let row=t.query_one("SELECT r.*,p.proto_key FROM arena_catalog.proto p JOIN arena_catalog.proto_revision r ON r.id=p.head_revision_id WHERE p.robot_version_id=$1 AND p.proto_key='default'",&[&version]).map_err(StorageError::from)?;
    let id:i64=row.get("id");let default=read_proto(&mut t,&row)?;let mut motors=Vec::new();let mut imus=Vec::new();let mut remotes=Vec::new();
-   for m in t.query("SELECT * FROM arena_catalog.motor_configuration WHERE proto_revision_id=$1 ORDER BY entry_key",&[&id]).map_err(StorageError::from)?{motors.push(json!({"name":m.get::<_,String>("motor_name"),"model":m.get::<_,String>("model_name"),"bus":m.get::<_,String>("bus_name"),"id":m.get::<_,i16>("device_address"),"joint":m.get::<_,String>("joint_key")}));}
+   for m in t.query("SELECT * FROM arena_catalog.motor_configuration WHERE proto_revision_id=$1 ORDER BY entry_key",&[&id]).map_err(StorageError::from)?{
+      let options:Value=m.get("protocol_options");
+      motors.push(json!({"name":m.get::<_,String>("motor_name"),"model":m.get::<_,String>("model_name"),"bus":m.get::<_,String>("bus_name"),"id":m.get::<_,i16>("device_address"),"joint":m.get::<_,String>("joint_key"),
+        "feedback":{"master_id":options["master_id"],"position_range_rad":options["position_range_rad"],"velocity_range_rad_s":options["velocity_range_rad_s"]}
+      }));
+   }
    for r in t.query("SELECT component_type,parameters FROM arena_catalog.proto_component WHERE proto_revision_id=$1 AND component_type IN ('imu','remote') ORDER BY entry_key",&[&id]).map_err(StorageError::from)?{
     let p:Value=r.get("parameters");let receiver=json!({"name":p["base"]["name"],"serial_port":p["base"]["serial_port"]});if r.get::<_,&str>("component_type")=="imu"{imus.push(receiver)}else{remotes.push(receiver)}
    }

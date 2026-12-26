@@ -1,0 +1,19 @@
+[Unit]
+Description=GKD Arena authenticated gateway
+After=arena-site.service arena-site-accounts.service
+Wants=arena-site-accounts.service
+
+[Service]
+Type=simple
+UMask=0077
+WorkingDirectory=%h/services/arena
+ExecStartPre=/usr/bin/nginx -t -q -p %h/services/arena/ -c conf/nginx.conf -e stderr
+ExecStart=/usr/bin/nginx -p %h/services/arena/ -c conf/nginx.conf -e stderr -g "daemon off;"
+ExecReload=/usr/bin/nginx -p %h/services/arena/ -c conf/nginx.conf -e stderr -s reload
+KillSignal=SIGQUIT
+NoNewPrivileges=yes
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

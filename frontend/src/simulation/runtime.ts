@@ -1,0 +1,264 @@
+import type {Catalog, Definition, SceneDocument, Status, Workspace} from '../api';
+import {controllers,infantryVersion,navigationWorkers} from './engine';
+import {parseTuning,tuningDraft} from '../navigation-tuning';
+import {feedbackDefaults} from '../vehicle/feedback';
+
+export type SimResponse = (path:string, init?:RequestInit) => Promise<Response>;
+export type BodyPose = {id:string; base:number[]; head?:number[]; q?:number[]; enabled?:boolean; program?:boolean;
+  initializing?:boolean; navigation?:string;navigationError?:string|null; links?:{name:string;rest:number[];pose:number[]}[]};
+export type SimulationFrame = {ms:number; paused:boolean; contacts:number; poses:BodyPose[]};
+export type LiveView = {subscribe:(fn:(frame:SimulationFrame)=>void)=>()=>void};
+type Phase = 'starting'|'running'|'stopped'|'failed';
+type Listener = (frame:SimulationFrame) => void;
+type Pending = (value?:unknown,error?:Error)=>void;
+
+// Stored preview IDs also cover the prototype name, colours and editor
+// metadata. These published variants share the base geometry and limits.
+// The 2026-12-18 Heavy assembly has different DM feedback addresses.
+const compatible = new Map([
+  ['heavy@1.0.6',new Set(['21bba6a2452a45a8','b23c02ce8e9b6983'])],
+]);
+const sentryDenoise='e369d4d968b79c2b';
+
+export function browserDocument(doc:SceneDocument, workspace:Workspace, catalog:Catalog) {
+  const names = new Set<string>();
+  function add(name:string) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name) || names.has(name)) throw Error('请检查场景中的实例标识');
+    names.add(name);
+  }
+  const definitions:Definition[] = [];
+  const robots = doc.document.robots.map(instance=>{
+    add(instance.id);
+    const template = workspace.templates.find(t=>t.key===instance.template);
+    if (!template || (instance.model_revision && template.model_revision!==instance.model_revision))
+      throw Error('机器人引用有变化，请刷新后再启动仿真。');
+    const {definition_id,version} = template;
+    const infantry=definition_id==='infantry' && !!infantryVersion && version===infantryVersion;
+    const heavy=definition_id==='heavy' && !!version && ['1.0.6','1.0.7'].includes(version);
+    if (!infantry && !heavy)
+      throw Error(instance.id+' 暂无浏览器电控。当前支持 Heavy 1.0.6、1.0.7'+
+        (infantryVersion?'、Infantry '+infantryVersion:'')+' 和几何体场景。');
+    const control=infantry?'roboctrl':'heavyctrl';
+    const revision=template.model_revision??template.visual?.model_revision;
+    const model=definition_id+'@'+version;
+    const lidar=infantry && !!controllers?.lidar && (revision===controllers.lidar||revision===sentryDenoise);
+    if(!lidar && (!revision || (controllers?.revisions[model]!==revision && !compatible.get(model)?.has(revision))))
+      throw Error(instance.id+' 使用的 '+definition_id+' '+version+' 装配（'+(revision||'缺少修订号')+'）尚未适配浏览器仿真。');
+    const matches = catalog.robots.filter(r=>r.definition_id===definition_id && r.version===version);
+    const source = matches.find(r=>r.instance_id===instance.id && r.visual?.model_revision===revision)
+      ?? matches.find(r=>r.visual?.model_revision===revision)
+      ?? matches.find(r=>r.instance_id===instance.id) ?? matches[0];
+    if (!source?.remotes.some(r=>r.name==='operator' && r.serial_port===(infantry?'serial1':'operator')))
+      throw Error(instance.id+' 缺少对应版本的遥控器定义，请刷新项目。');
+    // Older catalogs list only master_id. Keep the operator's address but
+    // decode the simulated frames using the same ranges as the virtual drive.
+    const motors = !heavy ? source.motors : source.motors.map(m=>{
+      const defaults=feedbackDefaults(source,m);
+      if(!defaults)return m;
+      const master_id = m.feedback?.master_id ?? (revision==='21bba6a2452a45a8' ? 16+m.id : defaults.master_id);
+      return {...m,feedback:{...defaults,...m.feedback,master_id}};
+    });
+    definitions.push({...source, motors, instance_id:instance.id, visual:template.visual ?? source.visual});
+    const programs = instance.programs ?? template.programs;
+    if (programs.some(name=>name!==control && name!=='observer' && !(lidar&&name==='navigation')))
+      throw Error(instance.id+' 含浏览器尚未支持的程序，请在实例程序中取消选择后重试。');
+    return {...instance, programs, control, definition:definition_id, version,lidar,
+      denoise:lidar && (revision===sentryDenoise || template.key.includes('denoise')||doc.document.id==='navigation-denoise'),
+      motors:motors.map(({name,bus,id,joint,model,feedback})=>({name,bus,id,joint,model,feedback}))};
+  });
+  for (const object of doc.document.objects??[]) add(object.id);
+  const extras = catalog.robots.filter(r=>!definitions.some(d=>r.definition_id===d.definition_id && r.version===d.version));
+  return {document:{...doc.document,robots},catalog:{...catalog,scene_id:doc.document.id,robots:[...definitions,...extras]}};
+}
+
+let generation = 0;
+
+// All commands, including release, are addressed to this immutable scene
+// instance. No command falls through to the desktop transport on failure.
+export class BrowserSimulation implements LiveView {
+  readonly generation = Date.now()+'-'+(++generation)+'-1';
+  private readonly worker:Worker;
+  private readonly listeners = new Set<Listener>();
+  private readonly pending = new Map<number,Pending>();
+  private seq = 0;
+  private phase:Phase = 'starting';
+  private lastFrame?:SimulationFrame;
+  private lastUpdate = performance.now();
+  private monitor:number;
+  private failure?:string;
+  private readonly programs = new Map<string,{running:boolean;restarts:number;navigation?:string;
+    navigationError?:string|null;navigationRestarts:number}>();
+  private hidden = false;
+  private manualPause = false;
+  constructor(url:string, readonly input:ReturnType<typeof browserDocument>, private change:()=>void,
+    private failed:(message:string)=>void) {
+    const extra=input.document.robots.some(r=>r.lidar)?navigationWorkers():{};
+    this.worker = new Worker(url,{name:'Arena · MuJoCo'});
+    this.worker.onerror = event=>{
+      event.preventDefault();
+      this.fail(event.message || '仿真模块加载失败，请刷新后重试。');
+    };
+    this.worker.onmessageerror = ()=>this.fail('浏览器无法读取仿真数据。');
+    this.worker.onmessage = ({data})=>{
+      if (this.closed) return;
+      if (data.type==='error') return this.fail(data.error);
+      if (data.type==='ready') {
+        this.lastUpdate = performance.now();
+        this.visibility();
+      } else if (data.type==='frame') {
+        this.lastUpdate = performance.now();
+        this.lastFrame = data;
+        let changed = this.phase==='starting';
+        for (const p of data.poses as BodyPose[]) if (p.program!==undefined) {
+          const program = this.programs.get(p.id);
+          if (!program || program.running!==p.program || program.navigation!==p.navigation ||
+              program.navigationError!==p.navigationError) {
+            this.programs.set(p.id,{running:p.program,restarts:program?.restarts??0,navigation:p.navigation,
+              navigationError:p.navigationError,navigationRestarts:program?.navigationRestarts??0});
+            changed = true;
+          }
+        }
+        this.phase = 'running';
+        for (const show of this.listeners) show(data);
+        if (changed) this.change();
+      } else {
+        this.pending.get(data.seq)?.(data.result, data.error?Error(data.error):undefined);
+      }
+    };
+    this.monitor = window.setInterval(()=>{
+      if (this.phase==='running' && this.paused) return;
+      if (performance.now()-this.lastUpdate>(this.phase==='starting'?60000:3500))
+        this.fail('仿真引擎没有响应，已停止。');
+    },1000);
+    document.addEventListener('visibilitychange',this.visibility);
+    window.addEventListener('pagehide',this.pagehide);
+    this.worker.postMessage({...input.document,...extra});
+  }
+  private pagehide = ()=>{this.close();this.change();};
+  private visibility = ()=>{
+    this.hidden = document.hidden;
+    if (this.phase==='running' || this.hidden) this.setClock();
+  };
+  private setClock() {
+    if (this.closed) return;
+    this.lastUpdate = performance.now();
+    this.worker.postMessage({type:'pause',paused:this.paused});
+    this.change();
+  }
+  get paused() {return this.manualPause || this.hidden;}
+  get closed() {return this.phase==='stopped'||this.phase==='failed';}
+  get error() {return this.failure;}
+  togglePause = ()=>{
+    if (this.phase!=='running') return;
+    this.manualPause = !this.manualPause;
+    this.setClock();
+  };
+  get scene():Status['scene'] {
+    const running = this.phase==='running';
+    return {
+      id:this.input.document.id, phase:this.phase, physics_running:running && !this.paused,
+      competition_enabled:false,
+      robots:this.input.document.robots.map(r=>{
+        const source = this.input.catalog.robots.find(d=>d.instance_id===r.id)!;
+        const program = this.programs.get(r.id);
+        return {
+          instance_id:r.id, definition_id:r.definition, phase:this.phase,
+          environment_running:running, devices_ready:running,
+          failure:this.failure??null,
+          isolation:{generation:this.generation,can_buses:source.can_buses,serial_ports:source.serial_ports},
+          programs:[{id:r.control,phase:program?.running && running?'running':'stopped',
+            restart_count:program?.restarts??0,error:null},...(r.lidar?[{id:'navigation',
+              phase:running?program?.navigation??'stopped':'stopped',restart_count:program?.navigationRestarts??0,
+              error:program?.navigationError??null}]:[])],
+        };
+      }),
+    };
+  }
+  subscribe = (fn:Listener)=>{
+    this.listeners.add(fn);
+    if (this.lastFrame) fn(this.lastFrame);
+    return ()=>{this.listeners.delete(fn);};
+  };
+  private fail(message:string) {
+    if (this.closed) return;
+    this.failure = message;
+    this.close();
+    this.phase = 'failed';
+    this.failed(message);
+    this.change();
+  }
+  close() {
+    if (this.closed) return;
+    this.phase='stopped';
+    this.worker.terminate();
+    document.removeEventListener('visibilitychange',this.visibility);
+    window.removeEventListener('pagehide',this.pagehide);
+    clearInterval(this.monitor);
+    for (const finish of this.pending.values()) finish(undefined, Error('仿真已停止'));
+    this.listeners.clear();
+    this.lastFrame=undefined;
+  }
+  check = async()=>{
+    if (this.phase!=='running' || this.paused) throw Error('请先启动或继续浏览器仿真。');
+  };
+  private async call(robot:string,type:string,body:unknown,signal:AbortSignal) {
+    signal.throwIfAborted();
+    if (this.closed || this.phase!=='running' || !this.programs.has(robot))
+      throw Error('当前场景未绑定此机器人');
+    if (this.paused && (type==='remote' || type==='program')) throw Error('浏览器仿真已暂停。');
+    const seq = ++this.seq;
+    return new Promise<unknown>((resolve,reject)=>{
+      const abort = ()=>finish(undefined,signal.reason);
+      const finish:Pending = (data,error)=>{
+        this.pending.delete(seq);
+        signal.removeEventListener('abort',abort);
+        if (error) reject(error);
+        else resolve(data);
+      };
+      this.pending.set(seq,finish);
+      signal.addEventListener('abort',abort,{once:true});
+      this.worker.postMessage({seq,robot,type,body,sentAt:performance.timeOrigin+performance.now()});
+    });
+  }
+  program = async(path:string)=>{
+    const match = /^robots\/([a-zA-Z0-9_-]+)\/programs\/(heavyctrl|roboctrl|navigation)\/(start|stop|restart)$/.exec(path);
+    if (!match) throw Error('不支持的程序操作');
+    const [,instance,control,action] = match;
+    const nav=control==='navigation';
+    if(!this.input.document.robots.some(r=>r.id===instance && (nav?r.lidar:r.control===control)))
+      throw Error('程序与当前实例不匹配');
+    await this.call(instance,nav?'navigation-program':'program',action,AbortSignal.timeout(2500));
+    const program = this.programs.get(instance);
+    if (program && action==='restart') ++program[nav?'navigationRestarts':'restarts'];
+    this.change();
+  };
+  response:SimResponse = async(path,init={})=>{
+    const method = init.method??'GET';
+    const signal = init.signal??AbortSignal.timeout(1500);
+    const match = /^\/api\/v1\/robots\/([a-zA-Z0-9_-]+)\/(.+)$/.exec(path);
+    if (!match) throw Error('无效的仿真请求');
+    const [,robot,target] = match;
+    let result;
+    if (method==='GET' && target==='navigation'){
+      const snapshot=await this.call(robot,'navigation',null,signal) as string;
+      const header=JSON.stringify({runtime_generation:this.generation,available:snapshot!=='null',reason:''});
+      return new Response(header.slice(0,-1)+',"snapshot":'+snapshot+'}',{headers:{'Content-Type':'application/json'}});
+    }else if(method==='POST' && target==='navigation/mission' && typeof init.body==='string'){
+      const mission=JSON.parse(init.body);
+      if(mission.runtime_generation!==this.generation)throw Error('场景已重新启动，请重新选择路线。');
+      if(mission.enabled){
+        const {config,errors}=parseTuning(tuningDraft(mission.config));
+        if(Object.keys(errors).length)throw Error('请先修正导航参数。');
+        mission.config=config;
+      }
+      result=await this.call(robot,'mission',mission,signal);
+    }else if (method==='POST' && target==='remotes/operator' && typeof init.body==='string')
+      result = await this.call(robot,'remote',JSON.parse(init.body),signal);
+    else if (method==='GET' && (target==='arm-positions' || target==='electromagnets'))
+      result = await this.call(robot,target,null,signal);
+    else if (method==='GET' && target.startsWith('can/'+this.generation+'/') && /^\d+$/.test(target.split('/')[2]) && target.split('/').length===3)
+      result = await this.call(robot,'can',Number(target.split('/')[2]),signal);
+    else throw Error('当前仿真未提供此接口');
+    return Response.json(result);
+  };
+}

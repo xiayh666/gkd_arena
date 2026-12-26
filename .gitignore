@@ -150,3 +150,22 @@ gkd-heavyctrl
 *.sqlite*
 *.db
 *.env
+
+# Site secrets and generated server state live outside the source tree.
+/deploy/site/access/
+/deploy/site/conf/
+/deploy/site/run/
+/deploy/site/backup/
+/deploy/site/addons/
+/deploy/site/transfer/
+/deploy/site/*.htpasswd
+/deploy/site/*.netrc
+/deploy/site/tunnel.json
+/frontend/dist-site/
+/deploy/site/accounts/
+/deploy/site/site/web/
+/deploy/site/site/previews/
+/deploy/site/bin/arena-accounts
+/services/arena-accounts/arena-accounts
+/services/arena-accounts/accounts/
+/services/arena-accounts/*.sqlite*

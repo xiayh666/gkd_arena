@@ -1,4 +1,7 @@
+import {useThumbnail} from './downloads/thumbnail';
+import {downloads} from './downloads/library';
 import {robotKey} from './robot-definition';
+import {Bot} from 'lucide-react';
 import { Box, Typography, Skeleton } from "@mui/material";
 import {useRobotPreviewFrame} from "./robot-preview-frame";
 import type { VisualModel } from "./api";
@@ -12,12 +15,13 @@ export default function RobotPreview({
   visual?: VisualModel | null;
 }) {
   const key=robotKey({definition_id:name,version}),frame=useRobotPreviewFrame(key);
+  const poster = useThumbnail(visual);
   return (
     <Box
       onDragStartCapture={event=>event.preventDefault()}
       data-robot-surface={key}
       data-robot-preview-model={frame?.model}
-      data-robot-poster={frame?.image||visual?.poster}
+      data-robot-poster={frame?.image||poster}
       sx={{
         viewTransitionName: `robot-${name.replace(/[^a-zA-Z0-9_-]/g,"-")}`,
         height: 400,
@@ -28,11 +32,11 @@ export default function RobotPreview({
         color: "text.primary",
       }}
     >
-      {visual && frame ? (
+      {visual && (frame || (downloads.enabled && poster)) ? (
         <Box
           component="img"
           draggable={false}
-          src={frame?.image||visual.poster+'?presentation=2'}
+          src={frame?.image||poster}
           alt={name + " 机器人预览"}
           sx={{
             position: "absolute",
@@ -44,6 +48,8 @@ export default function RobotPreview({
             pointerEvents: "none",
           }}
         />
+      ) : visual && downloads.enabled ? (
+        <Box sx={{height:"75%", display:"grid", placeItems:"center", color:"text.secondary"}}><Bot size={64}/></Box>
       ) : visual ? <Skeleton variant="rectangular" sx={{position:"absolute",inset:0,height:"100%",bgcolor:"action.hover"}}/> : (
         <Box sx={{ height: "65%", display: "grid", placeItems: "center" }}>
           <Typography variant="body2" sx={{ color: "rgba(29,27,32,.55)" }}>

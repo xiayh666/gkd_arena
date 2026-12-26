@@ -23,11 +23,11 @@ async function evidence(expected){
  const nodes=[...world.matchAll(/DEF (\w+) Infantry \{\s*translation ([^\n]+)\s*rotation 0 0 1 ([^\n]+)\s*name "([^"]+)"\s*controller "arena-webots"\s*controllerArgs \[ "([^"]+)" \]/g)];
  assert.equal(nodes.length,expected.length);
  const document=await api('project/scenes/ordinary');
- const source=await readFile('/home/arena/gkd/gkd_arena/.worktrees/main/assets/simulation/infantry/1.0.2/worlds/ordinary.wbt','utf8');
+ const source=await readFile('../assets/simulation/infantry/1.0.2/worlds/ordinary.wbt','utf8');
  const normalized=world.replace(/^EXTERNPROTO .*\n/gm,'').replace('physics "arena_contacts"','').replace(/\s+/g,' ').trim();
  assert(normalized.startsWith(source.replace(/\s+/g,' ').trim()),'generated world must preserve source map apart from contact hook and robot declarations');
  assert(document.document.world?.fingerprint,'scene revision must include world');
- const rendered=await readFile('/home/arena/gkd/gkd_arena/.worktrees/main/frontend/public'+document.document.world.mesh_url);
+ const rendered=await readFile('./public'+document.document.world.mesh_url);
  const collision=await readFile(path.join(path.dirname(worldPath),'../assets/field/dd526f5a53200a0a8cb1/field-collision.stl'));
  assert(rendered.equals(await readFile('../assets/simulation/infantry/1.0.2/assets/field/dd526f5a53200a0a8cb1/field.stl')),'editor must preserve source visual mesh');assert(collision.equals(await readFile('../assets/simulation/infantry/1.0.2/assets/field/dd526f5a53200a0a8cb1/field-collision.stl')),'Webots must use reviewed separate collision mesh');
  const robots=[];
@@ -50,7 +50,7 @@ try{
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();
  async function pose(position,yaw){for(const [i,axis]of ['X','Y','Z'].entries())await page.getByLabel(axis+' 位置（米）',{exact:true}).fill(String(position[i]));await page.getByLabel('朝向（弧度）',{exact:true}).fill(String(yaw));}
  async function run(expected){
-  await page.getByRole('button',{name:'启动场景',exact:true}).click();
+  await page.getByRole('button',{name:'启动 Webots',exact:true}).click();
   await expect.poll(async()=>{const s=await api('status');if(s.scene.phase==='failed')throw Error(JSON.stringify(s.scene));return s.scene.phase;},{timeout:120000,intervals:[250,500]}).toBe('running');
   // Verify the environment survives the old Tokio blocking-thread retirement interval.
   const until=Date.now()+12000;
@@ -58,7 +58,7 @@ try{
   const result=await evidence(expected);report.runs.push(result);console.log(JSON.stringify(result));
   const doc=await api('project/scenes/ordinary');assert.equal((await api('project')).loaded_revision,doc.revision);
   await page.screenshot({path:path.join(root,`editor-run-${report.runs.length}.png`)});
-  await page.getByRole('button',{name:'停止场景',exact:true}).click();await expect.poll(async()=>(await api('status')).scene.phase,{timeout:10000}).toBe('stopped');
+  await page.getByRole('button',{name:'停止 Webots',exact:true}).click();await expect.poll(async()=>(await api('status')).scene.phase,{timeout:10000}).toBe('stopped');
  }
  const first={id:'infantry-1',position:[-3,-1,.02],yaw:.4};await pose(first.position,first.yaw);await run([first]);
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();const next={id:'infantry-1',position:[-2,-2,.02],yaw:-.7};await pose(next.position,next.yaw);

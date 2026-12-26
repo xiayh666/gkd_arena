@@ -1,5 +1,8 @@
+import WorkspaceModes from './vehicle/WorkspaceModes';
+import DeviceCardPreview from './DeviceCardPreview';
+import {DevicePreviewModel as DeviceModelViewport} from './downloads/ModelPreview';
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Box,Button,Card,CardActionArea,Chip,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,ListItemIcon,Menu,MenuItem,Skeleton,Stack,TextField,Tooltip,Typography} from '@mui/material';
+import {Box,Button,Card,CardActionArea,Chip,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,ListItemIcon,Menu,MenuItem,Stack,TextField,Tooltip,Typography} from '@mui/material';
 import {ArrowLeft,LayoutTemplate,Copy,Menu as MenuIcon,Plus,RefreshCw,RotateCcw,Search,Trash2} from 'lucide-react';
 import MotorIcon from './MotorIcon';
 import ModelWorkspaceLayout from './ModelWorkspaceLayout';
@@ -8,7 +11,7 @@ import {request,write,type DeviceModel} from './api';
 import {useNotifications} from './notifications';
 import {deviceSurface,productFor} from './device-products';
 import {captureRobotPreview,useRobotPreviewFrame} from './robot-preview-frame';
-import DeviceModelViewport from './DeviceModelViewport';
+import {Suspense} from 'react';
 import DeviceModelDetails,{type DeviceEditorHandle} from './DeviceModelDetails';
 import {modelErrors,type DeviceModelEntry,type ModelDetails,type ProtocolSchema} from './device-models';
 import DeviceParameterForm from './DeviceParameterForm';
@@ -25,7 +28,7 @@ export default function DeviceLibrary(props:Props){
  const newErrors=newDefinition?modelErrors(newDefinition,schemas.find(s=>s.id===newDefinition.protocol),newParameters):{};
  const patchNew=(patch:Partial<DeviceModel>)=>{setNewDefinition(d=>d?{...d,...patch}:d);if(patch.parameters)setNewParameters(JSON.stringify(patch.parameters,null,2));};
  const [deleting,setDeleting]=useState<{entry:DeviceModelEntry;details:ModelDetails}|null>(null),[discarding,setDiscarding]=useState(false);
- const [opening,setOpening]=useState<string|null>(null),[prepared,setPrepared]=useState<string[]>([]),[retained,setRetained]=useState<{name:string;left:number;top:number;width:number;height:number}|null>(null);
+ const [opening,setOpening]=useState<string|null>(null),[retained,setRetained]=useState<{name:string;left:number;top:number;width:number;height:number}|null>(null);
  const current=useRef(props);current.current=props;
  const mounted=useRef(true),pending=useRef<(()=>void)|null>(null),editor=useRef<DeviceEditorHandle>(null),stage=useRef<HTMLDivElement>(null),openingRef=useRef(opening);openingRef.current=opening;
  const entries=document?.models||props.models.map(({read_only,...definition})=>({definition,revision:'',read_only:read_only??true}));
@@ -39,14 +42,12 @@ export default function DeviceLibrary(props:Props){
  useEffect(()=>{window.addEventListener('arena-device-models-refresh',refresh);return()=>window.removeEventListener('arena-device-models-refresh',refresh);},[refresh]);
  useEffect(()=>{if(props.selected){openingRef.current=null;setOpening(null);}},[props.selected]);
  useEffect(()=>{const retain=(event:Event)=>{const detail=(event as CustomEvent<{id:string;active:boolean}>).detail;if(!detail.id.startsWith('device:'))return;const rect=stage.current?.getBoundingClientRect();setRetained(detail.active&&rect?{name:detail.id.slice(7),left:rect.left,top:rect.top,width:rect.width,height:rect.height}:null);};window.document.addEventListener('robot-motion-retain',retain);return()=>window.document.removeEventListener('robot-motion-retain',retain);},[]);
- const warmup=entries.find(e=>productFor(e.definition)&&!prepared.includes(e.definition.name));
- const id=props.selected||opening||retained?.name||warmup?.definition.name||null,entry=entries.find(e=>e.definition.name===id),product=entry?productFor(entry.definition):undefined;
+ const id=props.selected||opening||retained?.name||null,entry=entries.find(e=>e.definition.name===id),product=entry?productFor(entry.definition):undefined;
  const ready=useCallback(()=>{
   if(!id)return;const canvas=stage.current?.querySelector<HTMLCanvasElement>('canvas[data-ready="true"]');if(canvas)captureRobotPreview(deviceSurface(id),canvas);
-  setPrepared(keys=>keys.includes(id)?keys:[...keys,id]);
   if(openingRef.current===id&&!current.current.selected)current.current.onSelect(id);
  },[id]);
- const failed=useCallback((message:string)=>{if(id)setPrepared(keys=>keys.includes(id)?keys:[...keys,id]);if(openingRef.current===id){openingRef.current=null;setOpening(null);notify(message,'error');}},[id,notify]);
+ const failed=useCallback((message:string)=>{if(openingRef.current===id){openingRef.current=null;setOpening(null);notify(message,'error');}},[id,notify]);
  useEffect(()=>{if(opening===id&&stage.current?.querySelector('canvas[data-ready="true"]')){const tick=requestAnimationFrame(ready);return()=>cancelAnimationFrame(tick);}},[opening,id,ready]);
  const open=(name:string)=>{const target=entries.find(e=>e.definition.name===name);if(target&&productFor(target.definition))setOpening(name);else props.onSelect(name);};
  const context=(event:React.MouseEvent,name:string|null)=>{event.preventDefault();event.stopPropagation();setMenu({left:event.clientX,top:event.clientY,name});};
@@ -63,6 +64,7 @@ export default function DeviceLibrary(props:Props){
  return <Box aria-label="设备型号库" sx={{flex:1,minHeight:0,display:'flex',flexDirection:'column'}} onContextMenu={event=>{if(!props.selected)context(event,null);}}>
   {!props.selected&&<Box className="page-content" sx={{overflow:'auto',flex:1}}>
    <Stack direction="row" spacing={1.5} sx={{mb:2,alignItems:'center',flexWrap:'wrap',gap:1}}>
+    <WorkspaceModes view="motors"/>
     <TextField size="small" placeholder="搜索电机型号" aria-label="搜索电机型号" value={query} onChange={e=>setQuery(e.target.value)} slotProps={{input:{startAdornment:<Search size={18} style={{marginRight:8}}/>}}} sx={{minWidth:220,mr:'auto!important'}}/>
     <TextField select size="small" label="来源" value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)} sx={{width:120}}><MenuItem value="all">全部</MenuItem><MenuItem value="builtin">内置</MenuItem><MenuItem value="custom">自定义</MenuItem></TextField>
     <TextField select size="small" label="协议筛选" value={protocolFilter} onChange={e=>setProtocolFilter(e.target.value)} sx={{width:175}}><MenuItem value="all">全部协议</MenuItem>{schemas.map(s=><MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}</TextField>
@@ -80,7 +82,7 @@ export default function DeviceLibrary(props:Props){
     <Stack direction="row" role="tablist" aria-label="型号详情" sx={{ml:'auto',gap:1,pl:2,minWidth:0,overflowX:'auto',flexShrink:0}}>{['参数','使用情况','修订记录','资料'].map((label,index)=><Button key={label} role="tab" aria-selected={detailTab===index} variant={detailTab===index?'contained':'text'} disableElevation onClick={()=>setDetailTab(index)} sx={{minWidth:72,whiteSpace:'nowrap'}}>{label}</Button>)}</Stack>
    </Box>
    <ModelWorkspaceLayout model={layout} onModelChange={saveDeviceLayout} label="电机可停靠工作区" panels={{
-    model:<Box onContextMenu={event=>{event.preventDefault();event.stopPropagation();}} sx={{height:'100%',minWidth:0}}>{product?<DeviceModelViewport key={id+':'+product.model} url={product.model} onReady={ready} onError={failed}/>:<Box sx={{display:'grid',placeContent:'center',height:'100%',textAlign:'center',gap:2,color:'text.secondary'}}><Box sx={{mx:'auto'}}><MotorIcon size={48}/></Box><Typography>尚未关联已核实的三维模型</Typography></Box>}</Box>,
+    model:<Box onContextMenu={event=>{event.preventDefault();event.stopPropagation();}} sx={{height:'100%',minWidth:0}}>{product?<Suspense fallback={<LinearProgress aria-label="正在加载编辑器"/>}><DeviceModelViewport key={id+':'+product.model} url={product.model} onReady={ready} onError={failed} onDefer={opening&&!props.selected?()=>setOpening(null):undefined}/></Suspense>:<Box sx={{display:'grid',placeContent:'center',height:'100%',textAlign:'center',gap:2,color:'text.secondary'}}><Box sx={{mx:'auto'}}><MotorIcon size={48}/></Box><Typography>尚未关联已核实的三维模型</Typography></Box>}</Box>,
     properties:<Box sx={{height:'100%',minHeight:0,overflow:'hidden'}}>{props.selected&&document&&entry&&<DeviceModelDetails tab={detailTab} key={entry.definition.name} ref={editor} entry={entry} schemas={schemas} onSaved={saved=>update(entriesRef.current.map(e=>e.definition.name===saved.definition.name?saved:e))}/>}</Box>
    }}/>
 
@@ -103,7 +105,7 @@ function DeviceCard({entry,opening,onOpen,onContextMenu}:{entry:DeviceModelEntry
  const key=deviceSurface(entry.definition.name),frame=useRobotPreviewFrame(key),product=productFor(entry.definition);
  return <Card elevation={0} onContextMenu={onContextMenu} sx={{border:0,position:'relative',bgcolor:'background.default'}}><CardActionArea aria-label={entry.definition.name} aria-busy={opening} onClick={onOpen}>
   <Box data-robot-surface={key} data-robot-preview-model={frame?.model} data-robot-poster={frame?.image} onDragStartCapture={event=>event.preventDefault()} sx={{height:360,position:'relative',overflow:'hidden',userSelect:'none'}}>
-   {frame?<Box component="img" src={frame.image} alt={entry.definition.name+' 三维渲染'} draggable={false} sx={{position:'absolute',inset:0,width:'100%',height:'100%',objectFit:'contain',pointerEvents:'none'}}/>:product?<Skeleton variant="rectangular" height="100%"/>:<Box sx={{display:'grid',placeContent:'center',height:'70%',color:'text.secondary'}}><MotorIcon size={56}/></Box>}
+   {product?<DeviceCardPreview key={product.key} url={product.model} name={entry.definition.name} frame={frame?.image}/>:<Box sx={{display:'grid',placeContent:'center',height:'70%',color:'text.secondary'}}><MotorIcon size={56}/></Box>}
    <Box sx={{position:'absolute',inset:0,background:'linear-gradient(180deg,transparent 64%,rgba(255,251,255,.65) 80%,#fffbff 100%)',pointerEvents:'none'}}/>
    <Box data-robot-caption sx={{position:'absolute',bottom:25,left:16,right:16,textAlign:'center'}}><Typography variant="h5" sx={{fontWeight:700}}>{entry.definition.name}</Typography><Typography variant="caption" color="text.secondary">{product?.manufacturer||'产品型号待确认'} · {entry.read_only?'内置':'自定义'}</Typography></Box>
   </Box>

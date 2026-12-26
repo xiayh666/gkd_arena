@@ -36,6 +36,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - run: npm run build:site
       - run: npm test -- --maxWorkers=2 --testTimeout=60000
       - if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -47,6 +48,52 @@ jobs:
             frontend/dist/assets/*.css
           if-no-files-found: error
           retention-days: 1
+
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: site-web
+          path: frontend/dist-site/
+          if-no-files-found: error
+          retention-days: 2
+
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          cache-dependency-path: |
+            services/arena-accounts/go.sum
+            services/arena-agent/go.sum
+      - name: Test the account gateway and the NUC agent
+        run: |
+          set -euo pipefail
+          for module in arena-accounts arena-agent; do
+            (cd "services/$module"
+             test -z "$(gofmt -l .)"
+             go vet -mod=readonly ./...
+             go test -mod=readonly -race ./...)
+          done
+          (cd services/arena-accounts && CGO_ENABLED=1 go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/arena-accounts" .)
+          (cd services/arena-agent && ./build.sh)
+      - name: Check the restricted production receiver
+        run: |
+          python3 -m unittest discover -s deploy/site -v
+          bash -n deploy/site/install-delivery.sh
+          bash -n deploy/site/ssh-publish.sh
+          node --check deploy/site/proxy.mjs
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: site-gateway
+          path: ${{ runner.temp }}/arena-accounts
+          if-no-files-found: error
+          retention-days: 2
 
   backend:
     runs-on: ubuntu-24.04
@@ -87,17 +134,65 @@ jobs:
 
   resources:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - run: python3 -m unittest discover -s deploy/resources
-      - run: python3 -m compileall -q deploy tools/package_compose.py tools/resource_store.py
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/resource-store/web/package-lock.json
+      - name: Build the Material resource browser
+        working-directory: services/resource-store/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          npx playwright install --with-deps chromium --only-shell
+      - name: Check the standalone resource store
+        working-directory: services/resource-store
+        run: |
+          set -eu
+          go version
+          test -z "$(gofmt -l main*.go internal)"
+          go vet ./...
+          go test -race ./...
+          docker compose --profile tools config -q
+      - name: Build and test a software-only offline package
+        run: |
+          set -eu
+          python3 services/resource-store/package.py resource-store-linux-amd64.tar.gz --version "$GITHUB_SHA"
+          sha256sum -c resource-store-linux-amd64.tar.gz.sha256
+          tar xzf resource-store-linux-amd64.tar.gz -C "$RUNNER_TEMP"
+          test -z "$(ls -A "$RUNNER_TEMP/resource-store/store")"
+          export RESOURCE_STORE_BIN="$RUNNER_TEMP/resource-store/resource-store"
+          python3 -m unittest discover -s deploy/resources -v
+          (cd services/resource-store/web && npm test)
+          cd "$RUNNER_TEMP/resource-store"
+          export STORE_BIND=127.0.0.1 STORE_PORT=19090
+          trap 'docker compose down' EXIT
+          docker compose up --build -d --wait --wait-timeout 45
+          docker compose cp store:/resource-store "$RUNNER_TEMP/image-binary"
+          cmp resource-store "$RUNNER_TEMP/image-binary"
+          test "$(docker compose run --rm admin version)" = "$GITHUB_SHA"
+      - run: python3 -m compileall -q deploy tools/package_compose.py tools/resource_store.py tools/resource_library.py
       - run: docker compose config -q && docker compose -f deploy/resources/compose.yaml config -q
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: resource-store-linux-amd64
+          path: |
+            resource-store-linux-amd64.tar.gz
+            resource-store-linux-amd64.tar.gz.sha256
+          retention-days: 14
+          if-no-files-found: error
 
   deliver:
-    needs: [frontend, backend, resources]
+    needs: [frontend, backend, resources, services]
+    outputs:
+      artifact-id: ${{ steps.production.outputs.artifact-id }}
+      digest: ${{ steps.production.outputs.artifact-digest }}
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -134,6 +229,65 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: site-web
+          path: bundle/site
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: site-gateway
+          path: bundle/bin
+      - name: Assemble and inspect the production application
+        run: python3 deploy/site/package.py "$GITHUB_SHA"
+      - id: production
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: arena-site-${{ github.sha }}.tar.gz
+          archive: false
+          retention-days: 14
+          if-no-files-found: error
+
+  deploy:
+    needs: deliver
+    if: >-
+      github.repository == 'xiayh666/gkd_arena' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment:
+      name: production
+      url: https://arena.xiayh.com.cn
+    concurrency:
+      group: arena-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/site
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: arena-site-${{ github.sha }}.tar.gz
+          skip-decompress: true
+      - name: Deploy the verified application over restricted SSH
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_DEPLOY_KEY: ${{ secrets.ARENA_SSH_KEY }}
+          SSH_HOST_KEY: ${{ secrets.ARENA_SSH_HOST_KEY }}
+          DEPLOY_USER: ${{ secrets.ARENA_SSH_USER }}
+          SITE_HOST: arena.xiayh.com.cn
+          ARTIFACT_ID: ${{ needs.deliver.outputs.artifact-id }}
+          SITE_DIGEST: ${{ needs.deliver.outputs.digest }}
+        run: bash deploy/site/ssh-publish.sh
+
   release:
     needs: deliver
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -145,12 +299,17 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: arena-linux-x86_64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: resource-store-linux-amd64
       - name: Publish a verified version tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           sha256sum -c SHA256SUMS
+          sha256sum -c resource-store-linux-amd64.tar.gz.sha256
           gh release create "$GITHUB_REF_NAME" arena-linux-x86_64.tar.gz SHA256SUMS \
+            resource-store-linux-amd64.tar.gz resource-store-linux-amd64.tar.gz.sha256 \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
-            --notes "Arena 应用组件包。完整仿真还需 Webots、模型、原生控制器和数据库。"
+            --notes "Arena 应用组件包和独立资源服务程序包。私有模型、浏览器仿真程序和数据库另行分发。"

@@ -1,0 +1,10 @@
+tunnel: @ID@
+credentials-file: @ROOT@/access/tunnel.json
+metrics: 127.0.0.1:17982
+ingress:
+  - hostname: @HOST@
+    path: ^/\.well-known/arena-delivery$
+    service: ssh://127.0.0.1:17984
+  - hostname: @HOST@
+    service: http://127.0.0.1:17981
+  - service: http_status:404

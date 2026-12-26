@@ -57,13 +57,14 @@ test("viewport forwards transforms to current callbacks and disposes on exit", (
     <SceneViewport
       instances={instances}
       selected="robot"
+      partNames={["elbow-mesh"]}
       disabled={true}
       onSelect={select}
       onChange={next}
     />,
   );
   expect(state.view).toBe(view);
-  expect(view.sync).toHaveBeenLastCalledWith(instances, "robot", true, undefined, undefined);
+  expect(view.sync).toHaveBeenLastCalledWith(instances, "robot", true, undefined, undefined, ["elbow-mesh"]);
   const pose = { translation_m: [1, 2, 3], yaw_rad: 0.5 };
   state.commit("robot", pose);
   expect(next).toHaveBeenCalledWith("robot", pose);

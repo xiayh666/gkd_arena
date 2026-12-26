@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$HOME/services/arena"
+exec docker --config "$PWD/docker" compose -p arena-site --env-file "$PWD/conf/app.env" -f "$PWD/app/compose.yaml" -f "$PWD/conf/compose.site.yaml" "$@"

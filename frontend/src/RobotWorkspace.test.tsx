@@ -13,13 +13,13 @@ afterEach(()=>{cleanup();state.ready=null;state.fail=null;state.mounts=0;});
 test('waits on card and reuses the mounted renderer on entry',async()=>{
  render(<Harness/>);fireEvent.click(screen.getByRole('button',{name:/infantry/}));
  expect(screen.getByRole('progressbar',{name:'正在加载 infantry'})).toBeVisible();expect(screen.getByText('directory')).toBeInTheDocument();
- const canvas=screen.getByTestId('prepared-canvas');expect(canvas).not.toBeVisible();
+ const canvas=await screen.findByTestId('prepared-canvas');expect(canvas).not.toBeVisible();
  state.ready!();await waitFor(()=>expect(screen.getByText('infantry:1')).toBeInTheDocument());
  expect(screen.getByTestId('prepared-canvas')).toBe(canvas);expect(canvas).toBeVisible();expect(state.mounts).toBe(1);expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
 });
 // 准备失败停留卡片，退出加载状态并允许重试。
 test('keeps directory available after a model error',async()=>{
- render(<Harness/>);fireEvent.click(screen.getByRole('button',{name:/infantry/}));state.fail!('资源不可用');
+ render(<Harness/>);fireEvent.click(screen.getByRole('button',{name:/infantry/}));await screen.findByTestId('prepared-canvas');state.fail!('资源不可用');
  await waitFor(()=>expect(screen.queryByRole('progressbar')).not.toBeInTheDocument());expect(screen.getByText('directory')).toBeInTheDocument();expect(await screen.findByText(/机器人加载失败：资源不可用/)).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:/infantry/}));expect(screen.getByRole('progressbar')).toBeVisible();
 });

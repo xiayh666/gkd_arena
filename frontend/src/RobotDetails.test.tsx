@@ -96,3 +96,21 @@ test('a passive model hinge is visible without a motor',()=>{
  expect(modules.find(m=>m.id==='bearing:idler')?.values.转轴).toBe('0, 1, 0');
  expect(modules.filter(m=>m.kind==='电机')).toHaveLength(1);
 });
+
+test('configures the onboard NUC as a component without adding a separate category',()=>{
+ render(<Harness/>);
+ expect(screen.queryByRole('tab',{name:'设备'})).toBeNull();
+ const panel=within(screen.getByRole('region',{name:'模块配置'}));
+ expect(panel.queryByRole('combobox',{name:'绑定设备'})).toBeNull();
+ const slot=screen.getByRole('treeitem',{name:'计算设备 车载 NUC'});
+ fireEvent.click(slot);
+ expect(slot).toHaveAttribute('aria-selected','true');
+ expect(panel.getByRole('heading',{name:'车载 NUC'})).toBeInTheDocument();
+ expect(panel.getByRole('combobox',{name:'绑定设备'})).toBeInTheDocument();
+ expect(panel.getByRole('button',{name:'添加 NUC'})).toBeInTheDocument();
+ expect(panel.queryByText('包含的模型部件')).toBeNull();
+ fireEvent.click(screen.getByRole('treeitem',{name:'电机 yaw'}));
+ expect(panel.queryByRole('combobox',{name:'绑定设备'})).toBeNull();
+ fireEvent.click(screen.getByRole('tab',{name:'外观'}));
+ expect(screen.queryByRole('treeitem',{name:'计算设备 车载 NUC'})).toBeNull();
+});

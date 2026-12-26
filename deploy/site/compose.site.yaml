@@ -1,0 +1,23 @@
+services:
+  arena:
+    image: gkd-arena-webots:r2025a
+    cpus: 3.0
+    mem_limit: 2200m
+    memswap_limit: 5g
+    environment:
+      ARENA_WEBOTS_OMIT_VISUALS: "1"
+      ARENA_TOOLS_DIR: /opt/arena-addons/arena/tools
+      ARENA_CAD_PYTHON: /opt/arena-addons/bin/cad-python
+      ARENA_EXPERIMENT_PYTHON: /opt/arena-addons/bin/experiment-python
+      OMP_NUM_THREADS: 2
+      LP_NUM_THREADS: 2
+    volumes:
+      - ../addons:/opt/arena-addons:ro
+      - ../addons/bin/timeout:/usr/bin/timeout:ro
+  resources:
+    image: gkd-arena-webots:r2025a
+    mem_limit: 384m
+  web:
+    mem_limit: 192m
+  db:
+    mem_limit: 512m

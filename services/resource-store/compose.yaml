@@ -1,0 +1,49 @@
+name: resource-store
+
+x-service: &service
+  build: .
+  user: "${STORE_UID:-1000}:${STORE_GID:-1000}"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  store:
+    <<: *service
+    environment:
+      STORE_ALLOWED_ORIGINS: "${STORE_ALLOWED_ORIGINS:-}"
+    restart: unless-stopped
+    stop_grace_period: 25s
+    command:
+      - serve
+      - -listen
+      - ":8090"
+      - -data
+      - /data
+      - -limit
+      - "${STORE_LIMIT:-12}"
+      - -reserve-mib
+      - "${STORE_RESERVE_MIB:-1024}"
+    ports:
+      - "${STORE_BIND:-0.0.0.0}:${STORE_PORT:-8090}:8090"
+    volumes:
+      - "${STORE_PATH:-./store}:/data:ro"
+    healthcheck:
+      test: ["CMD", "/resource-store", "health"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  admin:
+    <<: *service
+    profiles: ["tools"]
+    network_mode: none
+    environment:
+      STORE_PATH: /data
+      STORE_RESERVE_MIB: "${STORE_RESERVE_MIB:-1024}"
+    volumes:
+      - "${STORE_PATH:-./store}:/data"
+      - "${STORE_INBOX:-./inbox}:/inbox:ro"
+    command: ["list"]

@@ -1,3 +1,9 @@
+import {canDownload,useAccount} from "./accounts/account";
+import {ResourceLibrary} from "./accounts/ResourceLibrary";
+import {Tab,Tabs} from "@mui/material";
+import {HardDrive,Library} from "lucide-react";
+import {useSearchParams} from "react-router-dom";
+import {DownloadCenter} from "./downloads/DownloadCenter";
 import {useEffect, useState, type ReactNode} from "react";
 import {Alert, Box, Button, Chip, IconButton, InputAdornment, LinearProgress,
   Paper, Stack, TextField, Tooltip, Typography} from "@mui/material";
@@ -19,6 +25,30 @@ const busy = (p:Pack) => p.state==="queued" || p.state==="downloading";
 const needed = (p:Pack) => p.state!=="installed" && !busy(p);
 
 export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
+  const [params,setParams] = useSearchParams();
+  const account=useAccount();
+  if(account){
+    const download=canDownload(account.user);
+    const library=!download || params.get('tab')==='library' ||
+      (account.user.access==='download' && !params.has('tab'));
+    const switcher=download?<Tabs aria-label="资源位置" value={library?'library':'local'} onChange={(_,value)=>setParams({tab:value})}
+      sx={{borderBottom:1,borderColor:'divider',minHeight:44,
+        '& .MuiTab-root':{minHeight:44,px:{xs:1.25,sm:2.5},borderRadius:'8px 8px 0 0',fontWeight:600},'& .Mui-selected':{bgcolor:'#f3eefb'}}}>
+      <Tab value="local" label="本机资源" iconPosition="start" icon={<HardDrive size={18}/>}/>
+      <Tab value="library" label="资源库" iconPosition="start" icon={<Library size={18}/>}/>
+    </Tabs>:null;
+    return library?<ResourceLibrary navigation={navigation} switcher={switcher}/>:
+      <DownloadCenter navigation={navigation} switcher={switcher}/>;
+  }
+  const local = ['localhost' ,'127.0.0.1','[::1]'].includes(window.location.hostname);
+  if (local && params.get('target')==='server') {
+    return <ServerResources navigation={navigation} back={()=>setParams({})}/>;
+  }
+  return <DownloadCenter navigation={navigation}
+    openServer={local ? ()=>setParams({target:'server'}) : undefined}/>;
+}
+
+function ServerResources({navigation,back}:{navigation:ReactNode;back:()=>void}) {
   const [catalog,setCatalog]=useState<Catalog>();
   const [error,setError]=useState("");
   const [filter,setFilter]=useState("全部");
@@ -38,7 +68,7 @@ export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
         setError("");
         if(data.packages.some(busy))timer=window.setTimeout(load,900);
       }catch{
-        if(!controller.signal.aborted)setError("无法连接本地资源服务，请检查 resources 服务后刷新。");
+        if(!controller.signal.aborted)setError("无法连接仿真主机的资源服务，请检查 resources 服务后刷新。");
       }
     }
     void load();
@@ -68,12 +98,13 @@ export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
     {navigation}
     <Box component="main" sx={{flex:1,minWidth:0,overflowY:"auto"}}>
       <Stack direction="row" spacing={1.5} sx={{alignItems:"center",px:3,height:64}}>
-        <PackageOpen/><Typography variant="h6" sx={{flex:1}}>资源包下载中心</Typography>
+        <PackageOpen/><Typography variant="h6" sx={{flex:1}}>仿真服务资源</Typography>
+        <Button onClick={back}>返回本机下载中心</Button>
         <Tooltip title="刷新安装状态"><IconButton aria-label="刷新安装状态" onClick={()=>setRefresh(n=>n+1)}><RefreshCw size={20}/></IconButton></Tooltip>
       </Stack>
       <Stack spacing={3} sx={{maxWidth:1080,mx:"auto",p:{xs:2,md:4}}}>
         {error&&<Alert severity="error">{error}</Alert>}
-        {catalog&&!catalog.configured&&<Alert severity="info">本地资源可离线使用。下载前请在部署环境中设置 ARENA_RESOURCE_URL。</Alert>}
+        {catalog&&!catalog.configured&&<Alert severity="info">仿真主机已安装的资源可离线使用。下载前请在部署环境中设置 ARENA_RESOURCE_URL。</Alert>}
         {!catalog&&!error&&<><Typography>正在校验本地资源…</Typography><LinearProgress/></>}
         {catalog&&<>
           {required.length>0&&<Alert severity="info" action={<Button disabled={disabled||!required.some(needed)} onClick={()=>install(required.filter(needed).map(p=>p.id))}>一键补齐</Button>}>
@@ -83,7 +114,7 @@ export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
             <Stack direction={{xs:"column",sm:"row"}} sx={{alignItems:{sm:"center"}}} spacing={2}>
               <Box sx={{flex:1}}>
                 <Typography variant="h5">已安装 {installed} / {packs.length} 个资源包</Typography>
-                <Typography sx={{mt:1}} color="text.secondary">{active.length ? active.length+" 个任务进行中" : pending.length ? "还需下载 "+size(remaining) : "全部资源已就绪"} · 所有项目共享</Typography>
+                <Typography sx={{mt:1}} color="text.secondary">{active.length ? active.length+" 个任务进行中" : pending.length ? "还需下载 "+size(remaining) : "全部资源已就绪"} · 保存在仿真主机</Typography>
               </Box>
               <Button sx={{borderRadius:8,px:3,py:1.2}} variant="contained" disableElevation startIcon={<Download size={18}/>}
                 disabled={disabled||!pending.length} onClick={()=>install(pending.map(p=>p.id))}>下载全部缺失资源</Button>

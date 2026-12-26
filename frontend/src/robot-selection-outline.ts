@@ -71,8 +71,9 @@ export function createRobotSelectionOutline() {
 
   return {
     render(renderer: T.WebGLRenderer, scene: T.Scene, camera: T.Camera,
-      meshes: readonly T.Mesh[], names: ReadonlySet<string>, excluded: readonly T.Object3D[]) {
-      if (!meshes.some(mesh => names.has(mesh.name))) return;
+      meshes: readonly T.Mesh[], selection: ReadonlySet<string> | ((mesh:T.Mesh)=>boolean), excluded: readonly T.Object3D[]) {
+      const matches = typeof selection==='function' ? selection : (mesh:T.Mesh)=>selection.has(mesh.name);
+      if (!meshes.some(matches)) return;
       renderer.getViewport(viewport);
       renderer.getClearColor(clearColor);
       const target = renderer.getRenderTarget(), clearAlpha = renderer.getClearAlpha();
@@ -83,7 +84,7 @@ export function createRobotSelectionOutline() {
       const materials = meshes.map(mesh => mesh.material);
       const visibility = excluded.map(object => object.visible);
       try {
-        for (const mesh of meshes) mesh.material = names.has(mesh.name) ? selected : occluder;
+        for (const mesh of meshes) mesh.material = matches(mesh) ? selected : occluder;
         for (const object of excluded) object.visible = false;
         renderer.setRenderTarget(mask);
         renderer.setClearColor(0x000000, 1);

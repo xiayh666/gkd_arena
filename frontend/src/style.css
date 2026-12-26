@@ -520,17 +520,25 @@ html[data-robot-motion-active="true"] .MuiDrawer-docked { transition: none !impo
 }
 
 /* Match device inspector spacing, independent of dock width. */
-.dock-content-inspector {
+.dock-content:is(.dock-content-inspector,.dock-content-remote,.dock-content-teaching,.dock-content-devices,.dock-content-navigation) {
   container-type: inline-size;
   padding: 0;
+  overflow: hidden;
 }
-.dock-content-inspector > * {
+.dock-content-inspector .object-panel-body > * {
   padding: 16px 20px 24px;
 }
 @container (max-width: 320px) {
-  .dock-content-inspector > * { padding-inline: 12px; }
+  .dock-content-inspector .object-panel-body > * { padding-inline: 12px; }
 }
-
+.object-panel-body [data-object-section] {
+  scroll-margin-block: 16px;
+  outline-offset: 5px;
+  border-radius: 4px;
+}
+.object-panel-body [data-object-section]:focus {
+  outline: 2px solid var(--mui-palette-primary-main, currentColor);
+}
 .robot-properties { container-type: inline-size; padding: 0; }
 .robot-properties > * { padding-inline: 20px; }
 .robot-properties > :first-child { padding-top: 16px; }
@@ -545,3 +553,110 @@ html[data-robot-motion-active="true"] .MuiDrawer-docked { transition: none !impo
   gap: 10px;
 }
 .robot-properties .MuiFormControlLabel-root { margin-left: 0; margin-right: 0; }
+
+.dock-content[class*="dock-content-debug-"] { padding: 0; }
+
+.dock-content[class*="dock-content-debug-"] .MuiButton-root,
+.dock-content[class*="dock-content-debug-"] .MuiOutlinedInput-root {
+  border-radius: 8px;
+}
+
+/* Both control surfaces follow the dock width, including after a drag. */
+.operator-host { height: 100%; }
+.operator-host :is(.MuiButton-root,.MuiToggleButtonGroup-root,.MuiOutlinedInput-root) { border-radius: 8px; }
+.operator-host .MuiToggleButtonGroup-root { overflow: hidden; }
+.operator-host .MuiToggleButton-root { font-size: 12px; padding: 5px 12px; }
+.remote-control, .teaching-control { min-width: 0; outline: none; }
+.remote-control:focus-visible, .teaching-control:focus-visible {
+  outline: 2px solid #6750a4;
+  outline-offset: -2px;
+}
+.remote-control {
+  padding: 14px 16px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+.remote-control > :first-child {
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e4e0eb;
+}
+.remote-control .axis-track {
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 3px;
+  background: #ece8f2;
+  position: relative;
+}
+.axis-track::before {
+  content: "";
+  width: 1px;
+  position: absolute;
+  inset: -2px auto -2px 50%;
+  background: #9e95ad;
+}
+.axis-track > div { position: absolute; height: 100%; background: #6750a4; border-radius: 2px; }
+.remote-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(92px,1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #e4e0eb;
+  color: #625b71;
+  font-size: 12px;
+}
+.remote-shortcuts span { display: flex; align-items: center; gap: 7px; }
+.remote-shortcuts kbd {
+  text-align: center;
+  font: 500 11px/19px system-ui, sans-serif;
+  min-width: 38px;
+  padding-inline: 4px;
+  border-radius: 4px;
+  background: #f4f1f8;
+  border: 1px solid #e4e0eb;
+  box-shadow: 0 1px #ded8e5;
+}
+.teaching-control { flex: 1; min-height: 0; }
+.teaching-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) clamp(296px,37%,348px);
+  grid-template-rows: minmax(0,1fr);
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+.teaching-scroll { overflow: auto; flex: 1; scrollbar-gutter: stable; }
+.teaching-scroll > * { flex-shrink: 0; }
+.teaching-actions { padding: 10px 14px 14px; border-top: 1px solid #e4e0eb; }
+.pose-legend {
+  display: flex;
+  gap: 12px;
+  font-size: 12px;
+  padding: 5px 9px;
+  background: #fffbffe6;
+  border-radius: 6px;
+}
+.pose-legend span { display: flex; gap: 5px; align-items: center; }
+.pose-legend span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #625b71; }
+.pose-legend span:nth-child(2)::before { background: #00a4aa; }
+.pose-legend span:last-child::before { background: #e89713; }
+@container (max-width: 619px) {
+  .teaching-grid { grid-template-columns: minmax(0,1fr); grid-template-rows: 320px auto; }
+  .teaching-grid .teaching-settings { border-left: 0; }
+  .teaching-grid .teaching-scroll { flex: auto; overflow: visible; }
+  .teaching-actions { position: sticky; bottom: 0; background: #fffbff; z-index: 1; }
+}
+@container (max-width: 320px) {
+  .remote-control { padding: 12px; }
+  .operator-host .MuiToggleButton-root { padding-inline: 8px; }
+}
+.operator-host .MuiToggleButtonGroup-root .MuiToggleButton-root:first-child { border-start-start-radius: 8px; border-end-start-radius: 8px; }
+.operator-host .MuiToggleButtonGroup-root .MuiToggleButton-root:last-child { border-start-end-radius: 8px; border-end-end-radius: 8px; }
+.operator-host .MuiToggleButtonGroup-root .MuiToggleButton-root.Mui-selected { background: #eaddff; color: #4f378b; }
+.operator-host .MuiToggleButtonGroup-root .MuiToggleButton-root.Mui-selected:hover { background: #e2d6f9; }
+@container (max-width: 264px) {
+  .operator-host .magnet-controls { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .operator-host .magnet-controls > span { margin: 0; }
+  .operator-host .remote-control > :first-child { flex-wrap: wrap; }
+}

@@ -1,0 +1,4 @@
+#!/bin/sh
+export PYTHONPATH=/opt/arena-addons/python
+export LD_LIBRARY_PATH=/opt/arena-addons/cad-lib
+exec /usr/bin/python3 -Bs "$@"

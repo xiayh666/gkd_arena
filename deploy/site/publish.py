@@ -1,0 +1,281 @@
+"""Restricted SSH command. Installed separately from the application it updates."""
+from contextlib import contextmanager
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+REPO = "xiayh666/gkd_arena"
+REPO_ID = 1510582161
+WORKFLOW = 467553081
+ROOT = Path.home() / "services/arena"
+ORIGIN = "https://arena.xiayh.com.cn"
+LIMIT = 64 * 1024 * 1024
+PROGRAMS = {"arena-runtime": "app/deploy/portable/arena-runtime", "arena-accounts": "bin/arena-accounts"}
+INDEX = "site/web/index.html"
+assets = re.compile(r"site-(?:app|ui)/(?!arena-)[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*-[a-zA-Z0-9_-]{8}\.(?:js|css)")
+digest_re = re.compile(r"[a-f0-9]{64}")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def worker_files(manifest):
+    workers = manifest["workers"]
+    require(set(workers) == {"mujoco", "navigation", "planner"}, "Missing browser workers")
+    for name, checksum in workers.items():
+        require(digest_re.fullmatch(checksum), "Invalid worker digest")
+        yield f"arena-{name}-{checksum}.js", checksum
+
+
+def unpack(archive, stage, sha):
+    require(archive.stat().st_size <= LIMIT, "Release is too large")
+    required = {*PROGRAMS, "web/index.html", "REVISION", "simulation.json", "catalog.sha256"}
+    stage.mkdir()
+    seen = set()
+    total = 0
+    with tarfile.open(archive, "r:gz") as bundle:
+        for item in bundle:
+            name = item.name
+            web = name.startswith("web/") and assets.fullmatch(name[4:])
+            require(item.isreg() and not item.issparse() and name not in seen and (name in required or web),
+                    "Unexpected application archive member")
+            total += item.size
+            max_size = LIMIT if name in PROGRAMS else 4 * 1024 * 1024 if web else 64 * 1024
+            require(0 < item.size <= max_size and total <= 2 * LIMIT and len(seen) < 512, "Invalid release size")
+            seen.add(name)
+            target = stage / name
+            target.parent.mkdir(exist_ok=True, parents=True)
+            with bundle.extractfile(item) as source, target.open("xb") as output:
+                shutil.copyfileobj(source, output)
+            if name in PROGRAMS:
+                with target.open("rb") as stream:
+                    require(stream.read(6) == b"\x7fELF\x02\x01", "Expected a Linux x86-64 executable")
+                target.chmod(0o755)
+    require(required <= seen and (stage / "REVISION").read_text().strip() == sha, "Incomplete or wrong release")
+    html = (stage / "web/index.html").read_text()
+    require(f'name="arena-revision" content="{sha}"' in html, "Wrong site entry")
+    links = re.findall(r'(?:src|href)="/(site-[^"]+)"', html)
+    require(any(p.startswith("site-ui/") and p.endswith(".js") for p in links)
+            and any(p.startswith("site-app/Workspace-") for p in links)
+            and all("web/" + p in seen for p in links), "Missing web entry dependencies")
+    return sorted(name[4:] for name in seen if name.startswith("web/") and name != "web/index.html")
+
+
+def github(path):
+    url = f"https://api.github.com/repos/{REPO}/{path}"
+    for attempt in range(3):
+        try:
+            req = Request(url, headers={"Accept": "application/vnd.github+json", "Cache-Control": "no-cache",
+                                        "User-Agent": "Arena-site-delivery"})
+            with urlopen(req, timeout=12) as resp:
+                return json.load(resp)
+        except (OSError, ValueError) as exc:
+            if attempt == 2:
+                raise RuntimeError("GitHub metadata unavailable") from exc
+            time.sleep(2)
+
+
+def verify(run, artifact, sha, checksum):
+    # The SSH key only transports a published Actions artifact. It cannot
+    # authorize an arbitrary executable, pull request, tag or old revision.
+    a = github(f"actions/artifacts/{artifact}")
+    meta = a["workflow_run"]
+    require(a["id"] == artifact and a["name"] == f"arena-site-{sha}.tar.gz" and not a["expired"]
+            and a["digest"] == "sha256:" + checksum and meta["id"] == run
+            and meta["repository_id"] == meta["head_repository_id"] == REPO_ID
+            and meta["head_sha"] == sha and meta["head_branch"] == "main", "Unverified artifact")
+    workflow = github(f"actions/runs/{run}")
+    require(workflow["workflow_id"] == WORKFLOW and workflow["path"] == ".github/workflows/arena.yml"
+            and workflow["head_sha"] == sha and workflow["head_branch"] == "main"
+            and workflow["event"] in ("push", "workflow_dispatch")
+            and workflow["status"] == "in_progress", "Wrong workflow or event")
+    jobs = github(f"actions/runs/{run}/jobs?filter=latest&per_page=50")["jobs"]
+    passed = {job["name"] for job in jobs if job["conclusion"] == "success" and job["head_sha"] == sha}
+    require({"frontend", "backend", "resources", "services", "deliver"} <= passed, "CI gates incomplete")
+    require(github("git/ref/heads/main")["object"]["sha"] == sha, "A newer main revision exists")
+
+
+def replace(source, target):
+    # Never overwrite a running executable or expose a partially written file.
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
+        pending = Path(tmp.name)
+    try:
+        shutil.copy2(source, pending)
+        pending.replace(target)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def restart(name):
+    if name == "arena-accounts":
+        cmd = ["systemctl", "--user", "restart", "arena-site-accounts.service"]
+    else:
+        # A new inode must be mounted by Docker. Leave the postgres container,
+        # its volumes and the standalone Resource Store untouched.
+        compose = f"{ROOT}/bin/compose up -d --no-build --pull never --no-deps --force-recreate " \
+                  "--wait --wait-timeout 100 arena resources web"
+        cmd = ["systemd-run", "--user", "--wait", "--pipe", "--quiet", "/usr/bin/newgrp",
+               "docker", "-c", compose]
+    subprocess.run(cmd, timeout=200, check=True, stdin=subprocess.DEVNULL,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def http(url, status=200, *, headers=None, timeout=5):
+    try:
+        with urlopen(Request(url, headers=headers or {}), timeout=timeout) as resp:
+            require(resp.status == status, "Unexpected response status")
+            return resp.read(128 * 1024)
+    except HTTPError as err:
+        if err.code != status:
+            raise
+        return b""
+
+
+def ready(sha=None, *, public=False):
+    url = ORIGIN if public else "http://127.0.0.1:17981"
+    headers = {"User-Agent": f"Arena-site-delivery/1.0 (+https://github.com/{REPO})"}
+    if not public:
+        headers.update({"Host": ORIGIN.split("//")[1], "X-Forwarded-Proto": "https"})
+    if not public:
+        http("http://127.0.0.1:17980/api/v1/health")
+        http("http://127.0.0.1:17983/api/account/session")
+        http("http://127.0.0.1:17982/ready")
+    page = http(url + "/?revision=" + (sha or "check"), headers=headers, timeout=15)
+    require(b"arena-session" in page, "Missing Arena login page")
+    if sha:
+        require(f'name="arena-revision" content="{sha}"'.encode() in page, "Entry revision not active")
+        entry = re.search(rb'src="(/site-ui/[a-zA-Z0-9_-]+\.js)"', page)
+        require(entry, "Login bundle not referenced")
+        http(url + entry[1].decode(), headers=headers, timeout=15)
+    http(url + "/api/v1/health", 401, headers=headers, timeout=12)
+
+
+def health(sha=None, *, public=False):
+    for attempt in range(5):
+        try:
+            ready(sha, public=public)
+            return
+        except (OSError, ValueError):
+            if attempt == 4:
+                raise
+            time.sleep(2)
+
+
+def check_inputs(stage):
+    require(digest(ROOT / "app/deploy/resources/catalog.json") == (stage / "catalog.sha256").read_text(),
+            "Resource catalog differs from the installed version")
+    for name, checksum in worker_files(json.loads((stage / "simulation.json").read_text())):
+        worker = ROOT / "site/web/engines" / name
+        require(worker.is_file() and not worker.is_symlink() and digest(worker) == checksum,
+                "Stage the matching private browser workers before releasing")
+    health()
+
+
+def activate(stage, paths, sha):
+    check_inputs(stage)
+    targets = [(key, ROOT / filename) for key, filename in PROGRAMS.items()
+               if digest(ROOT / filename) != digest(stage / key)]
+    if any(name == "arena-runtime" for name, _ in targets):
+        scene = json.loads(http("http://127.0.0.1:17980/api/v1/status"))["scene"]
+        require(scene["physics_running"] is False and scene["phase"] in ("stopped", "configured"),
+                "Stop the active native simulation before upgrading")
+    backup = ROOT / "backup/delivery"
+    backup.mkdir(exist_ok=True, parents=True)
+    backup = Path(tempfile.mkdtemp(prefix=time.strftime("%Y%m%d-%H%M%S-") + sha[:10] + "-", dir=backup))
+    shutil.copy2(ROOT / INDEX, backup / "index.html")
+    for name, path in targets:
+        shutil.copy2(path, backup / name)
+
+    # Fingerprinted assets are additive. Older tabs and the backup HTML keep
+    # working, including if any later health check triggers a rollback.
+    for name in paths:
+        target = ROOT / "site/web" / name
+        source = stage / "web" / name
+        if target.exists():
+            require(not target.is_symlink() and digest(target) == digest(source), "Asset name collision")
+        else:
+            replace(source, target)
+    changed = []
+    try:
+        for name, path in targets:
+            replace(stage / name, path)
+            changed.append((name, path))
+            restart(name)
+        health()
+        replace(stage / "web/index.html", ROOT / INDEX)
+        health(sha)
+        health(sha, public=True)
+    except BaseException:
+        replace(backup / "index.html", ROOT / INDEX)
+        for name, path in reversed(changed):
+            replace(backup / name, path)
+        for name, _ in changed:
+            restart(name)
+        health()
+        raise RuntimeError("Activation failed. Previous application restored.")
+    print(f"Verified {sha} on the origin and its HTTPS endpoint", flush=True)
+
+
+@contextmanager
+def locked():
+    with (ROOT / "delivery/publish.lock").open("a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def main():
+    os.umask(0o077)
+    os.environ["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
+    command = os.environ.get("SSH_ORIGINAL_COMMAND", "")
+    if command == "check":
+        health()
+        print("Arena delivery ready")
+        return
+    match = re.fullmatch(r"publish ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) ([0-9a-f]{40})", command)
+    require(match, "Only a verified Arena release is accepted")
+    run, artifact, sha = match.groups()
+    with locked(), tempfile.TemporaryDirectory(dir=ROOT / "delivery") as temp:
+        # Disconnects during upload cannot affect the live site. Once
+        # authenticated and verified, finish the transaction even on SSH EOF.
+        archive = Path(temp) / "site.tar.gz"
+        signal.alarm(180)
+        with archive.open("xb") as stream:
+            while block := sys.stdin.buffer.read(1024 * 1024):
+                require(stream.tell() + len(block) <= LIMIT, "Upload too large")
+                stream.write(block)
+        signal.alarm(0)
+        verify(int(run), int(artifact), sha, digest(archive))
+        stage = Path(temp) / "stage"
+        paths = unpack(archive, stage, sha)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        activate(stage, paths, sha)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, RuntimeError) as exc:
+        print(f"Delivery refused: {exc}", file=sys.stderr)
+        sys.exit(1)
+    except Exception as exc:
+        print("Delivery failed:", type(exc).__name__, file=sys.stderr)
+        sys.exit(1)

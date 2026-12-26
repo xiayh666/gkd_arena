@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { Actions, DockLocation, Model, TabNode } from "flexlayout-react";
-import { defaultLayout, loadLayout, saveLayout } from "./editor-layout";
+import { defaultLayout, loadLayout, openEditorTab, saveLayout } from "./editor-layout";
 beforeEach(() => {
   const values = new Map<string, string>();
   Object.defineProperty(window, "localStorage", {
@@ -80,4 +80,43 @@ test('moves scene selection out of saved docks without losing panel positions or
   expect(restored.getNodeById('hierarchy')?.getParent()?.getId()).toBe('left');
   expect(restored.getNodeById('console')?.getParent()?.getId()).toBe('right');
   expect(restored.toJson().layout.children!.map(node => node.weight)).toEqual([27, 51, 22]);
+});
+
+test('removes the obsolete runtime tab without discarding user tabs or column widths', () => {
+  const model = Model.fromJson(defaultLayout());
+  expect(model.getNodeById('runtime')).toBeUndefined();
+  model.doAction(Actions.moveNode('console', 'right', DockLocation.CENTER, -1, true));
+  model.doAction(Actions.addNode({type:'tab', id:'runtime', component:'runtime', name:'运行状态'}, 'center', DockLocation.CENTER, -1, true));
+  model.doAction(Actions.deleteTab('navigation'));
+  model.doAction(Actions.adjustWeights('root', [27, 51, 22]));
+  saveLayout('with-runtime', model);
+  const restored = loadLayout('with-runtime');
+  expect(restored.getNodeById('runtime')).toBeUndefined();
+  expect(restored.getNodeById('navigation')).toBeUndefined();
+  expect(restored.getNodeById('console')?.getParent()?.getId()).toBe('right');
+  expect(restored.toJson().layout.children!.map(node => node.weight)).toEqual([27, 51, 22]);
+  openEditorTab(restored, 'navigation');
+  expect(restored.getNodeById('navigation')).toBeInstanceOf(TabNode);
+  openEditorTab(restored, 'runtime');
+  expect(restored.getNodeById('runtime')).toBeUndefined();
+});
+
+test('teaching opens independently and older saved layouts keep closed operator tabs',()=>{
+  const legacy=defaultLayout();
+  legacy.layout.children![0].weight=24;
+  window.localStorage.setItem('arena.editor.layout.v1.before-teaching',JSON.stringify(legacy));
+  const model=loadLayout('before-teaching');
+  expect(model.toJson().layout.children![0].weight).toBe(24);
+  expect(model.getNodeById('teaching')).toBeUndefined();
+  openEditorTab(model,'remote');
+  openEditorTab(model,'teaching');
+  expect((model.getNodeById('remote') as TabNode).isSelected()).toBe(true);
+  expect(model.getNodeById('teaching')?.getParent()?.getId()).toBe('center');
+  model.doAction(Actions.deleteTab('remote'));
+  saveLayout('split',model);
+  const restored=loadLayout('split');
+  expect(restored.getNodeById('remote')).toBeUndefined();
+  expect((restored.getNodeById('teaching') as TabNode).isSelected()).toBe(true);
+  openEditorTab(restored,'remote');
+  expect(restored.getNodeById('remote')?.getParent()?.getId()).toBe('right');
 });

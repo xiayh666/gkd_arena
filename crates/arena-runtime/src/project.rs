@@ -202,6 +202,9 @@ fn revision(doc: &Document) -> String {
     format!("{:016x}", hash.finish())
 }
 impl ProjectStore {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
     pub fn with_database(
         config: &LoadedPlatform,
         state: &Path,

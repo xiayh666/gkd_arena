@@ -1,9 +1,10 @@
-import {lazy,Suspense,useEffect,useState} from 'react';
+import {resourceResponse} from './downloads/resources';
+import {Suspense,useEffect,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,LinearProgress,MenuItem,Stack,Step,StepLabel,Stepper,TextField,Typography} from '@mui/material';
 import {request,write,type Definition,type VisualModel} from './api';
 import {robotKey} from './robot-definition';
 
-const Model=lazy(()=>import('./RobotModel'));
+import {RobotPreviewModel as Model} from './downloads/ModelPreview';
 type Choice={id:string;drives:number;filename?:string;visual:VisualModel};
 export const stages=['命名','选择模型','核对关节','接口','组件','外观','程序'];
 export function AssemblySteps({step,review=stages[2]}:{step:number;review?:string}){
@@ -32,7 +33,7 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
   setUploading(true);
   try{
    const path=ext==='stl'?'stl/'+scale:'step/mm';
-   const response=await fetch('/api/v1/robot-models/upload/'+path,{method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}});
+   const response=await resourceResponse('/api/v1/robot-models/upload/'+path,{method:'POST',body:file,headers:{'Content-Type':'application/octet-stream'}});
    if(response.status===413)throw Error('模型超过上传限制');
    const data=await response.json();
    if(!response.ok)throw Error(data.message||'上传失败');

@@ -1,3 +1,4 @@
+import {DownloadGate} from './downloads/DownloadGate';
 import { useEffect, useRef, useState } from "react";
 import {
   Box,
@@ -13,20 +14,33 @@ import {
 import {useNotifications} from "./notifications";
 import { SceneView, type Pose } from "./scene-view";
 import type { SceneInstance, SceneObject, VisualModel, SceneWorld } from "./api";
+import {PlanView} from './simulation/PlanView';
+import type {LiveView, SimulationFrame} from './simulation/runtime';
 interface Props {
+  simulation?:LiveView;
+  realtime?:boolean;
   instances: SceneInstance[];
   objects?:SceneObject[];
   world?:SceneWorld|null;
   models?: Record<string,VisualModel>;
   selected: string | null;
   focusRequest?:number;
+  partNames?:string[];
+  onObjectMenu?:(id:string|null,x:number,y:number,mesh?:string)=>void;
   disabled: boolean;
   onReady?:()=>void;
+  onDefer?:()=>void;
   onLoadError?:(message:string)=>void;
   onSelect: (id: string | null) => void;
   onChange: (id: string, pose: Pose) => void;
 }
 export default function SceneViewport(props: Props) {
+  const urls = [props.world?.mesh_url, ...props.instances.map(r => props.models?.[r.template]?.url)];
+  return <DownloadGate urls={urls} subject="场景预览" onDefer={props.onDefer}>
+    <LocalScene {...props}/>
+  </DownloadGate>;
+}
+function LocalScene(props: Props) {
   const theme = useTheme();
   const notify=useNotifications();
   const host = useRef<HTMLDivElement>(null),
@@ -37,6 +51,8 @@ export default function SceneViewport(props: Props) {
   const [mode, setMode] = useState<"translate" | "rotate">("translate"),
     [snap, setSnap] = useState(false),
     [error, setError] = useState("");
+  const [follow,setFollow]=useState(false);
+  const canFollow = !!props.simulation && props.instances.some(r=>r.id===props.selected);
   useEffect(() => {
     if (!host.current) return;
     let scene: SceneView;
@@ -49,8 +65,10 @@ export default function SceneViewport(props: Props) {
           background: theme.palette.background.default,
           primary: theme.palette.primary.main,
           text: theme.palette.text.primary,
+          realtime:props.realtime,
           modelError:()=>{notify("机器人 PROTO 预览加载失败", "error");current.current.onLoadError?.("机器人 PROTO 预览加载失败");},
           ready:()=>current.current.onReady?.(),
+          onObjectMenu:(...args)=>current.current.onObjectMenu?.(...args),
         },
       );
       view.current = scene;
@@ -60,28 +78,42 @@ export default function SceneViewport(props: Props) {
         current.current.disabled,
         current.current.models,
         current.current.objects,
+        current.current.partNames,
       );
       scene.setWorld(current.current.world,()=>{notify("场地加载失败，请检查世界资源", "error");current.current.onLoadError?.("场地加载失败");});
       scene.focus(true);
-    } catch {
-      current.current.onLoadError?.("无法创建三维场景视图，请检查WebGL支持");
-      setError(
-        "无法创建三维视图，请检查浏览器 WebGL 支持。仍可在属性面板编辑位姿。",
-      );
+      setError("");
+    } catch (error) {
+      if(!/WebGL|GL context/i.test(String(error)))throw error;
+      setError("WebGL");
+      current.current.onReady?.();
       return;
     }
     return () => {
       scene.dispose();
       view.current = null;
     };
-  }, []);
+  }, [props.realtime]);
+  useEffect(()=>{
+    if (!props.simulation) return;
+    if(current.current.instances.length===1 && current.current.selected)setFollow(true);
+    const remove=props.simulation.subscribe(frame=>view.current?.displayFrame(frame));
+    return ()=>{
+      remove();
+      view.current?.displayFrame();
+      setFollow(false);
+    };
+  },[props.simulation]);
   useEffect(() => {
-    view.current?.sync(props.instances, props.selected, props.disabled, props.models,props.objects);
+    view.current?.sync(props.instances, props.selected, props.disabled, props.models,props.objects,props.partNames);
     if ((props.instances.length||(props.objects?.length||0)) && !fitted.current && view.current) {
       view.current.focus(true);
       fitted.current = true;
     }
-  }, [props.instances, props.selected, props.disabled, props.models,props.objects]);
+  }, [props.instances, props.selected, props.disabled, props.models,props.objects,props.partNames,props.simulation]);
+  useEffect(()=>{
+    if(props.simulation)view.current?.follow(canFollow&&follow?props.selected!:undefined);
+  },[follow,canFollow,props.selected,props.simulation]);
   useEffect(() => {view.current?.setWorld(props.world,()=>{notify("场地加载失败，请检查世界资源", "error");current.current.onLoadError?.("场地加载失败");});},[props.world]);
   useEffect(()=>{if(props.focusRequest)view.current?.focus();},[props.focusRequest]);
   useEffect(() => {
@@ -120,7 +152,11 @@ export default function SceneViewport(props: Props) {
           borderColor: "divider",
         }}
       >
-        <ToggleButtonGroup
+        {props.simulation ? <>
+          <LiveReadout simulation={props.simulation} selected={props.selected}/>
+          <ToggleButton size="small" value="follow" disabled={!canFollow} selected={canFollow&&follow}
+            onChange={()=>setFollow(!follow)}>跟随</ToggleButton>
+        </> : error ? <Typography variant="caption">在属性面板编辑位置和朝向</Typography> : <><ToggleButtonGroup
           size="small"
           exclusive
           value={mode}
@@ -146,23 +182,23 @@ export default function SceneViewport(props: Props) {
             />
           }
           label="吸附"
-        />
-        <Button
+        /></>}
+        {!error && <><Button
           size="small"
           onClick={() => view.current?.focus()}
           disabled={!props.selected}
         >
           聚焦
         </Button>
-        <Button size="small" onClick={() => view.current?.focus(true)}>
+        <Button size="small" onClick={() => {setFollow(false);view.current?.focus(true);}}>
           全景
         </Button>
         <Button size="small" onClick={() => view.current?.top()}>
           俯视
         </Button>
-        <Button size="small" onClick={() => view.current?.reset()}>
+        <Button size="small" onClick={() => {setFollow(false);view.current?.reset();}}>
           重置视角
-        </Button>
+        </Button></>}
       </Stack>
       <Box
         ref={host}
@@ -181,8 +217,32 @@ export default function SceneViewport(props: Props) {
         }}
         onPointerDown={() => host.current?.focus()}
       >
-        {error && <Typography sx={{ p: 2 }}>{error}</Typography>}
+        {error && <PlanView simulation={props.simulation} instances={props.instances}
+          objects={props.objects??[]} field={!!props.world} selected={props.selected}
+          follow={canFollow&&follow} onSelect={props.onSelect}/>}
+
       </Box>
     </Box>
   );
+}
+
+function LiveReadout({simulation,selected}:{simulation:LiveView;selected:string|null}) {
+  const [frame,record]=useState<SimulationFrame>();
+  useEffect(()=>{
+    let next=0;
+    return simulation.subscribe(value=>{
+      if(value.ms>=next || value.paused){record(value);next=value.ms+120;}
+    });
+  },[simulation]);
+  const pose=frame?.poses.find(row=>row.id===selected);
+  return <Stack direction="row" sx={{alignItems:'center',gap:1.5,flexWrap:'wrap',fontVariantNumeric:'tabular-nums',
+    fontSize:12.5,flex:1,color:'text.secondary'}}>
+    <Box component="span" sx={{fontWeight:600,color:frame?.paused?'warning.main':'primary.main'}}>
+      MuJoCo · {frame?frame.paused?'已暂停':(frame.ms/1000).toFixed(1)+' s':'正在加载'}
+    </Box>
+    {pose && <span aria-label="仿真位置">{'XYZ  '+pose.base.slice(0,3).map(x=>x.toFixed(3)).join('  ')+' m'}</span>}
+    {pose?.q && <Box component="span" sx={{color:pose.enabled?'success.main':'text.secondary'}}>
+      {pose.program?pose.initializing?'云台回中':pose.enabled?'电控已使能':'待解锁':'电控已停止'}
+    </Box>}
+  </Stack>;
 }

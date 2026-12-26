@@ -1,19 +1,29 @@
+import {DownloadGate} from './downloads/DownloadGate';
+import {motionModel,softwareGraphics} from './simulation/display';
+import {loadGLB} from './downloads/loadModel';
+import {downloads} from './downloads/library';
 import {displayMaterial} from "./robot-materials";
+import {armPoints} from './heavy-arm-drag';
 import {headPose,seat} from './heavy-head';
 import {useEffect,useRef,useState} from 'react';
-import {Box,Typography} from '@mui/material';
+import {Box,IconButton,Tooltip,Typography} from '@mui/material';
+import {Scan} from 'lucide-react';
 import * as T from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {baseOrigin} from './paired-arm';
 import type {Pose} from './arm-se3';
 
-type Props={attached?:boolean;paired?:number[][];side:number;actual:number[][];solution:number[];goal:Pose;mode:'translate'|'rotate';disabled:boolean;onMove:(pose:Pose)=>void};
+type Props={realtime?:boolean;children?:React.ReactNode;attached?:boolean;paired?:number[][];side:number;actual:number[][];solution:number[];goal:Pose;mode:'translate'|'rotate';disabled:boolean;onMove:(pose:Pose)=>void};
+const preview = '/assets/robots/heavy-teaching-1.0.7.glb';
 let model:Promise<T.Group>|undefined;
 function source(){
- return model??=new GLTFLoader().loadAsync('/assets/robots/heavy-teaching-1.0.7.glb')
-  .catch(()=>new GLTFLoader().loadAsync('/assets/robots/heavy-1.0.7.glb')).then(g=>g.scene);
+ if(!model){
+  const light = loadGLB(preview);
+  model=(downloads.enabled ? light : light.catch(()=>loadGLB('/assets/robots/heavy-1.0.7.glb'))).then(g=>g.scene);
+  model.catch(()=>{model=undefined;});
+ }
+ return model;
 }
 function joints(root:T.Object3D,side:number){
  return ['base','shoulder','elbow','wrist'].map(k=>root.getObjectByName('arm_'+(side?'right':'left')+'_'+k)!);
@@ -25,16 +35,24 @@ function setAngles(nodes:T.Object3D[],q:number[]){
  nodes[3].rotation.x=-q[3];
 }
 export default function ArmPoseScene(props:Props){
+ return <DownloadGate urls={[preview]} subject="机械臂示教">
+   <LocalArm {...props}/>
+   {props.children}
+ </DownloadGate>;
+}
+function LocalArm(props:Props){
  const host=useRef<HTMLDivElement>(null),latest=useRef(props),sync=useRef<()=>void>(()=>{});
  latest.current=props;
- const [error,setError]=useState(false);
+ const [error,setError]=useState(false),[planar,setPlanar]=useState(false);
+ const fit=useRef<()=>void>(()=>{});
  useEffect(()=>{
   const el=host.current!;
   let disposed=false,frame=0;
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(39,1,.01,50);
   scene.background=new T.Color(0xf2f1f7);
-  const renderer=new T.WebGLRenderer({antialias:true});
-  renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+  let renderer:T.WebGLRenderer;
+  try{renderer=new T.WebGLRenderer({antialias:!props.realtime});}catch{setPlanar(true);return;}
+  renderer.setPixelRatio(Math.min(devicePixelRatio,props.realtime&&softwareGraphics(renderer) ? .85 : 1.5));
   const canvas=renderer.domElement;canvas.setAttribute('aria-label','机械臂三维示教');
   canvas.style.cssText='display:block;width:100%;height:100%;touch-action:none';
   el.appendChild(canvas);
@@ -48,6 +66,11 @@ export default function ArmPoseScene(props:Props){
   camera.position.set(side?1.39:-1.39,.76,1.04);
   const orbit=new OrbitControls(camera,canvas);
   orbit.target.copy(origin).add(new T.Vector3(0,0,.045));
+  fit.current=()=>{
+   camera.position.set(side?1.39:-1.39,.76,1.04);
+   orbit.target.copy(origin).add(new T.Vector3(0,0,.045));
+   orbit.update();draw();
+  };
   orbit.minDistance=.25;orbit.maxDistance=4;orbit.update();orbit.addEventListener('change',draw);
   const observer=new ResizeObserver(()=>{
    if(!el.clientWidth||!el.clientHeight)return;
@@ -57,7 +80,9 @@ export default function ArmPoseScene(props:Props){
   observer.observe(el);
   const light=new T.DirectionalLight(0xffffff,2.6);light.position.set(-2,3,5);
   const grid=new T.GridHelper(4,40,0xb8b4c9,0xd9d6e2);grid.rotation.x=Math.PI/2;
-  scene.add(grid,light,new T.HemisphereLight(0xffffff,0xd1cce4,2.3));
+  const rim=new T.DirectionalLight(0xe4eaff,3.4);
+  rim.position.set(2,-2,2);
+  scene.add(grid,light,rim,new T.HemisphereLight(0xffffff,0xd1cce4,2.3));
   const goal=new T.Object3D();scene.add(goal);
   const tool=new TransformControls(camera,canvas);
   tool.setSize(.75);tool.attach(goal);scene.add(tool.getHelper());
@@ -104,7 +129,7 @@ export default function ArmPoseScene(props:Props){
    previews.forEach((nodes,i)=>{
     nodes[0].visible=false;
     live[i][0].traverse(n=>{if(n instanceof T.Mesh && n.material instanceof T.MeshStandardMaterial){
-     n.material.emissive.set(i===side?0x392a68:0);
+     n.material.emissive.set(i===side?0x443078:0);
      n.material.emissiveIntensity=.3;
     }});
    });
@@ -116,7 +141,7 @@ export default function ArmPoseScene(props:Props){
    });
    draw();
   };
-  source().then(src=>{
+  (props.realtime?motionModel(preview):source()).then(src=>{
    if(disposed)return;
    const robot=src.clone(true);robot.rotation.x+=Math.PI/2;
 
@@ -125,6 +150,10 @@ export default function ArmPoseScene(props:Props){
    robot.traverse(n=>{
     if(n instanceof T.Mesh && n.material instanceof T.MeshStandardMaterial){
      const material=displayMaterial(n.material,{source_kind:'webots_proto'});
+     // Keep the CAD links legible without an environment map.
+     material.metalness=Math.min(material.metalness,.3);
+     material.roughness=.48;
+     if(material.color.getHSL({h:0,s:0,l:0}).l < .025)material.color.lerp(new T.Color(0x676472),.4);
      n.material=material;
      materials.add(material);
     }
@@ -153,9 +182,32 @@ export default function ArmPoseScene(props:Props){
    ghost.dispose();reference.dispose();grid.dispose();marker.geometry.dispose();marker.material.dispose();
    renderer.dispose();canvas.remove();
   };
- },[]);
+ },[props.realtime]);
  useEffect(()=>sync.current());
  return <Box ref={host} sx={{position:'relative',width:'100%',height:'100%',minHeight:200,overflow:'hidden',borderRadius:1}}>
+  {planar?<ArmDiagram {...props}/>:<Tooltip title="复位视角"><IconButton size="small" aria-label="复位视角" onClick={()=>fit.current()}
+    sx={{position:'absolute',right:10,top:10,zIndex:1,bgcolor:'background.paper',borderRadius:'8px',
+      border:1,borderColor:'divider','&:hover':{bgcolor:'primary.light'}}}><Scan size={18}/></IconButton></Tooltip>}
   {error&&<Typography role="alert">三维模型加载失败</Typography>}
+ </Box>;
+}
+
+function ArmDiagram({actual,solution,side,goal}:Props) {
+ const path=(angles:number[],stroke:string,preview:boolean)=>{
+  const points=armPoints(angles).map(([y,z])=>[y*400,-z*400]);
+   return <g opacity={preview ? .65 : 1}>
+   <polyline points={points.map(p=>p.join(',')).join(' ')} stroke={stroke} fill="none"
+     strokeWidth="11" strokeLinecap="round" strokeLinejoin="round"/>
+   {points.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="7" stroke={stroke} strokeWidth="4" fill="white"/>)}
+  </g>;
+ };
+ return <Box sx={{height:'100%',bgcolor:'#f2f1f7'}}>
+  <svg width="100%" height="100%" viewBox="-320 -330 640 660" aria-label="机械臂侧视图">
+   {Array.from({length:15},(_,i)=>(i-7)*40).map(p=><path key={p} d={'M-300 '+p+'h600M'+p+' -300v600'} stroke="#ddd9e4"/>)}
+   {path(actual[side],'#514867',false)}
+   {path(solution,'#00a4aa',true)}
+   <circle cx={goal.p.y*400} cy={-(goal.p.z-.10215)*400} r="6" fill="#ffab32"/>
+   <text textAnchor="middle" y="248" fontSize="15" fill="#544e60">侧视图 · 可在右侧输入目标或微调关节</text>
+  </svg>
  </Box>;
 }

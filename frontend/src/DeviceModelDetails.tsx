@@ -1,4 +1,5 @@
 import {forwardRef,useEffect,useImperativeHandle,useState} from 'react';
+import {ProductImage,ProductDocument} from './downloads/PeerImage';
 import {Alert,Box,Chip,Link,LinearProgress,List,ListItemButton,Menu,MenuItem,Stack,Typography} from '@mui/material';
 import {request,type DeviceModel} from './api';
 import DeviceParameterForm from './DeviceParameterForm';
@@ -39,11 +40,11 @@ export default forwardRef<DeviceEditorHandle,Props>(function DeviceModelDetails(
    </>}
    {tab===3&&(product?<Stack spacing={3}>
     <Typography variant="subtitle1" sx={{fontWeight:600}}>{product.name}</Typography><Typography variant="body2" color="text.secondary">{product.manufacturer}</Typography>
-    <Box component="img" src={product.photo} alt={product.name+' 产品图'} draggable={false} sx={{width:'100%',maxHeight:300,objectFit:'contain',background:'#fff',borderRadius:2}}/>
+    <ProductImage url={product.photo} name={product.name+' 产品图'}/>
     {product.specifications&&<DeviceProductSpecifications product={product}/>}
     <PropertySection title="官方资料">
      <Link href={product.source} target="_blank" rel="noreferrer">{product.distributor?'产品页面 · '+product.distributor:'官方产品页面'}</Link><Link href={product.cad} target="_blank" rel="noreferrer">{product.distributor?'产品配套三维模型 · '+product.distributor:'官方三维模型来源'}</Link>
-     {product.documents?.map(document=><Link key={document.url} href={document.url} target="_blank" rel="noreferrer">{document.label}</Link>)}
+     {product.documents?.map(document=><ProductDocument key={document.url} url={document.url} label={document.label}/>)}
      {product.repository&&<Link href={product.repository} target="_blank" rel="noreferrer">厂家资料仓库</Link>}
     </PropertySection>
     {product.notes?.map(note=><Typography key={note} variant="body2" color="text.secondary">{note}</Typography>)}

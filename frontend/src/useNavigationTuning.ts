@@ -1,10 +1,12 @@
+import type {SimResponse} from './simulation/runtime';
+import {workspaceResponse} from './downloads/workspace';
 import {useEffect,useRef,useState} from 'react';
 import {useNotifications} from './notifications';
 import type {NavigationResult} from './navigation-view';
 import {activeNavigationStates,mppiDefaults,parseTuning,tuningDraft,type MppiConfig,type MppiDraft,type MppiKey} from './navigation-tuning';
 const sameConfig=(a:MppiConfig,b:MppiConfig)=>Object.keys(mppiDefaults).every(key=>a[key as MppiKey]===b[key as MppiKey]);
 
-export function useNavigationTuning(robot:string,value:NavigationResult|null,storageKey:string){
+export function useNavigationTuning(robot:string,value:NavigationResult|null,storageKey:string,transport:SimResponse=workspaceResponse){
  const notify=useNotifications(),plan=value?.available?value.snapshot?.planning:null;
  const [draft,setDraft]=useState<MppiDraft>(()=>tuningDraft(mppiDefaults));
  const [state,setState]=useState('下次导航使用'),[busy,setBusy]=useState(false);
@@ -63,7 +65,7 @@ export function useNavigationTuning(robot:string,value:NavigationResult|null,sto
   const requestToken=token,id=plan.mission_id!,controller=new AbortController(),deadline=setTimeout(()=>controller.abort(),5000);
   inflight.current=true;setBusy(true);setState('应用中');
   try{
-   const response=await fetch('/api/v1/robots/'+encodeURIComponent(robot)+'/navigation/mission',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({runtime_generation:value.runtime_generation,generation:snapshot.generation,source_epoch:snapshot.source_epoch??0,resets:snapshot.resets??0,enabled:true,expected_mission_id:id,expected_config_revision:revision.current?.id===id?revision.current.revision:plan.config_revision??0,route:plan.route,config:parsed.config})});
+   const response=await transport('/api/v1/robots/'+encodeURIComponent(robot)+'/navigation/mission',{method:'POST',headers:{'Content-Type':'application/json'},signal:controller.signal,body:JSON.stringify({runtime_generation:value.runtime_generation,generation:snapshot.generation,source_epoch:snapshot.source_epoch??0,resets:snapshot.resets??0,enabled:true,expected_mission_id:id,expected_config_revision:revision.current?.id===id?revision.current.revision:plan.config_revision??0,route:plan.route,config:parsed.config})});
    const reply=await response.json();if(!response.ok)throw Error(reply.message||'参数更新失败');
    if(identity.current!==requestToken)return;
    revision.current={id:reply.id,revision:reply.config_revision};lastAccepted.current={id:reply.id,revision:reply.config_revision,config:parsed.config};setState('等待规划器确认');

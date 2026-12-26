@@ -1,0 +1,7 @@
+/arena-agent
+/__pycache__/
+/config.json
+/*.pem
+/*.crt
+/*.key
+/*.test

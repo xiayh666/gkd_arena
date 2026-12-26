@@ -1,0 +1,16 @@
+{
+  "controllers": {
+    "infantry": "1.0.3",
+    "revisions": {
+      "heavy@1.0.6": "ae2fcd2172e49a2f",
+      "heavy@1.0.7": "62d44df22a55a98a",
+      "infantry@1.0.3": "8979d451deec9b8e"
+    },
+    "lidar": "fab8fa23d074d8c9"
+  },
+  "workers": {
+    "mujoco": "a160547ff4732c21880fbb762b526e6a8150d2c921f72b1673e0787112f32d18",
+    "navigation": "3d57848fc6b40a4aa31b1bf75d99062c0ebcbacf60fdda2216fa83f76fb22f2c",
+    "planner": "3a22ef2f5c82518ba20189bca6a41091f2d1e1a1825e9cc7984873fe7854f95d"
+  }
+}

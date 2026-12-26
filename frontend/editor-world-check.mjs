@@ -20,7 +20,7 @@ try{
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();
  async function pose(position,yaw){for(const [i,axis]of ['X','Y','Z'].entries())await page.getByLabel(axis+' 位置（米）',{exact:true}).fill(String(position[i]));await page.getByLabel('朝向（弧度）',{exact:true}).fill(String(yaw));}
  async function run(expected){
-  await page.getByRole('button',{name:'启动场景',exact:true}).click();
+  await page.getByRole('button',{name:'启动 Webots',exact:true}).click();
   await expect.poll(async()=>{const s=await api('status');if(s.scene.phase==='failed')throw Error(JSON.stringify(s.scene));return s.scene.phase;},{timeout:120000,intervals:[250,500]}).toBe('running');
   const status=await api('status');const generation=status.scene.robots[0].isolation.generation;
   const worldPath=path.join(root,'state',status.scene.id,generation,'webots/worlds/arena.wbt');
@@ -51,7 +51,7 @@ try{
   }
   report.runs.push({generation,revision:document.revision,world:document.document.world,prototype:proto,model_revision:model.model_revision,preview:model.visual.url,source_visual_bytes_preserved:true,separate_collision_bytes_verified:true,robots});
   await page.screenshot({path:path.join(root,`initial-world-${report.runs.length}.png`)});
-  await page.getByRole('button',{name:'停止场景',exact:true}).click();await expect.poll(async()=>(await api('status')).scene.phase,{timeout:10000}).toBe('stopped');
+  await page.getByRole('button',{name:'停止 Webots',exact:true}).click();await expect.poll(async()=>(await api('status')).scene.phase,{timeout:10000}).toBe('stopped');
  }
  const first={id:'infantry-1',position:[-3,-1,.02],yaw:.4};await pose(first.position,first.yaw);await run([first]);
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();const next={id:'infantry-1',position:[-2,-2,.02],yaw:-.7};await pose(next.position,next.yaw);

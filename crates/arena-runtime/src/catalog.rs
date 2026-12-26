@@ -59,7 +59,22 @@ pub struct Motor {
     pub bus: String,
     pub id: u32,
     pub joint: String,
+    #[serde(default)]
+    pub feedback: FeedbackOptions,
 }
+
+/// Only the wire address and feedback scaling are part of the monitor API.
+/// Keep actuator commands, calibration and controller options private.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct FeedbackOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position_range_rad: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub velocity_range_rad_s: Option<f32>,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Receiver {
     pub name: String,
@@ -151,6 +166,8 @@ impl Catalog {
                             bus: m.bus.clone(),
                             id: m.id.into(),
                             joint: m.joint.clone(),
+                            feedback: serde_json::from_value(m.protocol_config.clone())
+                                .unwrap_or_default(),
                         })
                         .collect(),
                     imus: d

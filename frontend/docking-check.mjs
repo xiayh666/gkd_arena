@@ -7,7 +7,7 @@ try {
  await page.getByRole('button',{name:/^debug/}).click();
  await page.getByRole('tab',{name:'场景视图',exact:true}).waitFor();
  assert.equal(await page.locator('.flexlayout__tab_toolbar_button-min').count(),1);
- await page.getByRole('tab',{name:'运行状态',exact:true}).click();
+ await page.getByRole('tab',{name:'控制台',exact:true}).click();
  assert.equal(await page.locator('.flexlayout__tab_toolbar_button-min').count(),0);
  await page.getByRole('tab',{name:'场景视图',exact:true}).click();
  const consoleTab=page.getByRole('tab',{name:'控制台',exact:true});

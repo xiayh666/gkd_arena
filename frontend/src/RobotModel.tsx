@@ -1,3 +1,7 @@
+import {resourceResponse} from './downloads/resources';
+import {useThumbnail} from './downloads/thumbnail';
+import {downloads, loadBinary} from './downloads/library';
+import {loadGLB} from './downloads/loadModel';
 import {displayMaterial,updateRobotColors} from "./robot-materials";
 import {createRobotSelectionOutline} from "./robot-selection-outline";
 import {Box as HeadIcon,Palette,Cpu,Radio,Camera,Video,Radar} from "lucide-react";
@@ -8,7 +12,6 @@ import { useEffect, useRef, useState } from "react";
 import { Box, ButtonBase, CircularProgress, Typography } from "@mui/material";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { VisualModel } from "./api";
 import {
@@ -27,13 +30,15 @@ const edgeCache = new Map<
 function loadEdges(url: string) {
   let promise = edgeCache.get(url);
   if (!promise) {
-    const base = url.replace(/\.glb$/, "-edges");
+    const base = url.split(/[?#]/)[0].replace(/\.glb$/, "-edges");
+    if (downloads.asset(url) && !downloads.asset(base + ".bin")) return Promise.resolve(null);
     promise = Promise.all([
-      fetch(base + ".bin").then((r) => {
-        if (!r.ok) throw Error("edges");
-        return r.arrayBuffer();
+      loadBinary(base + ".bin", data => data, async () => {
+        const response = await fetch(base + ".bin");
+        if (!response.ok) throw Error("edges");
+        return response.arrayBuffer();
       }),
-      fetch(base + ".json").then((r) => {
+      resourceResponse(base + ".json").then((r) => {
         if (!r.ok) throw Error("edges");
         return r.json();
       }),
@@ -50,7 +55,7 @@ const modelCache = new Map<
 function loadModel(url: string) {
   let promise = modelCache.get(url);
   if (!promise) {
-    promise = new GLTFLoader().loadAsync(url);
+    promise = loadGLB(url);
     modelCache.set(url, promise);
     promise.catch(() => modelCache.delete(url));
   }
@@ -83,6 +88,7 @@ interface Props {
   onMeshParts?: (groups:Record<string,string[]>,colors:Record<string,string>)=>void;
 }
 export default function RobotModel(props: Props) {
+  const poster=useThumbnail(props.visual);
   const host = useRef<HTMLDivElement>(null),
     current = useRef(props),
     renderRef = useRef<() => void>(() => {});
@@ -650,7 +656,7 @@ export default function RobotModel(props: Props) {
             </Box>
           </ButtonBase>
         ))}
-      {loading && props.visual?.poster && <Box component="img" draggable={false} onDragStart={event=>event.preventDefault()} src={props.visual.poster} alt="机器人预览" sx={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"contain",bgcolor:"background.default",pointerEvents:"none"}}/>}
+      {loading && poster && <Box component="img" draggable={false} onDragStart={event=>event.preventDefault()} src={poster} alt="机器人预览" sx={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"contain",bgcolor:"background.default",pointerEvents:"none"}}/>}
       {loading && (
         <CircularProgress
           aria-label="加载机器人模型"

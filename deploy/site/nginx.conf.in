@@ -1,0 +1,109 @@
+worker_processes 2;
+error_log stderr warn;
+pid @ROOT@/run/nginx.pid;
+events { worker_connections 1024; }
+http {
+    access_log off;
+    server_tokens off;
+    client_body_temp_path @ROOT@/run/body;
+    proxy_temp_path @ROOT@/run/proxy;
+    fastcgi_temp_path @ROOT@/run/fastcgi;
+    uwsgi_temp_path @ROOT@/run/uwsgi;
+    scgi_temp_path @ROOT@/run/scgi;
+
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        '' close;
+    }
+    map $http_origin $valid_origin {
+        default 0;
+        "https://@HOST@" 1;
+        "" 2;
+    }
+    map "$request_method:$valid_origin:$http_upgrade" $deny_request {
+        default 1;
+        ~^(GET|HEAD):2:$ 0;
+        ~^(GET|HEAD|POST|PUT|DELETE|PATCH|OPTIONS):1: 0;
+    }
+    map "$http_sec_fetch_site:$http_sec_fetch_mode" $outside {
+        default 0;
+        "cross-site:navigate" 0;
+        ~^cross-site: 1;
+    }
+    map $http_cf_connecting_ip $client_key {
+        "" $binary_remote_addr;
+        default $http_cf_connecting_ip;
+    }
+    map $uri $login_client {
+        default "";
+        ~^/api/account/(login|password)$ $client_key;
+    }
+    map $uri $signup_client {
+        default "";
+        /api/account/register $client_key;
+    }
+    map $uri $peer_client {
+        default "";
+        /api/account/peer $client_key;
+    }
+    # Only immutable, fingerprinted JS and CSS are reusable in the browser.
+    map "$status:$uri" $site_cache_policy {
+        default "private, no-store, no-transform";
+        ~^200:/site-app/arena- "private, no-store, no-transform";
+        ~^200:/site-ui/[a-zA-Z0-9_-]+\.(?:js|css)$ "public, max-age=31536000, immutable";
+        ~^200:/site-app/[a-zA-Z0-9_-]+\.(?:js|css)$ "private, max-age=31536000, immutable";
+    }
+    # The page uses WebAssembly for mesh simplification. MuJoCo's generated
+    # bindings and Pyodide additionally need dynamic JS inside their workers.
+    # Only those self-contained worker responses allow it, with fetch disabled.
+    map $uri $arena_script_policy {
+        default "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:";
+        ~^/site-app/arena-(?:mujoco|planner)-[a-zA-Z0-9_-]+\.js$ "default-src 'none'; script-src 'unsafe-eval'; worker-src 'self'";
+        ~^/site-app/arena-navigation-[a-zA-Z0-9_-]+\.js$ "default-src 'none'; script-src 'wasm-unsafe-eval'; worker-src 'self'";
+    }
+    limit_req_zone $client_key zone=site_client:2m rate=40r/s;
+    limit_req_zone $login_client zone=account_login:2m rate=12r/m;
+    limit_req_zone $signup_client zone=account_signup:2m rate=2r/m;
+    limit_req_zone $peer_client zone=account_peer:2m rate=30r/m;
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types application/json application/javascript text/javascript text/css;
+
+    server {
+        listen 127.0.0.1:17981 default_server;
+        server_name @HOST@;
+        if ($host != "@HOST@") { return 404; }
+        if ($http_x_forwarded_proto != "https") { return 308 https://@HOST@$request_uri; }
+        if ($deny_request) { return 403; }
+        if ($outside = 1) { return 403; }
+
+        limit_req zone=site_client burst=100 nodelay;
+        limit_req zone=account_login burst=10 nodelay;
+        limit_req zone=account_signup burst=4 nodelay;
+        limit_req zone=account_peer burst=8 nodelay;
+        limit_req_status 429;
+        client_max_body_size 32k;
+        add_header Cache-Control $site_cache_policy always;
+        add_header Strict-Transport-Security "max-age=86400" always;
+        add_header Referrer-Policy "same-origin" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; $arena_script_policy" always;
+        add_header Cross-Origin-Resource-Policy "same-origin" always;
+        # All public paths go through the account gateway. Never fail over
+        # directly to the unprivileged, loopback-only Compose listener.
+        location / {
+            proxy_pass http://127.0.0.1:17983;
+            proxy_http_version 1.1;
+            proxy_set_header Host @HOST@;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header Authorization "";
+            proxy_hide_header Cache-Control;
+            proxy_hide_header Expires;
+            proxy_read_timeout 3600s;
+            proxy_buffering off;
+        }
+    }
+}

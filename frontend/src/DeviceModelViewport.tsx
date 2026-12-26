@@ -1,12 +1,13 @@
+import {loadGLB} from './downloads/loadModel';
 import {useEffect,useRef,useState} from 'react';
 import {Box,CircularProgress,Typography} from '@mui/material';
 import * as T from 'three';
-import {GLTFLoader,type GLTF} from 'three/addons/loaders/GLTFLoader.js';
+import type {GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {createModelDisplayGround} from './model-display-ground';
 const cache=new Map<string,Promise<GLTF>>();
-function load(url:string){let pending=cache.get(url);if(!pending){pending=new GLTFLoader().loadAsync(url);cache.set(url,pending);pending.catch(()=>cache.delete(url));}return pending;}
+function load(url:string){let pending=cache.get(url);if(!pending){pending=loadGLB(url);cache.set(url,pending);pending.catch(()=>cache.delete(url));}return pending;}
 interface Props {url:string;onReady:()=>void;onError:(message:string)=>void}
 // A single live renderer supplies both directory frames and the detail/route camera flight.
 export default function DeviceModelViewport(props:Props){

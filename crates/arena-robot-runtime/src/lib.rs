@@ -1,5 +1,6 @@
 //! Linux robot environments and process supervision, independent of Webots and competition.
 mod can_feedback;
+pub mod can_monitor;
 mod contacts;
 mod devices;
 mod images;
@@ -36,9 +37,26 @@ use std::{
 };
 
 pub struct Shared {
+    can_monitors: BTreeMap<String, PathBuf>,
     pub electromagnet_diagnostics: BTreeMap<String, PathBuf>,
     pub status: RuntimeStatus,
     generation: String,
+}
+impl Shared {
+    pub fn can_monitor(&self, robot: &str, generation: &str) -> Option<PathBuf> {
+        if self.generation != generation
+            || !self.status.scene.robots.iter().any(|r| {
+                r.instance_id == robot
+                    && r.environment_running
+                    && r.isolation
+                        .as_ref()
+                        .is_some_and(|i| i.generation == generation)
+            })
+        {
+            return None;
+        }
+        self.can_monitors.get(robot).cloned()
+    }
 }
 pub type SharedStatus = Arc<Mutex<Shared>>;
 
@@ -69,6 +87,7 @@ pub struct SceneRuntime {
     lock: Option<File>,
     operation_id: Option<String>,
     world: Option<world::World>,
+    local_assets_only: bool,
 }
 impl SceneRuntime {
     pub fn new(config: LoadedPlatform, options: Options) -> Self {
@@ -90,6 +109,7 @@ impl SceneRuntime {
             options,
             shared: Arc::new(Mutex::new(Shared {
                 status,
+                can_monitors: BTreeMap::new(),
                 electromagnet_diagnostics: BTreeMap::new(),
                 generation: String::new(),
             })),
@@ -97,7 +117,13 @@ impl SceneRuntime {
             lock: None,
             operation_id: None,
             world: None,
+            local_assets_only: false,
         }
+    }
+
+    /// A desktop world and its controller use local files and Unix sockets.
+    pub fn use_local_assets_only(&mut self) {
+        self.local_assets_only = true;
     }
 
     pub fn configuration(&self) -> LoadedPlatform {
@@ -130,6 +156,12 @@ impl SceneRuntime {
     }
 
     pub fn start(&mut self) -> Result<()> {
+        self.start_cancellable(&AtomicBool::new(false))
+    }
+
+    /// Only the owning lifecycle task releases the worker handles and Webots.
+    pub fn start_cancellable(&mut self, cancel: &AtomicBool) -> Result<()> {
+        ensure!(!cancel.load(Ordering::Acquire), "scene startup cancelled");
         ensure!(
             self.workers.is_empty() && self.lock.is_none(),
             "scene already has active environments; stop it before starting again"
@@ -172,7 +204,7 @@ impl SceneRuntime {
             state.status.scene = self.config.status().scene;
             state.status.scene.phase = ScenePhase::Starting;
         }
-        let result = self.start_inner(&directory, &generation);
+        let result = self.start_inner(&directory, &generation, cancel);
         if let Err(error) = result {
             self.stop_workers();
             self.shared.lock().unwrap().status.scene.phase = ScenePhase::Failed;
@@ -192,7 +224,12 @@ impl SceneRuntime {
         Ok(())
     }
 
-    fn start_inner(&mut self, directory: &Path, generation: &str) -> Result<()> {
+    fn start_inner(
+        &mut self,
+        directory: &Path,
+        generation: &str,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
         if self.config.platform.webots.is_some() {
             self.world = Some(world::World::prepare(&self.config, directory)?);
             self.shared.lock().unwrap().electromagnet_diagnostics = self
@@ -206,6 +243,7 @@ impl SceneRuntime {
                 .collect();
         }
         for robot in &self.config.robots {
+            ensure!(!cancel.load(Ordering::Acquire), "scene startup cancelled");
             let policies = self
                 .config
                 .platform
@@ -217,6 +255,9 @@ impl SceneRuntime {
             secure_directory(&robot_dir)?;
             secure_directory(&robot_dir.join("work"))?;
             secure_directory(&robot_dir.join("logs"))?;
+            if !robot.definition.can_buses.is_empty() {
+                secure_directory(&robot_dir.join("observe"))?;
+            }
             let bootstrap = Bootstrap {
                 generation: generation.into(),
                 context: LogContext {
@@ -242,10 +283,22 @@ impl SceneRuntime {
                 self.shared.clone(),
                 policies,
             )?;
+            if !robot.definition.can_buses.is_empty() {
+                self.shared
+                    .lock()
+                    .unwrap()
+                    .can_monitors
+                    .insert(robot.instance.id.clone(), robot_dir.join("observe"));
+            }
             self.workers.insert(robot.instance.id.clone(), handle);
         }
+        ensure!(!cancel.load(Ordering::Acquire), "scene startup cancelled");
         if let Some(world) = &mut self.world {
-            world.start(self.shared.clone(), generation.into())?;
+            world.start(
+                self.shared.clone(),
+                generation.into(),
+                self.local_assets_only,
+            )?;
             let timeout = self
                 .config
                 .platform
@@ -255,6 +308,7 @@ impl SceneRuntime {
                 .startup_timeout_ms;
             let deadline = std::time::Instant::now() + Duration::from_millis(timeout);
             loop {
+                ensure!(!cancel.load(Ordering::Acquire), "scene startup cancelled");
                 let state = self.shared.lock().unwrap();
                 ensure!(
                     state.status.scene.phase != ScenePhase::Failed,
@@ -276,6 +330,7 @@ impl SceneRuntime {
         }
         // All devices/environments must be prepared before any robot's business program is started.
         for handle in self.workers.values_mut() {
+            ensure!(!cancel.load(Ordering::Acquire), "scene startup cancelled");
             handle.context.operation_id = self.operation_id.clone();
             handle.request(Action::StartAll)?;
         }
@@ -330,6 +385,7 @@ impl SceneRuntime {
     }
 
     fn stop_workers(&mut self) {
+        self.shared.lock().unwrap().can_monitors.clear();
         self.shared
             .lock()
             .unwrap()
@@ -555,6 +611,12 @@ impl Handle {
             .arg("--bind")
             .arg(directory.join("logs"))
             .arg("/logs");
+        if !bootstrap.definition.can_buses.is_empty() {
+            command
+                .arg("--bind")
+                .arg(directory.join("observe"))
+                .arg("/opt/arena/observe");
+        }
         // Explicit per-program opt-in; expose only the CUDA device nodes needed
         // by NVIDIA compute, never the host's entire /dev tree.
         if bootstrap.definition.programs.iter().any(|program| {

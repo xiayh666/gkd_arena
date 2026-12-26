@@ -1,3 +1,4 @@
+import {workspaceResponse} from './downloads/workspace';
 import {headGoal,headPose,seat} from './heavy-head';
 import {useEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Box,Button,Switch,Stack,Typography,Dialog,IconButton,ToggleButtonGroup,ToggleButton} from '@mui/material';
@@ -29,8 +30,8 @@ export function teachingFrame(run:TeachingRun,now:number,values:number[]){
  [0,1,4,8].forEach((channel,i)=>values[channel]=Math.round(command[i]*660/Math.PI));
 }
 type DampingState={enabled:boolean;kd:number;last:{speed:number;kd:number;flatMs?:number;std:number}|null};
-type Props={real?:boolean;robot:string;enabled:boolean;connected:boolean;side:number;choose:(n:number)=>void;gain:number;
- run:MutableRefObject<TeachingRun|null>;controls:ReactNode;close:()=>void;unlockUntil:()=>number};
+type Props={response?:typeof workspaceResponse;real?:boolean;robot:string;enabled:boolean;connected:boolean;side:number;choose:(n:number)=>void;gain:number;
+ run:MutableRefObject<TeachingRun|null>;controls:ReactNode;accessories?:ReactNode;close?:()=>void;unlockUntil:()=>number};
 const labels=['X','Y','Z','Rx','Ry','Rz'];
 const names=['基座','肩','肘','腕'];
 const axes=['base','shoulder','elbow','wrist'];
@@ -49,7 +50,7 @@ function NumberField({label,value,change,disabled,min,max}:{label:string;value:n
   onBlur={()=>setDraft(null)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
   sx={{width:'100%',minWidth:0,boxSizing:'border-box',border:1,borderColor:'divider',borderRadius:'6px',bgcolor:'background.paper',color:'text.primary',textAlign:'right',px:1,py:.8,font:'inherit',fontVariantNumeric:'tabular-nums','&:focus':{outline:2,outlineColor:'primary.main'}}}/>;
 }
-export default function ArmTeaching({real=false,robot,enabled,connected,side,choose,gain,run,controls,close,unlockUntil}:Props){
+export default function ArmTeaching({response=workspaceResponse,real=false,robot,enabled,connected,side,choose,gain,run,controls,accessories,close,unlockUntil}:Props){
  const lockRef=useRef<Pose|null>(null);
  const [lock,setLock]=useState<Pose|null>(null);
  const [pairPreview,setPairPreview]=useState<PairPath|null>(null);
@@ -124,11 +125,15 @@ export default function ArmTeaching({real=false,robot,enabled,connected,side,cho
  const stamp=useRef(0);
  const stop=(message='已停止')=>{run.current=null;setRunning(false);setStatus(message);};
  useEffect(()=>{
-  if(!enabled){setSample(null);return;}
+  if(!enabled){
+   setSample(null);setSimVelocity(null);
+   lockRef.current=null;setLock(null);setPairPreview(null);
+   return;
+  }
   let ended=false,timer=0;
   async function poll(){
    try{
-    const reply=await fetch(real?'/state':'/api/v1/robots/'+encodeURIComponent(robot)+'/arm-positions',{signal:AbortSignal.timeout(220)});
+    const reply=await (real ? fetch('/state',{signal:AbortSignal.timeout(220)}) : response('/api/v1/robots/'+encodeURIComponent(robot)+'/arm-positions',{signal:AbortSignal.timeout(220)}));
     const data=await reply.json();
     if(ended)return;
     if(real&&(!Array.isArray(data.joints)||data.joints.length!==4))throw Error();
@@ -192,7 +197,7 @@ export default function ArmTeaching({real=false,robot,enabled,connected,side,cho
   }
   void poll();
   return ()=>{ended=true;clearTimeout(timer);run.current=null;};
- },[robot,enabled,run,real]);
+ },[robot,enabled,run,real,response]);
  useEffect(()=>{if(running&&(!connected||!enabled||!run.current))stop();},[connected,enabled,running,sample]);
  const q=sample?.[side]??zero,actual=fk(q),goal=plan?.goal??actual;
  const pairedSolution=pairPreview?.points.at(-1)??run.current?.pair?.points.at(-1);
@@ -274,27 +279,44 @@ export default function ArmTeaching({real=false,robot,enabled,connected,side,cho
   setSample(null);
   void postReal('/stop').then(()=>setStatus('失能请求已发送')).catch(()=>setStatus('连接中断，请检查台架'));
  };
- const exit=()=>{if(real)disable();stop();close();};
- return <Dialog open onClose={exit} maxWidth="lg" fullWidth aria-label="机械臂示教" slotProps={{paper:{sx:{m:1.5,width:'calc(100% - 24px)',height:'min(800px,94vh)',maxHeight:'94vh'}}}}>
+ const exit=()=>{if(real)disable();stop();close?.();};
+ const editable=!locked && (!!sample || !real);
+ const actions=<Stack spacing={.75} className="teaching-actions">
+    <Typography variant="caption" color={preview?.hit?'warning.main':'text.secondary'} role="status">
+     {preview?.hit?'路径受阻 · 可能碰到'+preview.hit:status||(real?'真车左臂 · 关节限位直达':!sample?'仅预览 · 等待仿真反馈':calibrationPreview?'仿真标定 · 路径避碰已暂停':preview?(preview.path.length>1?'绕行 · 经过 1 个中间姿态':'直达 · 未检出干涉'):'仅检查本臂、另一臂和底盘')}
+    </Typography>
+    <Stack direction="row" spacing={1}>
+     <Button fullWidth variant="contained" disableElevation startIcon={<Play size={16}/>} disabled={busy||!!alignment||!enabled||!connected||locked||!sample||!plan||!reachable||!preview||!!preview.hit} onClick={execute}>{lock?"双臂同步执行":running&&!locked?"更新目标":"执行目标"}</Button>
+     <Button color="error" variant="outlined" sx={{minWidth:86,flexShrink:0,whiteSpace:'nowrap'}} disabled={!real&&!running} startIcon={<Square size={14}/>} onClick={()=>real?disable():stop()}>{real?"全轴失能":"停止"}</Button>
+    </Stack>
+ </Stack>;
+ const content=<>
   <Stack direction="row" sx={{alignItems:'center',gap:1.5,px:2,py:1,borderBottom:1,borderColor:'divider',flexWrap:'wrap'}}>
-   <Crosshair size={20}/><Typography variant="subtitle1" sx={{fontWeight:600}}>{real?'真车末端示教':'末端示教'}</Typography>
-   <ToggleButtonGroup size="small" exclusive value={side} disabled={running||real} onChange={(_,s)=>{if(s!==null){setPlan(null);setStatus('');choose(s);}}}>
+   {real ? <><Crosshair size={20}/><Typography variant="subtitle1" sx={{fontWeight:600}}>真车末端示教</Typography></> :
+    <Typography variant="body2" sx={{display:'flex',alignItems:'center',gap:.75,color:sample?'success.main':'text.secondary'}}>
+     <Crosshair size={16}/>{!sample?'离线预览':connected?'操控中':'实时反馈'}
+    </Typography>}
+   <ToggleButtonGroup aria-label="示教机械臂" size="small" exclusive value={side} disabled={running||real} onChange={(_,s)=>{if(s!==null){setPlan(null);setStatus('');choose(s);}}}>
     <ToggleButton value={0}>左臂</ToggleButton><ToggleButton value={1}>右臂</ToggleButton>
    </ToggleButtonGroup>
    <Box sx={{flex:1}}/>{controls}
-   <IconButton aria-label="退出示教" onClick={exit}><X size={18}/></IconButton>
+   {real&&<IconButton aria-label="退出示教" onClick={exit}><X size={18}/></IconButton>}
   </Stack>
-  <Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',md:'minmax(0,1fr) 360px'},flex:1,minHeight:0,overflow:'auto'}}>
+  <Box className={real?undefined:'teaching-grid'} sx={real?{display:'grid',gridTemplateColumns:{xs:'1fr',md:'minmax(0,1fr) 360px'},flex:1,minHeight:0,overflow:'auto'}:{}}>
    <Box sx={{p:1.5,minHeight:300,position:'relative'}}>
-    <ArmPoseScene attached={!!lock} paired={pairedSolution} side={side} mode={mode} actual={sample??[zero,zero]} goal={alignment?fk(aligned):goal} solution={alignment?aligned:solution} onMove={move} disabled={!sample||locked||!!alignment}/>
+    <ArmPoseScene realtime={response!==workspaceResponse} attached={!!lock} paired={pairedSolution} side={side} mode={mode} actual={sample??[zero,zero]} goal={alignment?fk(aligned):goal} solution={alignment?aligned:solution} onMove={move} disabled={!editable||!!alignment}>
     <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_,v)=>{if(v)setMode(v);}} sx={{position:'absolute',top:24,left:24,bgcolor:'background.paper'}}>
-     <ToggleButton value="translate"><Move3d size={16}/>　位置</ToggleButton><ToggleButton value="rotate"><Rotate3d size={16}/>　姿态</ToggleButton>
+     <ToggleButton value="translate" sx={{gap:.75}}><Move3d size={16}/>位置</ToggleButton>
+     <ToggleButton value="rotate" sx={{gap:.75}}><Rotate3d size={16}/>姿态</ToggleButton>
     </ToggleButtonGroup>
     <Box sx={{position:'absolute',bottom:26,left:26,fontSize:13,color:'text.secondary',pointerEvents:'none'}}>
-     {sample?'实心 · 当前　青色 · 解算　橙点 · 目标':'等待关节反馈'}
+     {real ? (sample?'实心 · 当前　青色 · 解算　橙点 · 目标':'等待关节反馈') :
+      <span className="pose-legend"><span>{sample?'当前':'参考'}</span><span>预览</span><span>目标</span></span>}
     </Box>
+    </ArmPoseScene>
    </Box>
-   <Stack spacing={1.6} sx={{p:2.2,overflow:{md:'auto'},borderLeft:1,borderColor:'divider'}}>
+   <Stack className={real?undefined:'teaching-settings'} sx={{minWidth:0,minHeight:0,borderLeft:1,borderColor:'divider'}}>
+    <Stack spacing={1.5} className={real?undefined:'teaching-scroll'} sx={{p:real?2.2:1.75,overflow:real?{md:'auto'}:undefined}}>
     {head&&relative&&<Box role="status" sx={{p:1,bgcolor:'action.selected',borderRadius:1}}>
      <Typography variant="subtitle2">双臂联动 · {side?'右':'左'}臂为目标参考</Typography>
      <Typography variant="body2">相对误差 {relative.mm.toFixed(2)} mm · {relative.degrees.toFixed(2)}°</Typography>
@@ -305,21 +327,21 @@ export default function ArmTeaching({real=false,robot,enabled,connected,side,cho
     </Box>}
     <Stack direction="row" sx={{alignItems:'center'}}>
      <Typography variant="subtitle2" sx={{flex:1}}>基座坐标系</Typography>
-     <Button size="small" startIcon={<RotateCcw size={15}/>} disabled={running} onClick={()=>{setPlan(null);setStatus('');}}>同步当前</Button>
+     <Button size="small" startIcon={<RotateCcw size={15}/>} disabled={running} onClick={()=>{setPlan(null);setStatus('');}}>{sample||real?'同步当前':'重置预览'}</Button>
     </Stack>
-    <Box sx={{display:'grid',alignItems:'center',gridTemplateColumns:'48px 1fr 1.2fr 28px',gap:1,fontSize:14,fontVariantNumeric:'tabular-nums'}}>
+    <Box sx={{display:'grid',alignItems:'center',gridTemplateColumns:'24px minmax(0,1fr) minmax(78px,1.2fr) 24px',gap:.75,fontSize:13,fontVariantNumeric:'tabular-nums'}}>
      <span/><Typography variant="caption" align="right">当前姿态</Typography><Typography variant="caption" align="right">末端目标</Typography><span/>
      {labels.map((label,i)=><Box key={label} sx={{display:'contents'}}>
       <span>{label}</span><Box sx={{textAlign:'right',color:'text.secondary'}}>{sample?current[i].toFixed(1):'—'}</Box>
-      <NumberField label={'目标'+label} value={values[i]} min={i<3?-1000:-180} max={i<3?1000:180} disabled={!sample||locked} change={v=>{const next=values.slice();next[i]=v;move(pose(next));}}/>
+      <NumberField label={'目标'+label} value={values[i]} min={i<3?-1000:-180} max={i<3?1000:180} disabled={!editable} change={v=>{const next=values.slice();next[i]=v;move(pose(next));}}/>
       <Typography variant="caption">{i<3?'mm':'°'}</Typography>
      </Box>)}
     </Box>
     <Box sx={{borderTop:1,borderColor:'divider',pt:1.4}}>
-     <Typography variant="body2" color={reachable?'text.secondary':'warning.main'}>{!sample?'等待反馈':!plan?'拖动坐标轴或输入目标':lock&&!pairedSolution?'等待双臂可行解':(reachable?'预计误差':'无法精确到达')+'　'+error.mm.toFixed(1)+' mm · '+error.degrees.toFixed(1)+'°'}</Typography>
+     <Typography variant="body2" color={reachable?'text.secondary':'warning.main'}>{real&&!sample?'等待反馈':!plan?'拖动坐标轴或输入目标':lock&&!pairedSolution?'等待双臂可行解':(reachable?'预计误差':'无法精确到达')+'　'+error.mm.toFixed(1)+' mm · '+error.degrees.toFixed(1)+'°'}</Typography>
      {plan&&!reachable&&<Button size="small" onClick={()=>setPlan({q:solution,goal:fk(solution)})}>采用预览姿态</Button>}
     </Box>
-    {side===0&&!lock&&<Stack spacing={1}>
+    {side===0&&!lock&&(sample||real)&&<Stack spacing={1}>
      <MotionLimit label="运动速度上限" path="/speed" unit="rad/s" min={.02} max={settings?.maxSpeed} value={settings?.speed} online={!!sample} local={real?undefined:updateSim}/>
      <MotionLimit label="加速度上限" path="/acceleration" unit="rad/s²" min={settings?.minAcceleration} max={settings?.maxAcceleration} value={settings?.acceleration} online={!!sample} local={real?undefined:updateSim}/>
      <Box>
@@ -455,8 +477,8 @@ export default function ArmTeaching({real=false,robot,enabled,connected,side,cho
     <Button size="small" sx={{justifyContent:'space-between'}} onClick={()=>setFine(!fine)} aria-expanded={fine} endIcon={fine?<ChevronUp size={16}/>:<ChevronDown size={16}/>}>关节微调</Button>
     {fine&&limits(side).map(([min,max],i)=><Box key={i} sx={{display:'grid',gridTemplateColumns:'36px 1fr 86px',gap:1,alignItems:'center',fontSize:13}}>
      <span>{names[i]}</span>
-     <input style={{minWidth:0,width:'100%',accentColor:'#6750a4'}} type="range" aria-label={names[i]+'角度'} min={min/rad} max={max/rad} step=".1" value={solution[i]/rad} disabled={locked||!sample} onChange={e=>adjust(i,+e.target.value)}/>
-     <NumberField label={names[i]+'微调'} min={min/rad} max={max/rad} value={solution[i]/rad} disabled={!sample||locked} change={v=>adjust(i,v)}/>
+     <input style={{minWidth:0,width:'100%',accentColor:'#6750a4'}} type="range" aria-label={names[i]+'角度'} min={min/rad} max={max/rad} step=".1" value={solution[i]/rad} disabled={!editable} onChange={e=>adjust(i,+e.target.value)}/>
+     <NumberField label={names[i]+'微调'} min={min/rad} max={max/rad} value={solution[i]/rad} disabled={!editable} change={v=>adjust(i,v)}/>
     </Box>)}
     {fine&&!real&&side===0&&sample&&<Box sx={{fontVariantNumeric:'tabular-nums'}}>
      <Typography variant="caption">仿真反馈 · 编码器按标定圈显示，单位 rad</Typography>
@@ -476,17 +498,14 @@ export default function ArmTeaching({real=false,robot,enabled,connected,side,cho
     </Box>}
     {!real&&side===1&&<Typography variant="caption">右臂沿用模型参数，未实测标定</Typography>}
     {fine&&side===0&&plan&&<Typography variant="caption">左臂编码器目标（标定圈，rad） {encoderTargets(solution).map((x,i)=>(i+1)+'号 '+x.toFixed(3)).join(' · ')}</Typography>}
-    <Box sx={{flex:1}}/>
-    <Typography variant="caption" color={preview?.hit?'warning.main':'text.secondary'} role="status">
-     {preview?.hit?'路径受阻 · 可能碰到'+preview.hit:status||(real?'真车左臂 · 关节限位直达':calibrationPreview?'仿真标定 · 路径避碰已暂停':preview?(preview.path.length>1?'绕行 · 经过 1 个中间姿态':'直达 · 未检出干涉'):'仅检查本臂、另一臂和底盘')}
-    </Typography>
-    <Stack direction="row" spacing={1}>
-     <Button fullWidth variant="contained" disableElevation startIcon={<Play size={16}/>} disabled={busy||!!alignment||!enabled||!connected||locked||!sample||!plan||!reachable||!preview||!!preview.hit} onClick={execute}>{lock?"双臂同步执行":running&&!locked?"更新目标":"执行目标"}</Button>
-     <Button color="error" variant="outlined" sx={{minWidth:90}} disabled={!real&&!running} startIcon={<Square size={14}/>} onClick={()=>real?disable():stop()}>{real?"全轴失能":"停止"}</Button>
+    {accessories}
+    {real&&actions}
     </Stack>
+    {!real&&actions}
    </Stack>
   </Box>
- </Dialog>;
+ </>;
+ return real ? <Dialog open onClose={exit} maxWidth="lg" fullWidth aria-label="机械臂示教" slotProps={{paper:{sx:{m:1.5,width:'calc(100% - 24px)',height:'min(800px,94vh)',maxHeight:'94vh'}}}}>{content}</Dialog> : content;
 }
 
 function MotionLimit({label,path,unit,min,max,value,online,local}:{

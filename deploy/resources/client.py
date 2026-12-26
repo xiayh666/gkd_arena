@@ -31,11 +31,14 @@ class Installer:
         self.packs = {p["id"]: p for p in catalog["packages"]}
         if catalog["schema"] != 1 or len(self.packs) != len(catalog["packages"]):
             raise ValueError("Invalid resource catalog")
+        self.previews = {}
         for pack in self.packs.values():
             for item in pack["files"]:
                 self.path(item)
                 if not re.fullmatch("[0-9a-f]{64}", item["sha256"]) or item["size"] < 0:
                     raise ValueError("Invalid resource metadata")
+                if item["path"].startswith("frontend/dist/"):
+                    self.previews[item["sha256"]] = item
         self.resolve(list(self.packs))
 
     def path(self, item):
@@ -193,7 +196,46 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def preview(self, digest):
+        # The browser can request only a known preview object, never a host path
+        # or a Webots mesh. This read does not enqueue a host installation.
+        item = installer.previews.get(digest)
+        if item is None:
+            return self.send_error(404)
+        try:
+            path = installer.path(item)
+            if installer.valid(path, item):
+                stream = path.open("rb")
+            elif installer.source:
+                stream = urlopen(f"{installer.source}/objects/{digest}", timeout=25)
+                if stream.status != 200 or stream.headers.get("Content-Length") != str(item["size"]):
+                    stream.close()
+                    return self.send_error(502)
+            else:
+                return self.send_error(404)
+        except (OSError, ValueError):
+            return self.send_error(502)
+        with stream:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("Content-Length", str(item["size"]))
+            self.end_headers()
+            try:
+                remaining = item["size"]
+                while remaining:
+                    data = stream.read(min(256 * 1024, remaining))
+                    if not data:
+                        break
+                    remaining -= len(data)
+                    self.wfile.write(data)
+            except OSError:
+                self.close_connection = True
+
     def do_GET(self):
+        match = re.fullmatch(r"/api/v1/resources/objects/([0-9a-f]{64})", self.path)
+        if match:
+            return self.preview(match[1])
         if self.path != "/api/v1/resources":
             return self.send_error(404)
         try:

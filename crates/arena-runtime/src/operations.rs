@@ -11,7 +11,7 @@ use std::{
     fmt,
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -88,7 +88,14 @@ struct Lease {
 }
 
 #[derive(Default)]
+struct Startup {
+    cancel: Arc<AtomicBool>,
+    stop: Option<String>,
+}
+
+#[derive(Default)]
 struct State {
+    startup: Option<Startup>,
     records: BTreeMap<String, Operation>,
     leases: BTreeMap<(String, String), Lease>,
     busy: bool,
@@ -443,6 +450,88 @@ impl Operations {
             .validate(key, &document)
             .map(|_| ())
     }
+    /// Editing a named project does not change the service's running project.
+    pub(crate) fn in_project<T>(
+        &self,
+        id: &str,
+        f: impl FnOnce(&crate::project::ProjectStore) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let store = lock(self.project_store()?);
+        if store.id() == id {
+            f(&store)
+        } else {
+            let sibling = store.sibling_project(id)?;
+            drop(store);
+            f(&sibling)
+        }
+    }
+
+    fn configure_scene(
+        &self,
+        config: LoadedPlatform,
+        key: String,
+        revision: String,
+        state: &mut State,
+    ) -> anyhow::Result<()> {
+        let catalog = crate::catalog::Catalog::from_config(&config);
+        let receivers = config
+            .robots
+            .iter()
+            .flat_map(|r| {
+                r.definition
+                    .hardware
+                    .iter()
+                    .flat_map(|h| h.remotes.iter())
+                    .map(|remote| (r.instance.id.clone(), remote.name.clone()))
+            })
+            .collect();
+        lock(&self.runtime).configure(config)?;
+        *lock(&self.catalog) = catalog;
+        *lock(&self.receivers) = receivers;
+        *lock(&self.loaded_scene) = (key, revision);
+        state.leases.clear();
+        Ok(())
+    }
+
+    /// Only declarative scene data crosses from the browser. Templates,
+    /// program commands, Webots paths and devices must all resolve locally.
+    pub(crate) fn prepare_desktop(
+        &self,
+        project: &str,
+        key: &str,
+        revision: &str,
+        document: &crate::project::Document,
+    ) -> anyhow::Result<()> {
+        let mut state = lock(&self.state);
+        ensure!(
+            !state.busy && !state.closing && !state.unavailable,
+            "runtime is busy or unavailable"
+        );
+        ensure!(
+            matches!(
+                self.status().scene.phase,
+                arena_core::ScenePhase::Configured | arena_core::ScenePhase::Stopped
+            ),
+            "stop the scene before starting another"
+        );
+        let mut store = lock(self.project_store()?);
+        let next = (store.id() != project)
+            .then(|| store.sibling_project(project))
+            .transpose()?;
+        let config = next.as_ref().unwrap_or(&store).validate(key, document)?;
+        ensure!(config.platform.webots.is_some(), "本机没有配置 Webots");
+        self.configure_scene(config, key.into(), revision.into(), &mut state)?;
+        lock(&self.runtime).use_local_assets_only();
+        if let Some(next) = next {
+            *store = next;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn active_catalog(&self) -> crate::catalog::Catalog {
+        lock(&self.catalog).clone()
+    }
+
     pub fn select_project(&self, id: &str) -> anyhow::Result<()> {
         let mut state = lock(&self.state);
         ensure!(
@@ -461,24 +550,8 @@ impl Operations {
         let initial = next.initial("");
         let document = next.document(&initial.0)?;
         let config = next.validate(&document.key, &document.document)?;
-        let catalog = crate::catalog::Catalog::from_config(&config);
-        let receivers = config
-            .robots
-            .iter()
-            .flat_map(|r| {
-                r.definition
-                    .hardware
-                    .iter()
-                    .flat_map(|h| h.remotes.iter())
-                    .map(|remote| (r.instance.id.clone(), remote.name.clone()))
-            })
-            .collect();
-        lock(&self.runtime).configure(config)?;
-        *lock(&self.catalog) = catalog;
-        *lock(&self.receivers) = receivers;
-        *lock(&self.loaded_scene) = (document.key, document.revision);
+        self.configure_scene(config, document.key, document.revision, &mut state)?;
         *store = next;
-        state.leases.clear();
         Ok(())
     }
 
@@ -506,24 +579,7 @@ impl Operations {
             "revision conflict: saved scene changed before loading"
         );
         let config = store.validate(key, &document.document)?;
-        let catalog = crate::catalog::Catalog::from_config(&config);
-        let receivers = config
-            .robots
-            .iter()
-            .flat_map(|r| {
-                r.definition
-                    .hardware
-                    .iter()
-                    .flat_map(|h| h.remotes.iter())
-                    .map(|remote| (r.instance.id.clone(), remote.name.clone()))
-            })
-            .collect();
-        lock(&self.runtime).configure(config)?;
-        *lock(&self.catalog) = catalog;
-        *lock(&self.receivers) = receivers;
-        *lock(&self.loaded_scene) = (key.into(), document.revision);
-        state.leases.clear();
-        Ok(())
+        self.configure_scene(config, key.into(), document.revision, &mut state)
     }
 
     pub fn navigation(&self, robot: &str) -> crate::navigation::View {
@@ -554,6 +610,44 @@ impl Operations {
             .ok_or(OperationError::UnknownOperation)
     }
 
+    fn record(&self, state: &mut State) -> Operation {
+        let id = format!(
+            "{}-{:020}",
+            self.generation,
+            self.next.fetch_add(1, Ordering::Relaxed)
+        );
+        let operation = Operation {
+            id: id.clone(),
+            state: OperationState::Queued,
+            message: None,
+        };
+        if state.records.len() >= 256
+            && let Some(oldest) = state.records.keys().next().cloned()
+        {
+            state.records.remove(&oldest);
+        }
+        state.records.insert(id.clone(), operation.clone());
+        operation
+    }
+
+    /// A stop during Webots initialization must not wait for device timeout.
+    /// Its operation finishes only when the owner has released the scene.
+    pub fn request_stop(&self) -> Result<Operation, OperationError> {
+        let mut state = lock(&self.state);
+        if let Some(startup) = &state.startup {
+            if let Some(id) = &startup.stop {
+                return Ok(state.records[id].clone());
+            }
+            let operation = self.record(&mut state);
+            let startup = state.startup.as_mut().unwrap();
+            startup.stop = Some(operation.id.clone());
+            startup.cancel.store(true, Ordering::Release);
+            return Ok(operation);
+        }
+        drop(state);
+        self.submit(Command::Stop)
+    }
+
     /// Requires an active Tokio runtime. Admission is serialized, not queued.
     pub fn submit(&self, command: Command) -> Result<Operation, OperationError> {
         let executor =
@@ -578,22 +672,16 @@ impl Operations {
         if state.busy {
             return Err(OperationError::Busy);
         }
-        let id = format!(
-            "{}-{:020}",
-            self.generation,
-            self.next.fetch_add(1, Ordering::Relaxed)
-        );
-        let operation = Operation {
-            id: id.clone(),
-            state: OperationState::Queued,
-            message: None,
+        let operation = self.record(&mut state);
+        let id = operation.id.clone();
+        let cancel = if matches!(command, Command::Start) {
+            let startup = Startup::default();
+            let cancel = startup.cancel.clone();
+            state.startup = Some(startup);
+            Some(cancel)
+        } else {
+            None
         };
-        if state.records.len() >= 256
-            && let Some(oldest) = state.records.keys().next().cloned()
-        {
-            state.records.remove(&oldest);
-        }
-        state.records.insert(id.clone(), operation.clone());
         state.leases.clear();
         state.busy = true;
         drop(state);
@@ -621,7 +709,7 @@ impl Operations {
                         prepared.and_then(|config| {
                             runtime.configure(config.clone())?;
                             *lock(&service.catalog)=crate::catalog::Catalog::from_config(&config);
-                            runtime.start()
+                            runtime.start_cancellable(cancel.as_deref().unwrap())
                         })
                     },
                     Command::Stop => {
@@ -654,7 +742,23 @@ impl Operations {
                     )
                 }
             };
-            let message = result.err().map(|error| format!("{error:#}"));
+            let mut message = result.err().map(|error| format!("{error:#}"));
+            let mut state = lock(&service.state);
+            if let Some(stop) = state.startup.take().and_then(|startup| startup.stop) {
+                state.records.get_mut(&stop).unwrap().state = OperationState::Running;
+                drop(state);
+                let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lock(&service.runtime).stop())).is_ok();
+                state = lock(&service.state);
+                state.unavailable |= !stopped;
+                let record = state.records.get_mut(&stop).unwrap();
+                if stopped {
+                    record.state = OperationState::Completed;
+                    message = Some("scene startup cancelled".into());
+                } else {
+                    record.state = OperationState::Failed;
+                    record.message = Some("scene cleanup failed".into());
+                }
+            }
             if let Some(error) = &message {
                 tracing::error!(%error, elapsed_ms = started.elapsed().as_millis() as u64, "operation failed");
             } else {
@@ -663,7 +767,6 @@ impl Operations {
                     "operation completed"
                 );
             }
-            let mut state = lock(&service.state);
             let record = state.records.get_mut(&id).unwrap();
             record.state = if message.is_none() {
                 OperationState::Completed
@@ -675,6 +778,23 @@ impl Operations {
             state.busy = false;
         });
         Ok(operation)
+    }
+
+    pub fn can_frames(
+        &self,
+        robot: &str,
+        generation: &str,
+        cursor: u64,
+    ) -> anyhow::Result<arena_robot_runtime::can_monitor::Batch> {
+        let path = lock(&self.shared)
+            .can_monitor(robot, generation)
+            .context("isolated CAN monitor not active")?;
+        let frames = arena_robot_runtime::can_monitor::read_batch(&path, cursor)?;
+        ensure!(
+            lock(&self.shared).can_monitor(robot, generation).is_some(),
+            "simulation changed during capture"
+        );
+        Ok(frames)
     }
 
     fn fresh_arm_diagnostics(&self, robot: &str) -> anyhow::Result<serde_json::Value> {
@@ -707,7 +827,10 @@ impl Operations {
                 let name = format!("arm_{side}_{joint}");
                 if let Some(position) = sample["joints"][&name]["position_rad"].as_f64() {
                     if let Some(velocity) = sample["joints"][&name]["velocity_rad_s"].as_f64() {
-                        positions.insert(format!("{name}_velocity_rad_s"), serde_json::json!(velocity));
+                        positions.insert(
+                            format!("{name}_velocity_rad_s"),
+                            serde_json::json!(velocity),
+                        );
                     }
                     positions.insert(name, serde_json::json!(position));
                 }
@@ -822,7 +945,11 @@ impl Operations {
     }
 
     pub fn begin_shutdown(&self) {
-        lock(&self.state).closing = true;
+        let mut state = lock(&self.state);
+        state.closing = true;
+        if let Some(startup) = &state.startup {
+            startup.cancel.store(true, Ordering::Release);
+        }
     }
 
     pub async fn shutdown(&self) -> anyhow::Result<()> {

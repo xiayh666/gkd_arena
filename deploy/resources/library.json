@@ -1,0 +1,125 @@
+{
+  "world": {
+    "name": "普通场地",
+    "version": "1.0.2",
+    "category": "场地",
+    "requires": [],
+    "icon": "map",
+    "tags": [
+      "场地",
+      "Webots"
+    ],
+    "description": "场地外观和碰撞模型，可单独下载或一起使用。",
+    "sources": [
+      "assets/simulation/*/assets/field/*",
+      "frontend/dist/assets/worlds/*"
+    ]
+  },
+  "devices": {
+    "name": "设备模型库",
+    "version": "1",
+    "category": "设备",
+    "requires": [],
+    "icon": "cpu",
+    "tags": [
+      "电机",
+      "DJI",
+      "达妙",
+      "瓴控"
+    ],
+    "description": "按电机型号查找三维模型，支持单独下载。",
+    "sources": [
+      "frontend/dist/assets/devices/*"
+    ]
+  },
+  "heavy": {
+    "name": "Heavy",
+    "version": "1.0.7",
+    "category": "机器人",
+    "requires": [
+      "devices"
+    ],
+    "icon": "bot",
+    "tags": [
+      "重装",
+      "机械臂",
+      "Webots"
+    ],
+    "description": "双臂重装整机、示教模型、外观件和碰撞体。",
+    "sources": [
+      "assets/robots/assembly27/{version}/*",
+      "frontend/dist/assets/robots/heavy*-{version}.glb",
+      "frontend/dist/assets/robots/heavy-teaching.glb"
+    ],
+    "series": "heavy"
+  },
+  "infantry": {
+    "name": "Infantry",
+    "version": "1.0.3",
+    "category": "机器人",
+    "requires": [
+      "devices"
+    ],
+    "icon": "bot",
+    "tags": [
+      "步兵",
+      "Webots",
+      "底盘"
+    ],
+    "description": "整机、边线数据和仿真部件，可按部位筛选。",
+    "sources": [
+      "assets/simulation/infantry/*/meshes/*",
+      "frontend/dist/assets/robots/infantry*"
+    ]
+  },
+  "heavy-legacy": {
+    "name": "Heavy",
+    "version": "1.0.6",
+    "category": "机器人",
+    "requires": [
+      "devices"
+    ],
+    "icon": "bot",
+    "tags": [
+      "重装",
+      "机械臂",
+      "Webots"
+    ],
+    "description": "用于旧版重装配置的整机、外观件和碰撞体。",
+    "sources": [
+      "assets/robots/assembly27/{version}/*",
+      "frontend/dist/assets/robots/heavy*-{version}.glb"
+    ],
+    "series": "heavy"
+  },
+  "variants": {
+    "name": "导入模型与装配方案",
+    "version": "1",
+    "category": "机器人",
+    "requires": [],
+    "icon": "boxes",
+    "tags": [
+      "装配",
+      "Webots"
+    ],
+    "description": "导入模型及不同装配方案的模型与边线数据。",
+    "sources": [
+      "frontend/dist/assets/robots/*"
+    ]
+  },
+  "obstacles": {
+    "name": "避障实验",
+    "version": "2",
+    "category": "实验",
+    "requires": [],
+    "icon": "flask",
+    "tags": [
+      "避障",
+      "点云"
+    ],
+    "description": "避障实验的点云和局部表面数据。",
+    "sources": [
+      "frontend/dist/experiments/*"
+    ]
+  }
+}

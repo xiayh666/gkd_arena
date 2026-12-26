@@ -160,7 +160,10 @@ impl Drop for DeviceRelay {
         }
     }
 }
-fn raw_can(name: &str, commands: Option<&std::collections::BTreeSet<u32>>) -> Result<OwnedFd> {
+pub(crate) fn raw_can(
+    name: &str,
+    commands: Option<&std::collections::BTreeSet<u32>>,
+) -> Result<OwnedFd> {
     let fd = unsafe {
         libc::socket(
             libc::PF_CAN,

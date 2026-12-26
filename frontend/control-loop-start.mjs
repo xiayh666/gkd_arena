@@ -41,7 +41,7 @@ try {
  await page.getByRole('button',{name:'a',exact:true}).click();
  await page.getByLabel('X 位置（米）',{exact:true}).fill(process.env.ARENA_CONTROL_X||'-2');
  await page.getByLabel('朝向（弧度）',{exact:true}).fill('0.2');
- await page.getByRole('button',{name:'启动场景',exact:true}).click();
+ await page.getByRole('button',{name:'启动 Webots',exact:true}).click();
  await expect.poll(async()=>{
   const s=await (await fetch(backend+'/api/v1/status')).json();
   if(s.scene.phase==='failed')throw Error(JSON.stringify(s.scene));

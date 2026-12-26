@@ -1,0 +1,1009 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Resource Store",
+    "version": "1.0.0",
+    "description": "只读资源库。链接以服务根地址为基准，download_url 已固定清单版本。文件大小单位为字节。"
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "paths": {
+    "/api/v1/resources": {
+      "get": {
+        "operationId": "listResources",
+        "summary": "检索资源包和匹配的文件",
+        "parameters": [
+          { "$ref": "#/components/parameters/resource" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/q" },
+          { "$ref": "#/components/parameters/category" },
+          { "$ref": "#/components/parameters/tag" },
+          { "$ref": "#/components/parameters/group" },
+          { "$ref": "#/components/parameters/format" },
+          { "$ref": "#/components/parameters/sort" },
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ResourceList" }
+              }
+            }
+          },
+          "400": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "服务暂不可用或并发传输已满"
+          }
+        }
+      }
+    },
+    "/api/v1/files": {
+      "get": {
+        "operationId": "listFiles",
+        "summary": "跨资源包查找文件",
+        "parameters": [
+          { "$ref": "#/components/parameters/resource" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/q" },
+          { "$ref": "#/components/parameters/category" },
+          { "$ref": "#/components/parameters/tag" },
+          { "$ref": "#/components/parameters/group" },
+          { "$ref": "#/components/parameters/format" },
+          { "$ref": "#/components/parameters/sort" },
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/FileList" }
+              }
+            }
+          },
+          "400": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "服务暂不可用或并发传输已满"
+          }
+        }
+      }
+    },
+    "/api/v1/resources/{id}": {
+      "get": {
+        "operationId": "getResource",
+        "summary": "查询单个资源包",
+        "parameters": [
+          { "$ref": "#/components/parameters/id" },
+          { "$ref": "#/components/parameters/revision" }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ResourceDetail" }
+              }
+            }
+          },
+          "400": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "服务暂不可用或并发传输已满"
+          }
+        }
+      }
+    },
+    "/api/v1/resources/{id}/files": {
+      "get": {
+        "operationId": "listResourceFiles",
+        "summary": "查找资源包中的文件",
+        "parameters": [
+          { "$ref": "#/components/parameters/id" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/q" },
+          { "$ref": "#/components/parameters/category" },
+          { "$ref": "#/components/parameters/tag" },
+          { "$ref": "#/components/parameters/group" },
+          { "$ref": "#/components/parameters/format" },
+          { "$ref": "#/components/parameters/sort" },
+          { "$ref": "#/components/parameters/limit" },
+          { "$ref": "#/components/parameters/offset" }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/FileList" }
+              }
+            }
+          },
+          "400": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "服务暂不可用或并发传输已满"
+          }
+        }
+      }
+    },
+    "/api/v1/resources/{id}/files/{filename}": {
+      "get": {
+        "operationId": "downloadFile",
+        "summary": "单文件下载",
+        "parameters": [
+          { "$ref": "#/components/parameters/id" },
+          { "$ref": "#/components/parameters/filename" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/range" }
+        ],
+        "responses": {
+          "200": {
+            "description": "下载文件",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "按字节范围返回",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "内容未变更"
+          },
+          "400": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "416": {
+            "description": "范围无效"
+          },
+          "503": {
+            "description": "服务暂不可用或并发传输已满"
+          }
+        }
+      },
+      "head": {
+        "operationId": "downloadFileHeaders",
+        "summary": "检查下载响应头",
+        "parameters": [
+          { "$ref": "#/components/parameters/id" },
+          { "$ref": "#/components/parameters/filename" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/range" }
+        ],
+        "responses": {
+          "200": {
+            "description": "下载响应头"
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/resources/{id}/download": {
+      "get": {
+        "operationId": "downloadResource",
+        "summary": "下载资源包",
+        "parameters": [
+          { "$ref": "#/components/parameters/id" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/deps" }
+        ],
+        "responses": {
+          "200": {
+            "description": "下载文件",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "服务暂不可用或并发传输已满"
+          }
+        }
+      },
+      "head": {
+        "operationId": "downloadResourceHeaders",
+        "summary": "检查下载响应头",
+        "parameters": [
+          { "$ref": "#/components/parameters/id" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/deps" }
+        ],
+        "responses": {
+          "200": {
+            "description": "下载响应头"
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/download": {
+      "get": {
+        "operationId": "downloadSelection",
+        "summary": "批量下载资源包",
+        "parameters": [
+          { "$ref": "#/components/parameters/selection" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/deps" }
+        ],
+        "responses": {
+          "200": {
+            "description": "下载文件",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "服务暂不可用或并发传输已满"
+          }
+        }
+      },
+      "head": {
+        "operationId": "downloadSelectionHeaders",
+        "summary": "检查下载响应头",
+        "parameters": [
+          { "$ref": "#/components/parameters/selection" },
+          { "$ref": "#/components/parameters/revision" },
+          { "$ref": "#/components/parameters/deps" }
+        ],
+        "responses": {
+          "200": {
+            "description": "下载响应头"
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/index.json": {
+      "get": {
+        "operationId": "downloadIndex",
+        "summary": "导出资源包和文件索引",
+        "parameters": [
+          { "$ref": "#/components/parameters/revision" }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Index" }
+              }
+            }
+          },
+          "400": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "404": {
+            "description": "无效查询参数或资源不存在",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Error" }
+              }
+            }
+          },
+          "503": {
+            "description": "服务暂不可用或并发传输已满"
+          }
+        }
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "查询运行状态和历史清单版本",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "查询成功",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Status" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string" }
+      },
+      "filename": {
+        "name": "filename",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string" }
+      },
+      "revision": {
+        "name": "revision",
+        "in": "query",
+        "description": "锁定清单版本，省略时使用当前版本",
+        "schema": { "type": "string" }
+      },
+      "resource": {
+        "name": "resource",
+        "in": "query",
+        "description": "仅查找指定资源 ID",
+        "schema": { "type": "string" }
+      },
+      "selection": {
+        "name": "resource",
+        "in": "query",
+        "description": "资源 ID，可重复。每个资源包只会写入一次。",
+        "schema": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "maxItems": 100
+        },
+        "required": true,
+        "style": "form",
+        "explode": true
+      },
+      "q": {
+        "name": "q",
+        "in": "query",
+        "description": "按名称、版本、型号或文件名搜索，空格分隔的词须同时命中，最多 24 个词。",
+        "schema": {
+          "type": "string",
+          "maxLength": 120
+        }
+      },
+      "category": {
+        "name": "category",
+        "in": "query",
+        "description": "类别，多个取并集",
+        "schema": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "style": "form",
+        "explode": true
+      },
+      "tag": {
+        "name": "tag",
+        "in": "query",
+        "description": "标签，多个取交集",
+        "schema": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "style": "form",
+        "explode": true
+      },
+      "format": {
+        "name": "format",
+        "in": "query",
+        "description": "文件格式，忽略大小写，多个取并集",
+        "schema": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "style": "form",
+        "explode": true
+      },
+      "group": {
+        "name": "group",
+        "in": "query",
+        "description": "部件或文件分组，多个取并集",
+        "schema": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "style": "form",
+        "explode": true
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "每页条数",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        }
+      },
+      "offset": {
+        "name": "offset",
+        "in": "query",
+        "description": "跳过的记录数",
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 0
+        }
+      },
+      "sort": {
+        "name": "sort",
+        "in": "query",
+        "description": "按名称或字节数排序",
+        "schema": {
+          "type": "string",
+          "enum": [
+            "default",
+            "name",
+            "size",
+            "-size"
+          ],
+          "default": "default"
+        }
+      },
+      "deps": {
+        "name": "deps",
+        "in": "query",
+        "description": "是否包含所选资源的全部依赖",
+        "schema": {
+          "type": "integer",
+          "enum": [
+            0,
+            1
+          ],
+          "default": 0
+        }
+      },
+      "range": {
+        "in": "header",
+        "name": "Range",
+        "description": "单文件断点续传，例如 bytes=1024-",
+        "schema": { "type": "string" }
+      }
+    },
+    "schemas": {
+      "File": {
+        "type": "object",
+        "required": [
+          "name",
+          "filename",
+          "format",
+          "group",
+          "resource",
+          "resource_name",
+          "version",
+          "size",
+          "sha256",
+          "download_url"
+        ],
+        "properties": {
+          "name": { "type": "string" },
+          "filename": { "type": "string" },
+          "format": { "type": "string" },
+          "group": { "type": "string" },
+          "resource": { "type": "string" },
+          "resource_name": { "type": "string" },
+          "version": { "type": "string" },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "download_url": { "type": "string" }
+        }
+      },
+      "Resource": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "series",
+          "category",
+          "description",
+          "icon",
+          "tags",
+          "formats",
+          "requires",
+          "file_count",
+          "size",
+          "url",
+          "files_url",
+          "download_url"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "version": { "type": "string" },
+          "series": { "type": "string" },
+          "category": { "type": "string" },
+          "description": { "type": "string" },
+          "icon": { "type": "string" },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "formats": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "requires": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "file_count": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "url": { "type": "string" },
+          "files_url": { "type": "string" },
+          "download_url": { "type": "string" },
+          "match": { "$ref": "#/components/schemas/File" }
+        }
+      },
+      "Revision": {
+        "type": "object",
+        "required": [
+          "id",
+          "published",
+          "packages"
+        ],
+        "properties": {
+          "id": { "type": "string" },
+          "published": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "packages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "required": [
+          "state",
+          "current",
+          "started",
+          "revisions",
+          "objects",
+          "unavailable",
+          "bytes",
+          "disk",
+          "active",
+          "limit",
+          "downloads",
+          "sent"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "empty",
+              "degraded"
+            ]
+          },
+          "current": { "type": "string" },
+          "started": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revisions": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Revision" }
+          },
+          "objects": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unavailable": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "disk": {
+            "type": "object",
+            "required": [
+              "total",
+              "available",
+              "reserve"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "available": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "reserve": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          },
+          "active": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "downloads": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "sent": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "status",
+              "message"
+            ],
+            "properties": {
+              "status": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "message": { "type": "string" }
+            }
+          }
+        }
+      },
+      "ResourceList": {
+        "type": "object",
+        "required": [
+          "revision",
+          "total",
+          "limit",
+          "offset",
+          "items",
+          "facets",
+          "summary"
+        ],
+        "properties": {
+          "revision": { "type": "string" },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Resource" }
+          },
+          "facets": {
+            "type": "object",
+            "required": [
+              "categories",
+              "tags",
+              "formats"
+            ],
+            "properties": {
+              "categories": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "tags": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "formats": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          },
+          "summary": {
+            "type": "object",
+            "required": [
+              "resources",
+              "files",
+              "bytes"
+            ],
+            "properties": {
+              "resources": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "files": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              },
+              "bytes": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      },
+      "FileList": {
+        "type": "object",
+        "required": [
+          "revision",
+          "total",
+          "limit",
+          "offset",
+          "items",
+          "facets"
+        ],
+        "properties": {
+          "revision": { "type": "string" },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/File" }
+          },
+          "facets": {
+            "type": "object",
+            "required": [
+              "groups",
+              "formats"
+            ],
+            "properties": {
+              "groups": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "formats": {
+                "type": "array",
+                "items": { "type": "string" }
+              }
+            }
+          }
+        }
+      },
+      "ResourceDetail": {
+        "type": "object",
+        "required": [
+          "revision",
+          "item"
+        ],
+        "properties": {
+          "revision": { "type": "string" },
+          "item": { "$ref": "#/components/schemas/Resource" }
+        }
+      },
+      "Index": {
+        "type": "object",
+        "required": [
+          "revision",
+          "resources",
+          "files"
+        ],
+        "properties": {
+          "revision": { "type": "string" },
+          "resources": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Resource" }
+          },
+          "files": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": { "$ref": "#/components/schemas/File" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+#!/bin/sh
+export PYTHONPATH=/opt/arena-addons/experiment-python
+export LD_LIBRARY_PATH=/opt/arena-addons/cad-lib
+export MKL_NUM_THREADS=2
+export PYTHONNOUSERSITE=1
+exec /usr/bin/python3 -B "$@"

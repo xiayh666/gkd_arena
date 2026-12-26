@@ -148,6 +148,9 @@ impl Worker {
             ptys.push(master);
             drop(slave_fd); // Let the relay detect an unopened or disconnected consumer via POLLHUP.
         }
+        // Capture is opened only when queried and only after all namespace
+        // checks and local vcan setup above have succeeded.
+        crate::can_monitor::start(bootstrap.definition.can_buses.clone());
         let sensors = bootstrap
             .device_link
             .as_ref()

@@ -17,11 +17,13 @@ try{
  await page.screenshot({path:'/tmp/arena-heavy-projects.png'});
  await page.getByRole('button',{name:'heavy',exact:true}).click();
  await expect(page).toHaveURL(/\/projects\/heavy$/);
+ if ((await get('project')).id !== 'heavy')
+  await page.getByRole('button',{name:'切换仿真到 heavy',exact:true}).click();
  await expect.poll(async()=>(await get('project')).id).toBe('heavy');
  const heavy=await get('project');assert.equal(heavy.scenes.length,1);assert.equal(heavy.templates.find(t=>t.key==='heavy').version,'1.0.2');
  assert.equal((await get('status')).scene.id,'heavy-ordinary');
  const scene=await get('project/scenes/ordinary');assert.equal(scene.document.robots[0].id,'heavy-1');assert(scene.document.robots[0].programs.includes('heavyctrl'));
- await expect(page.getByRole('button',{name:'启动场景',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'启动 Webots',exact:true})).toBeVisible();
  await expect(page.getByLabel('三维场景画布',{exact:true})).toHaveAttribute('data-ready','true');
  const canvas=page.getByLabel('三维场景画布',{exact:true});
  await expect(canvas).toHaveAttribute('data-model-source','/assets/robots/assembly27.glb');
@@ -32,7 +34,7 @@ try{
  const response=await fetch(base+'/api/v1/projects/infantry/load',{method:'POST'});assert(response.ok,await response.text());
  assert.deepEqual(await get('project/scenes/ordinary'),before);
  const restore=await fetch(base+'/api/v1/projects/heavy/load',{method:'POST'});assert(restore.ok,await restore.text());
- await page.reload();await expect(page).toHaveURL(/\/projects\/heavy$/);await expect(page.getByRole('button',{name:'启动场景',exact:true})).toBeVisible();
+ await page.reload();await expect(page).toHaveURL(/\/projects\/heavy$/);await expect(page.getByRole('button',{name:'启动 Webots',exact:true})).toBeVisible();
  assert.deepEqual(report.errors,[]);Object.assign(report,{passed:true,separateProjects:true,infantryUnchanged:true,heavySceneReady:true,physicsStarted:false});
  console.log(JSON.stringify(report));
 }finally{await browser.close();await writeFile('/tmp/arena-heavy-project-verification.json',JSON.stringify(report,null,2)+'\n');}

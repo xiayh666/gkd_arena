@@ -1,0 +1,12 @@
+/store/
+/resource-store
+/dist/
+.env
+/inbox/
+/*.tar.gz
+/*.tar.gz.sha256
+__pycache__/
+/web/node_modules/
+/web/test-results/
+/web/playwright-report/
+/internal/web/static/

@@ -1,6 +1,7 @@
 import type {MppiConfig} from './navigation-tuning';
 export interface NavigationGrid {resolution:number;origin:[number,number];width:number;height:number;data:number[]}
 export interface NavigationSnapshot {
+ planner_ready?:boolean;planner_error?:string|null;localization_ready?:boolean;returns?:number;
  schema_version:number;state:string;generation:number[]|null;sequence:number|null;time_ns:number|null;
  position_m:[number,number,number]|null;orientation_xyzw:[number,number,number,number]|null;
  resets?:number;source_epoch?:number;denoise?:NavigationDenoise|null;
@@ -8,6 +9,7 @@ export interface NavigationSnapshot {
  grid:NavigationGrid|null;pointcloud:[number,number,number][];trajectory:[number,number,number][];
 }
 export interface LocalPlanning {
+ controller?:'mppi'|'astar';
  inflation_cost_grid?:NavigationGrid|null;
  route_chart?:{route:[number,number][];half_width:number;quads:[number,number][][]}|null;
  path_source?:'route'|'astar'|'astar_cached'|null;fallback_reason?:string|null;fallback_state?:string|null;

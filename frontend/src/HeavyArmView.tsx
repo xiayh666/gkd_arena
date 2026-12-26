@@ -1,3 +1,4 @@
+import {workspaceResponse} from './downloads/workspace';
 import {Box,Stack,Typography} from '@mui/material';
 import {useEffect,useId,useRef,useState,type PointerEvent,type MutableRefObject} from 'react';
 
@@ -21,7 +22,7 @@ export default function HeavyArmView({robot,side,enabled,connected,tool,drag}:Pr
   let stopped=false,timer=0;
   const poll=async()=>{
    try{
-    const r=await fetch('/api/v1/robots/'+encodeURIComponent(robot)+'/arm-positions',{signal:AbortSignal.timeout(240)});
+    const r=await workspaceResponse('/api/v1/robots/'+encodeURIComponent(robot)+'/arm-positions',{signal:AbortSignal.timeout(240)});
     const sample=await r.json();
     const q=['base','shoulder','elbow','wrist'].map(j=>sample['arm_'+(side?'right':'left')+'_'+j]);
     if(!stopped){received.current=performance.now();setAngles(r.ok&&q.every(Number.isFinite)?q:null);}

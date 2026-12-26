@@ -224,6 +224,11 @@ impl World {
             nodes.push_str(&format!("\nDEF {} {prototype_name} {{\n translation {x} {y} {z}\n rotation 0 0 1 {}\n name {}\n controller \"arena-webots\"\n controllerArgs [ {} ]\n{supervisor}}}\n",
                 crate::contacts::instance_def(&robot.instance.id), robot.instance.yaw_rad, serde_json::to_string(&robot.instance.id)?, serde_json::to_string(&settings_path.to_string_lossy())?));
         }
+        let omit_visuals = world.settings.headless
+            && config.robots.len() == 1
+            && std::env::var_os("ARENA_WEBOTS_OMIT_VISUALS").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+            && crate::visual_batches::sensor_free(&text);
         let mut declarations = String::new();
         let mut paths = BTreeSet::new();
         for path in prototypes.values() {
@@ -234,6 +239,7 @@ impl World {
                         .directory
                         .join("visuals")
                         .join(paths.len().to_string()),
+                    omit_visuals,
                 )?;
                 declarations.push_str(&format!(
                     "EXTERNPROTO {}\n",
@@ -250,8 +256,17 @@ impl World {
         std::fs::write(worlds.join("arena.wbt"), text)?;
         Ok(world)
     }
-    pub fn start(&mut self, shared: SharedStatus, generation: String) -> Result<()> {
+    pub fn start(
+        &mut self,
+        shared: SharedStatus,
+        generation: String,
+        local_assets_only: bool,
+    ) -> Result<()> {
         let mut command = Command::new("/usr/bin/bwrap");
+        if local_assets_only {
+            // Do not block desktop startup on external asset downloads.
+            command.arg("--unshare-net");
+        }
         command
             .args(["--unshare-user", "--uid"])
             .arg(unsafe { libc::geteuid() }.to_string())

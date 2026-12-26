@@ -1,0 +1,16 @@
+[Unit]
+Description=GKD Arena simulation stack
+After=resource-store.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/newgrp docker -c "%h/services/arena/bin/compose up --detach --no-build --pull never --wait --wait-timeout 160"
+ExecStop=/usr/bin/newgrp docker -c "%h/services/arena/bin/compose down --timeout 55"
+TimeoutStartSec=240
+TimeoutStopSec=120
+Restart=on-failure
+RestartSec=20s
+
+[Install]
+WantedBy=default.target

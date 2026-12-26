@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+if [ "${1:-}" = "desktop" ]; then
+    shift
+    exec python3 tools/launcher/desktop.py "$@"
+fi
 if [ "${1:-}" = "up" ]; then
     shift
     exec ./start.sh "$@"

@@ -1,7 +1,10 @@
+import {workspaceResponse} from './downloads/workspace';
 export interface Program {
   id: string;
   phase: string;
   restart_count: number;
+  last_exit_code?: number | null;
+  scheduling?: {degraded_reason?: string | null} | null;
   error: string | null;
 }
 export interface Robot {
@@ -12,9 +15,10 @@ export interface Robot {
   devices_ready: boolean;
   programs: Program[];
   failure: string | null;
-  isolation?: { can_buses: string[]; serial_ports: string[] } | null;
+  isolation?: { generation?:string; can_buses: string[]; serial_ports: string[] } | null;
 }
 export interface Status {
+  capabilities?: string[];
   scene: {
     id: string;
     phase: string;
@@ -29,7 +33,7 @@ export interface Operation {
   message?: string;
 }
 export async function request<T>(path: string, method = "GET"): Promise<T> {
-  const response = await fetch("/api/v1/" + path, {
+  const response = await workspaceResponse("/api/v1/" + path, {
     method,
     cache: "no-store",
     signal: AbortSignal.timeout(10000),
@@ -40,6 +44,7 @@ export async function request<T>(path: string, method = "GET"): Promise<T> {
   return body;
 }
 export const phase: Record<string, string> = {
+  unknown: "未知",
   configured: "已配置",
   starting: "启动中",
   software_running: "软件运行中",
@@ -104,6 +109,7 @@ export interface Definition {
     bus: string;
     id: number;
     joint: string;
+    feedback?: {master_id?:number;position_range_rad?:number;velocity_range_rad_s?:number};
   }[];
   imus: { name: string; serial_port: string }[];
   remotes: { name: string; serial_port: string }[];
@@ -160,7 +166,7 @@ export async function write<T>(
   body: unknown,
   method = "POST",
 ): Promise<T> {
-  const response = await fetch("/api/v1/" + path, {
+  const response = await workspaceResponse("/api/v1/" + path, {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

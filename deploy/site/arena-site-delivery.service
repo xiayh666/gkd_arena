@@ -1,0 +1,18 @@
+[Unit]
+Description=Restricted SSH receiver for Arena GitHub Actions
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/services/arena
+UMask=0077
+ExecStartPre=/usr/bin/sshd -t -f %h/services/arena/delivery/sshd_config
+ExecStart=/usr/bin/sshd -D -e -f %h/services/arena/delivery/sshd_config
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+MemoryMax=256M
+TasksMax=48
+
+[Install]
+WantedBy=default.target

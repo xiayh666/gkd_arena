@@ -1,0 +1,30 @@
+[Unit]
+Description=GKD Arena vehicle agent
+Wants=network-online.target
+After=network-online.target ssh.service sshd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/arena-agent --config /etc/arena-agent/config.json
+Restart=on-failure
+RestartSec=3
+DynamicUser=yes
+StateDirectory=arena-agent
+StateDirectoryMode=0700
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryMax=160M
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

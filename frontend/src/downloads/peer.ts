@@ -1,0 +1,530 @@
+import { isClosed, isOpen, SiteConnection, type Link, type OrderedChannel } from './siteChannel';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+
+export const hosted = import.meta.env.MODE === 'site';
+export type PeerConfig = { stun: string; previews: string; index?: string; fallback?: 'wss' };
+export const offlineMessage = '暂时无法连接一体机，请检查网络后重试。';
+export type PeerState = 'idle' | 'connecting' | 'connected' | 'failed';
+export class ConnectionLost extends Error {
+  constructor(message = offlineMessage) { super(message); }
+}
+class ServiceError extends Error {}
+type TransferOptions = {
+  restart?: () => void;
+  signal?: AbortSignal;
+  expected?: number;
+  hash?: string;
+  progress?: (done: number) => void;
+  upload?: File;
+  simulation?: { density: number; seed: number };
+  offset?: number;
+  limit?: number;
+};
+function checkCode(code: number) {
+  if (code === 401 || code === 403) {
+    window.dispatchEvent(new Event('arena-session-refresh'));
+    return new ServiceError('登录已过期或没有所需权限');
+  }
+  if (code === 429 || code === 503) return new Error('传输服务繁忙，请稍后重试');
+  if (code === 413) return new Error('模型超过上传限制');
+  if (code === 409 || code === 404) return new Error('资源版本已变化，请刷新列表后重试');
+  return new Error('一体机暂时无法提供该资源，请重试');
+}
+// Stop gathering as soon as a public route has been discovered. The
+// browser itself initiates LAN checks, without giving its LAN IP to HTTPS.
+function waitForIce(pc: RTCPeerConnection) {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      pc.removeEventListener('icegatheringstatechange', changed);
+      pc.removeEventListener('icecandidate', candidate);
+      resolve();
+    };
+    const changed = () => {
+      if (pc.iceGatheringState === 'complete') finish();
+    };
+    const candidate = (event: RTCPeerConnectionIceEvent) => {
+      if (event.candidate?.type === 'srflx' || !event.candidate) finish();
+    };
+    const timer = setTimeout(finish, 1600);
+    pc.addEventListener('icecandidate', candidate);
+    pc.addEventListener('icegatheringstatechange', changed);
+    changed();
+  });
+}
+export function abortable<T>(pending: Promise<T>, signal: AbortSignal) {
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+export async function opened(dc: OrderedChannel, signal: AbortSignal) {
+  if (isOpen(dc)) return;
+  if (isClosed(dc)) throw new ConnectionLost();
+  await abortable(
+    new Promise<void>((resolve, reject) => {
+      dc.onopen = () => resolve();
+      dc.onerror = dc.onclose = () => reject(new ConnectionLost());
+    }),
+    signal,
+  );
+}
+
+export class ResourcePeer {
+  private pc?: RTCPeerConnection;
+  private pending?: Promise<Link>;
+  private site?: SiteConnection;
+  private probing = false;
+  private generation = 0;
+  viaSite = () => this.site !== undefined;
+  private controller?: AbortController;
+  private config?: PeerConfig;
+  private state: PeerState = 'idle';
+  private answered = false;
+  private overlay = false;
+  viaTailscale = () => this.overlay;
+  private identity?: number;
+  private readonly listeners = new Set<() => void>();
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+  snapshot = () => this.state;
+  // The launch meter advances only after the answer has been accepted and
+  // then after the browser has actually opened the ordered data channel.
+  openingStep = () => this.state === 'connected' ? 5 : this.answered ? 4 : 3;
+  private set(state: PeerState) {
+    if (this.state !== state) {
+      if (state === 'connecting' || state === 'idle') this.answered = false;
+      if (state !== 'connected') this.overlay = false;
+      this.state = state;
+      this.listeners.forEach((fn) => fn());
+    }
+  }
+  configure(user: number, config?: PeerConfig) {
+    if (this.identity !== user || this.config?.stun !== config?.stun || this.config?.fallback !== config?.fallback) this.close();
+    this.identity = user;
+    this.config = config;
+  }
+  close() {
+    this.generation++;
+    this.site?.close();
+    this.site = undefined;
+    const pc = this.pc;
+    this.pc = undefined;
+    this.pending = undefined;
+    this.controller?.abort();
+    this.controller = undefined;
+    this.set('idle');
+    pc?.close();
+  }
+  private async establish() {
+    if (typeof RTCPeerConnection === 'undefined' || !this.config) throw Error(offlineMessage);
+    const { stun } = this.config;
+    // No TURN service or replacement download URL is accepted.
+    const servers = stun && /^stun:[a-zA-Z0-9.-]+:[0-9]+$/.test(stun) ? [{ urls: stun }] : [];
+    const pc = new RTCPeerConnection({ iceServers: servers });
+    this.pc = pc;
+    pc.onconnectionstatechange = () => {
+      if (this.pc !== pc) return;
+      if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
+        this.pc = undefined;
+        if(this.probing && this.site)return;
+        if (!this.pending && this.config?.fallback === 'wss') this.fallback();
+        else if (!this.pending) this.set(pc.connectionState === 'closed' ? 'idle' : 'failed');
+        pc.close();
+      }
+    };
+    this.controller = new AbortController();
+    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(this.config.fallback === 'wss' ? 4500 : 20000)]);
+    const ready = pc.createDataChannel('arena-ready');
+    // The appliance checks the actual selected local ICE endpoint. A hint
+    // is optional and never delays startup on a LAN or an older appliance.
+    ready.onmessage = (event) => {
+      if (this.pc === pc && event.data === 'tailscale') {
+        this.overlay = true;
+        this.listeners.forEach((fn) => fn());
+      }
+    };
+    try {
+      await abortable(pc.setLocalDescription(await abortable(pc.createOffer(), signal)), signal);
+      await abortable(waitForIce(pc), signal);
+      if (this.pc !== pc) throw Error(offlineMessage);
+      // Host candidates can initiate the direct connection themselves. Their
+      // private addresses stay in the browser, outside the signaling exchange.
+      const sdp = pc
+        .localDescription!.sdp.split('\r\n')
+        .filter((line) => !line.startsWith('a=candidate:') || line.includes(' typ srflx '))
+        .map((line) =>
+          line.startsWith('a=candidate:')
+            ? line.replace(/ raddr [^ ]+ rport \d+/, ' raddr 0.0.0.0 rport 0')
+            : line,
+        )
+        .join('\r\n');
+      const response = await fetch('/api/account/peer', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+        signal,
+        headers: { 'X-Arena-Account': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sdp }),
+      });
+      if (!response.ok) throw checkCode(response.status);
+      const answer: RTCSessionDescriptionInit = await response.json();
+      if (answer.type !== 'answer' || !answer.sdp || / typ relay\b/.test(answer.sdp))
+        throw Error(offlineMessage);
+      await abortable(pc.setRemoteDescription(answer), signal);
+      if (this.pc !== pc) throw Error(offlineMessage);
+      this.answered = true;
+      this.listeners.forEach((fn) => fn());
+      await opened(ready, signal);
+      if (this.pc !== pc) throw Error(offlineMessage);
+      ready.send('ok');
+      this.controller = undefined;
+      this.set('connected');
+      return pc;
+    } catch (e) {
+      if (this.pc === pc) {
+        this.pc = undefined;
+      }
+      pc.close();
+      if (e instanceof ServiceError || (e instanceof Error && e.name === 'Error')) throw e;
+      throw Error(offlineMessage);
+    } finally {
+      // The appliance closes this channel after receiving 'ok'. Allow
+      // the route hint in flight to reach the browser first.
+      if (this.pc !== pc) ready.close();
+    }
+  }
+  // A site link is selected only for a connection failure. Authorization,
+  // validation and checksum failures always stay errors on the original link.
+  async retryDirect() {
+    const site=this.site;
+    if (!site) return this.connect();
+    if (this.probing) return site;
+    const busyMessage='下载、写入或遥控进行中，完成后可重试直连。';
+    if (site.busy) throw Error(busyMessage);
+    this.probing=true;
+    try {
+      // Leave the working site channel in place while ICE is negotiating.
+      const pc=await this.establish();
+      if (site!==this.site || this.pc!==pc || site.busy) {
+        if (this.pc===pc) this.pc=undefined;
+        pc.close();
+        this.overlay=false;
+        if (site.busy) throw Error(busyMessage);
+        throw new ConnectionLost();
+      }
+      this.site=undefined;
+      site.close();
+      this.listeners.forEach(fn=>fn());
+      return pc;
+    } catch(error) {
+      if(site!==this.site || error instanceof ServiceError || (error instanceof Error&&error.message===busyMessage))throw error;
+      this.overlay=false;
+      return site;
+    } finally {
+      this.probing=false;
+    }
+  }
+
+  private fallback() {
+    this.site ??= new SiteConnection();
+    this.pc = undefined;
+    this.controller = undefined;
+    this.set('connecting');
+    this.answered = true;
+    this.listeners.forEach((fn) => fn());
+    return this.site;
+  }
+
+  online(link: Link) {
+    if (link === this.site) this.set('connected');
+  }
+
+  lost(link: Link) {
+    if (link === this.site) {
+      // An interrupted file does not take down a healthy workspace.
+      if (!this.site?.open) this.set('failed');
+      return;
+    }
+    if (this.pc === link && this.config?.fallback === 'wss') {
+      this.fallback();
+      link.close();
+    }
+  }
+
+  connect(): Promise<Link> {
+    if (this.site) return Promise.resolve(this.site);
+    if (this.pending) return this.pending;
+    if (this.pc?.connectionState === 'connected') return Promise.resolve(this.pc);
+    this.pc?.close();
+    this.set('connecting');
+    const generation = this.generation;
+    const start = this.establish().catch((error) => {
+      if (this.generation !== generation || this.config?.fallback !== 'wss' || error instanceof ServiceError)
+        throw error;
+      return this.fallback();
+    });
+    this.pending = start;
+    const release = () => {
+      if (this.pending === start) this.pending = undefined;
+    };
+    void start.then(release, () => {
+      if (this.pending === start) this.set('failed');
+      release();
+    });
+    return start;
+  }
+  async receive(
+    path: string,
+    write: (chunk: Uint8Array<ArrayBuffer>) => void,
+    options: TransferOptions = {},
+  ) {
+    const signal = options.signal ?? new AbortController().signal;
+    signal.throwIfAborted();
+    const generation = this.generation;
+    const link = await abortable(this.connect(), signal);
+    signal.throwIfAborted();
+    try {
+      return await this.transfer(link, path, write, options, signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (generation !== this.generation || !(error instanceof ConnectionLost)) throw error;
+      this.lost(link);
+      if (!this.site || this.site === link || options.upload || options.simulation || !options.restart) throw error;
+      // Discard partial bytes first. A fresh checksum covers one complete
+      // response, including generated archives without a known initial hash.
+      options.restart();
+      options.progress?.(0);
+      const retry = this.site;
+      try {
+        return await this.transfer(retry, path, write, options, signal);
+      } catch (e) {
+        if (!signal.aborted && e instanceof ConnectionLost) this.lost(retry);
+        throw e;
+      }
+    }
+  }
+
+  private async transfer(
+    link: Link, path: string, write: (chunk: Uint8Array<ArrayBuffer>) => void,
+    options: TransferOptions, signal: AbortSignal,
+  ) {
+    let dc: OrderedChannel | undefined;
+    try {
+      dc = link.createDataChannel('arena-file', { ordered: true });
+      dc.binaryType = 'arraybuffer';
+      await opened(dc, AbortSignal.any([signal, AbortSignal.timeout(8500)]));
+      signal.throwIfAborted();
+      this.online(link);
+      return await exchange(dc, path, write, options, signal);
+    } catch (e) {
+      if (signal.aborted) throw signal.reason;
+      if (e instanceof DOMException && (!dc || !isOpen(dc))) throw new ConnectionLost();
+      throw e;
+    } finally {
+      if (dc) {
+        dc.onmessage = dc.onclose = dc.onerror = dc.onopen = null;
+        dc.close();
+      }
+    }
+  }
+  async buffer(path: string, options: TransferOptions = {}) {
+    if (options.expected !== undefined) {
+      const data = new Uint8Array(options.expected);
+      let pos = 0;
+      await this.receive(
+        path,
+        (chunk) => {
+          data.set(chunk, pos);
+          pos += chunk.length;
+        },
+        { ...options, restart: () => { pos = 0; } },
+      );
+      return data.buffer;
+    }
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    await this.receive(path, (chunk) => chunks.push(chunk), { ...options, restart: () => { chunks.length = 0; } });
+    return new Blob(chunks).arrayBuffer();
+  }
+  async json<T>(path: string, options: TransferOptions = {}) {
+    const buf = await this.buffer(path, { limit: 16 * 1024 * 1024, ...options });
+    return JSON.parse(new TextDecoder().decode(buf)) as T;
+  }
+}
+export const peer = new ResourcePeer();
+
+function exchange(
+  dc: OrderedChannel,
+  path: string,
+  write: (chunk: Uint8Array<ArrayBuffer>) => void,
+  options: TransferOptions,
+  signal: AbortSignal,
+) {
+  return new Promise<number>((resolve, reject) => {
+    const { expected, progress, upload, simulation, offset } = options;
+    let done = 0,
+      declared = -1,
+      started = false,
+      settled = false,
+      uploadStarted = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const sum = sha256.create();
+    const gzip = typeof DecompressionStream !== 'undefined';
+    let writer: WritableStreamDefaultWriter<BufferSource> | undefined;
+    let decoded: Promise<void> | undefined;
+    let finalizing = false;
+    const abort = () => finish(signal.reason);
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', abort);
+      clearTimeout(timer);
+      if (err) {
+        void writer?.abort().catch(() => {});
+        reject(err);
+      } else resolve(done);
+    };
+    function accept(chunk: Uint8Array<ArrayBuffer>) {
+      if (settled) return;
+      done += chunk.byteLength;
+      if (done > (expected ?? options.limit ?? 512 * 1024 * 1024) || (declared >= 0 && done > declared))
+        throw Error('文件超出预期大小');
+      sum.update(chunk);
+      write(chunk);
+      if (!upload) progress?.(done);
+    }
+    async function readDecoded(stream: ReadableStream<Uint8Array<ArrayBuffer>>) {
+      const reader = stream.getReader();
+      try {
+        while (!settled) {
+          const { value, done } = await reader.read();
+          if (done) return;
+          accept(value);
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+      }
+    }
+    function invalidGzip() {
+      finish(Error('传输数据解压失败，请重试'));
+    }
+    async function verify(frame: { done: number; sha256: string }) {
+      if (writer) {
+        await writer.close();
+        await decoded;
+      }
+      if (settled) return;
+      if (
+        frame.done !== done ||
+        (declared >= 0 && declared !== done) ||
+        (expected !== undefined && expected !== done)
+      )
+        throw Error('文件不完整，请重试');
+      const digest = bytesToHex(sum.digest());
+      if (frame.sha256 !== digest || (options.hash && options.hash !== digest))
+        throw Error('文件校验失败，请刷新资源库后重试');
+      finish();
+    }
+    const stall = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(new ConnectionLost('传输超时，请重试')), simulation || upload ? 190000 : 35000);
+    };
+    const interrupted = () => {
+      if (!finalizing) finish(new ConnectionLost('传输已中断，请重试'));
+    };
+    dc.onclose = dc.onerror = interrupted;
+    dc.onmessage = ({ data }) => {
+      if (settled || finalizing) return;
+      try {
+        stall();
+        if (typeof data === 'string') {
+          const frame = JSON.parse(data);
+          if (!started && frame.status === 100 && upload && !uploadStarted) {
+            uploadStarted = true;
+            void sendFile(dc, upload, signal, progress).catch((err) => finish(err));
+            return;
+          }
+          if (!started) {
+            if (frame.status !== 200) throw checkCode(frame.status);
+            if (!Number.isSafeInteger(frame.size ?? 0) || frame.size < -1) throw Error('资源长度无效');
+            declared = frame.size ?? 0;
+            if (expected !== undefined && declared >= 0 && declared !== expected)
+              throw Error('文件大小与资源清单不一致');
+            if (frame.gzip) {
+              if (!gzip) throw Error('当前浏览器不支持流式解压');
+              const stream = new DecompressionStream('gzip');
+              writer = stream.writable.getWriter();
+              decoded = readDecoded(stream.readable);
+              void decoded.catch(invalidGzip);
+            }
+            started = true;
+            return;
+          }
+          finalizing = true;
+          void verify(frame).catch((e) => finish(e));
+          return;
+        }
+        if (!started || !(data instanceof ArrayBuffer)) throw Error('传输数据格式无效');
+        if (writer) void writer.write(data).catch(invalidGzip);
+        else accept(new Uint8Array(data));
+      } catch (error) {
+        finish(error);
+      }
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) {
+      abort();
+      return;
+    }
+    stall();
+    try {
+      dc.send(JSON.stringify({ path, upload: upload?.size, simulation, offset, gzip }));
+    } catch {
+      interrupted();
+    }
+  });
+}
+async function sendFile(dc: OrderedChannel, file: File, signal: AbortSignal, progress?: (n: number) => void) {
+  if ('bufferedAmountLowThreshold' in dc) dc.bufferedAmountLowThreshold = 256 * 1024;
+  for (let pos = 0; pos < file.size;) {
+    signal.throwIfAborted();
+    const piece = new Uint8Array(await file.slice(pos, pos + 1024 * 1024).arrayBuffer());
+    for (let i = 0; i < piece.length; i += 16384) {
+      while (dc.bufferedAmount > 1024 * 1024) {
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => finish(false), 20000);
+          const poll = 'bufferedAmountLowThreshold' in dc ? undefined : setInterval(() => {
+            if (dc.bufferedAmount < 256 * 1024) finish(true);
+          }, 20);
+          const ok = () => finish(true),
+            end = () => finish(false);
+          function finish(success: boolean) {
+            clearTimeout(timer);
+            clearInterval(poll);
+            dc.removeEventListener('bufferedamountlow', ok);
+            dc.removeEventListener('close', end);
+            signal.removeEventListener('abort', end);
+            if (success) resolve();
+            else reject(Error('上传已中断，请重试'));
+          }
+          dc.addEventListener('bufferedamountlow', ok, { once: true });
+          dc.addEventListener('close', end, { once: true });
+          signal.addEventListener('abort', end, { once: true });
+          if (dc.bufferedAmount <= 256 * 1024) ok();
+        });
+      }
+      signal.throwIfAborted();
+      dc.send(piece.subarray(i, i + 16384));
+    }
+    pos += piece.length;
+    progress?.(pos);
+  }
+}

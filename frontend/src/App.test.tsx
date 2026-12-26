@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 // These application flows cross several asynchronous workspaces and menus.
-vi.setConfig({ testTimeout: 60000 });
+vi.setConfig({ testTimeout: 15000 });
 import {useEffect} from "react";
 vi.mock("./SceneViewport", () => ({ default: (props:any) => {useEffect(()=>{const timer=setTimeout(()=>props.onReady?.(),0);return()=>clearTimeout(timer);},[props.onReady]);return <div>三维场景视口</div>;} }));
 import {
@@ -147,7 +147,8 @@ test("navigation, live robot status and scene operation", async () => {
     screen.queryByRole("button", { name: "启动场景" }),
   ).not.toBeInTheDocument();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: /demo-scene/ })); });
-  await screen.findByRole("tablist",{name:"场景导航标签页"});
+  // The first entry also loads the scene editor module.
+  await screen.findByRole("tablist",{name:"场景导航标签页"},{timeout:5000});
   for (const name of [
     "场景导航标签页",
     "场景工作区标签页",
@@ -211,7 +212,15 @@ test("navigation, live robot status and scene operation", async () => {
   fireEvent.click(screen.getByRole("button", { name: "取消" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   fireEvent.click(await screen.findByRole("tab", { name: "层级" }));
-  fireEvent.click(screen.getByRole("tab", { name: "运行状态" }));
+  expect(screen.queryByRole("tab", { name: "运行状态" })).not.toBeInTheDocument();
+  fireEvent.click(within(statusBar).getByRole("button", { name: "机器人状态 · 暂无异常" }));
+  const issues = await screen.findByRole("dialog", { name: "机器人异常" });
+  expect(issues).toHaveTextContent("暂无机器人异常");
+  expect(issues).not.toHaveTextContent("robot-a");
+  fireEvent.keyDown(issues, { key: "Escape" });
+  await waitFor(() => expect(issues).not.toBeInTheDocument());
+  fireEvent.click(within(screen.getByLabelText("层级面板")).getByRole("button", { name: "robot-a" }));
+  fireEvent.click(screen.getByRole("tab", { name: "属性" }));
   expect(
     screen.getByRole("button", { name: "robot-a 的 control 程序 重启" }),
   ).toBeInTheDocument();
@@ -237,7 +246,7 @@ test("navigation, live robot status and scene operation", async () => {
   expect(
     screen.queryByRole("button", { name: /重启/ }),
   ).not.toBeInTheDocument();
-  expect(await screen.findByRole("region", { name: "模块配置" })).toHaveTextContent(
+  expect(await screen.findByRole("region", { name: "模块配置" }, {timeout: 5000})).toHaveTextContent(
     "机器人定义",
   );
   fireEvent.click(screen.getByRole("treeitem", { name: "电机 yaw" }));
@@ -255,7 +264,7 @@ test("navigation, live robot status and scene operation", async () => {
   fireEvent.click(screen.getByRole("button", { name: "返回机器人" }));
   fireEvent.click(screen.getByRole("button", { name: "设备" }));
   expect(screen.queryByText("命令上限")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /DJI_GM6020/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /DJI_GM6020/ }));
   expect(await screen.findByLabelText("命令上限")).toBeInTheDocument();
   expect(screen.queryByRole("navigation",{name:"面包屑"})).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button",{name:"返回设备"}));
@@ -284,9 +293,10 @@ test("disconnect and reconnect preserve state", async () => {
   );
   window.history.replaceState(null, "", "/projects/demo-scene");
   render(<App />);
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "启动场景" })).toBeEnabled(),
-  );
+  // The lazy viewport mounts after the route. Its first frame enables controls.
+  await screen.findByText("三维场景视口");
+  const start = screen.getByRole("button", {name: "启动场景"});
+  await waitFor(() => expect(start).toBeEnabled());
   online = false;
   fireEvent.click(screen.getByRole("button", { name: "项目菜单" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "刷新" }));

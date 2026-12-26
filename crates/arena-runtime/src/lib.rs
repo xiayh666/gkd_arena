@@ -2,6 +2,7 @@
 mod cad_upload;
 pub mod cameras;
 pub mod catalog;
+pub mod desktop;
 pub mod device_models;
 mod lidar_visuals;
 pub mod lidars;
@@ -12,6 +13,7 @@ mod obstacle_experiment;
 mod operations;
 pub mod programs;
 pub mod project;
+mod project_edit;
 mod robot_joints;
 pub mod route_mission;
 pub mod variants;
@@ -78,8 +80,21 @@ pub fn router(operations: Operations) -> Router {
             "/api/v1/device-models/{name}",
             axum::routing::put(device_model_save).delete(device_model_delete),
         )
+        .route(
+            "/api/v1/robots/{robot}/can/{generation}/{cursor}",
+            get(can_frames),
+        )
         .route("/api/v1/robots/{robot}/arm-positions", get(arm_positions))
         .route("/api/v1/robots/{robot}/electromagnets", get(electromagnets))
+        .route("/api/v1/projects/{id}", get(project_edit::workspace))
+        .route(
+            "/api/v1/projects/{id}/scenes/{key}",
+            get(project_edit::scene).put(project_edit::save),
+        )
+        .route(
+            "/api/v1/projects/{id}/scenes/{key}/validate",
+            post(project_edit::validate),
+        )
         .route("/api/v1/project", get(project_workspace))
         .route("/api/v1/projects/{id}/load", post(project_select))
         .route("/api/v1/definitions/{key}/variants", get(variant_list))
@@ -191,10 +206,19 @@ async fn scene_action(
             ));
         }
     };
-    operations
-        .submit(command)
-        .map(|value| (StatusCode::ACCEPTED, Json(value)))
-        .map_err(domain_error)
+    (if matches!(command, Command::Stop)
+        && operations
+            .status()
+            .capabilities
+            .iter()
+            .any(|c| c == "webots_physics")
+    {
+        operations.request_stop()
+    } else {
+        operations.submit(command)
+    })
+    .map(|value| (StatusCode::ACCEPTED, Json(value)))
+    .map_err(domain_error)
 }
 async fn program_action(
     State(operations): State<Operations>,
@@ -233,6 +257,29 @@ async fn unsupported() -> (StatusCode, Json<ApiError>) {
         "unsupported_endpoint",
         "unknown management endpoint",
     )
+}
+
+async fn can_frames(
+    State(operations): State<Operations>,
+    Path((robot, generation, cursor)): Path<(String, String, u64)>,
+) -> ApiResult<Json<arena_robot_runtime::can_monitor::Batch>> {
+    tokio::task::spawn_blocking(move || operations.can_frames(&robot, &generation, cursor))
+        .await
+        .map_err(|_| {
+            error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "can_monitor_failed",
+                "CAN monitor task failed",
+            )
+        })?
+        .map(Json)
+        .map_err(|_| {
+            error(
+                StatusCode::CONFLICT,
+                "can_monitor_inactive",
+                "CAN monitor unavailable for this robot generation",
+            )
+        })
 }
 
 async fn arm_positions(

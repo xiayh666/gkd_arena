@@ -1,28 +1,47 @@
-import {operatorControls} from './robot-definition';
-import {Stack, Typography} from '@mui/material';
-import type {Catalog, Status} from './api';
+import {useState, type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
+import {MenuItem, Stack, TextField, Typography} from '@mui/material';
+import {operatorControls, supportsTeaching} from './robot-definition';
+import type {RobotEntity} from './scene-objects';
+import {remoteBlocker, type RunActions} from './SceneRuntime';
 import RobotControl from './RobotControl';
 
-// 操控对象来自运行环境；编辑器中恢复的草稿不改变正在操控的机器人。
-export default function SceneRemotes({scene, catalog, disabled}: {
-  scene: Status['scene']; catalog: Catalog | null; disabled: boolean;
-}) {
-  const robots = scene.robots.flatMap(robot => {
-    const definition = catalog?.robots.find(item => item.instance_id === robot.instance_id);
-    if(!definition)return [];
-    const controls=operatorControls(definition);
-    return definition.remotes.map(remote => ({robot, remote, controls}));
-  });
-  return <Stack spacing={2}>
-    {!catalog ? <Typography variant="body2">正在读取遥控器配置…</Typography>
-      : !robots.length && <Typography variant="body2">当前运行场景没有配置遥控器。</Typography>}
-    {robots.map(({robot, remote, controls}) => <Stack key={robot.instance_id + ':' + remote.name} spacing={1}>
-      <Typography variant="subtitle2">{robot.instance_id}</Typography>
-      <RobotControl robot={robot.instance_id} receiver={remote.name} {...controls}
-        enabled={!disabled && scene.phase === 'running' && robot.devices_ready && !robot.failure}
-        unavailableReason={robot.failure ? '机器人故障：' + robot.failure + '。请停止场景后重新启动。'
-          : scene.phase !== 'running' ? '请先启动场景，等待物理设备就绪。'
-          : '物理设备尚未就绪，暂时无法接管。'}/>
-    </Stack>)}
-  </Stack>;
+type Props = {
+  target:RobotEntity;
+  run:RunActions;
+  remoteHost:HTMLElement|null;
+  teachingHost:HTMLElement|null;
+};
+
+// Both docks share one receiver, input lease and sequence counter. Hidden
+// panels supply no host. Hiding the last panel releases the lease.
+export default function SceneRemotes({target,run,remoteHost,teachingHost}:Props) {
+  const [chosen,setChosen]=useState('');
+  const definition = target.endpoint ?? target.definition;
+  if (!definition) return null;
+  const receivers = definition.remotes;
+  const receiver = receivers.length===1 ? receivers[0] : receivers.find(r=>r.name===chosen);
+  const reason = remoteBlocker(target,run);
+  const teaching = !!teachingHost && supportsTeaching(definition);
+  const choose = receivers.length>1 && <TextField label="接收器" select size="small"
+    value={receiver?.name??''} onChange={e=>setChosen(e.target.value)} sx={{m:1.5}}>
+    {receivers.map(r=><MenuItem key={r.name} value={r.name}>{r.name} · {r.serial_port}</MenuItem>)}
+  </TextField>;
+  const panels = (remote:ReactNode, arm:ReactNode) => <>
+    {remoteHost && createPortal(<Stack>
+      {choose}
+      {remote}
+      {reason && <Typography variant="caption" color="text.secondary" sx={{px:2,pb:1.5}}>{reason}</Typography>}
+    </Stack>,remoteHost)}
+    {teachingHost && teaching && createPortal(<Stack sx={{height:'100%'}}>
+      {!remoteHost && choose}
+      {arm}
+    </Stack>,teachingHost)}
+  </>;
+  if (!receiver) return panels(null,null);
+  return <RobotControl key={receiver.name} robot={target.id} receiver={receiver.name}
+    response={run.response}
+    {...operatorControls(definition)} receiverLabel={receiver.name}
+    beforeClaim={run.checkRuntime} enabled={!!(remoteHost || teaching) && !run.disabled && !!target.endpoint && !reason}
+    remoteVisible={!!remoteHost} teachingVisible={teaching} renderPanels={panels}/>;
 }

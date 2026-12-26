@@ -269,7 +269,86 @@ fn absolute_url(source: &Path, url: &str) -> Result<String> {
         .to_string_lossy()
         .into_owned())
 }
-pub fn prepare(source: &Path, directory: &Path) -> Result<PathBuf> {
+// A camera or a reference to an external scene can make visual geometry
+// observable even when Webots runs without a window.
+pub fn sensor_free(text: &str) -> bool {
+    !text.contains("%{")
+        && !text.contains("%<")
+        && !tokens(text).iter().any(|t| {
+            matches!(
+                t.value,
+                "EXTERNPROTO"
+                    | "Camera"
+                    | "Lidar"
+                    | "RangeFinder"
+                    | "Radar"
+                    | "LightSensor"
+                    | "Display"
+                    | "DistanceSensor"
+                    | "USE"
+                    | "IMPORT"
+                    | "EXPORT"
+            )
+        })
+}
+
+// The generated CAD instances contain one display-only Shape in a Pose.
+// Reject other fields and nested objects so edits can never discard a joint,
+// device, or Solid. The first version used an anonymous Shape.
+fn display_pose_end(ts: &[Token<'_>], i: usize) -> Option<usize> {
+    let at = |n: usize| ts.get(n).map(|t| t.value);
+    if at(i)? != "DEF" || at(i + 2)? != "Pose" || at(i + 3)? != "{" {
+        return None;
+    }
+    let id = at(i + 1)?
+        .strip_prefix("INSTANCE_")?
+        .strip_suffix("_VISUAL")?;
+    id.parse::<u64>().ok()?;
+    let mut n = i + 4;
+    while matches!(at(n)?, "translation" | "rotation") {
+        let end = n + if at(n)? == "translation" { 4 } else { 5 };
+        for value in ts.get(n + 1..end)? {
+            value.value.parse::<f64>().ok()?;
+        }
+        n = end;
+    }
+    if at(n)? != "children" || at(n + 1)? != "[" {
+        return None;
+    }
+    n += 2;
+    if at(n)? == "DEF" && at(n + 1)?.ends_with("_visual") {
+        n += 2;
+    }
+    if at(n)? != "Shape" || at(n + 1)? != "{" {
+        return None;
+    }
+    let end = close(ts, n + 1, "{", "}")?;
+    if at(end + 1)? != "]" || at(end + 2)? != "}" {
+        return None;
+    }
+    // Reuse the strict PBR + Mesh grammar for the inner Shape.
+    let mut inner = vec![
+        Token {
+            value: "DEF",
+            start: 0,
+            end: 0,
+        },
+        Token {
+            value: "BODY_0_VISUAL",
+            start: 0,
+            end: 0,
+        },
+    ];
+    inner.extend(ts[n..=end].iter().map(|t| Token {
+        value: t.value,
+        start: t.start,
+        end: t.end,
+    }));
+    let visual = shape(&inner, 0)?;
+    (visual.end == inner.len() && visual.url.ends_with("-display.obj")).then_some(end + 3)
+}
+
+pub fn prepare(source: &Path, directory: &Path, omit_visuals: bool) -> Result<PathBuf> {
     let text = std::fs::read_to_string(source)?;
     // Templates/external libraries can reference authoring DEFs dynamically; leave them alone.
     if text.contains("%{") || text.contains("%<") {
@@ -284,6 +363,8 @@ pub fn prepare(source: &Path, directory: &Path) -> Result<PathBuf> {
         .filter(|w| w[0].value == "USE")
         .map(|w| w[1].value)
         .collect();
+    let omit_visuals = omit_visuals && sensor_free(&text);
+    let mut omitted = 0usize;
     let (mut edits, mut batches) = (Vec::new(), Vec::new());
     let mut mesh_cache = HashMap::new();
     let mut i = 0;
@@ -295,6 +376,17 @@ pub fn prepare(source: &Path, directory: &Path) -> Result<PathBuf> {
                 i = close(&ts, node + 1, "{", "}").context("unclosed boundingObject")? + 1;
                 continue;
             }
+        }
+        if omit_visuals
+            && ts[i].value == "DEF"
+            && let Some(end) = shape(&ts, i)
+                .map(|s| s.end)
+                .or_else(|| display_pose_end(&ts, i))
+        {
+            edits.push((ts[i].start, ts[end - 1].end, String::new()));
+            omitted += 1;
+            i = end;
+            continue;
         }
         let Some(first) = visual_shape(&ts, i) else {
             i += 1;
@@ -386,7 +478,7 @@ pub fn prepare(source: &Path, directory: &Path) -> Result<PathBuf> {
         ));
         batches.push(json!({"part":first.part,"shapes":group.iter().map(|s| &s.name).collect::<Vec<_>>(),"source_meshes":group.iter().map(|s| &s.url).collect::<Vec<_>>(),"mesh":target,"vertices":vertices,"render_vertices":render_vertices,"triangles":triangles,"normal_policy":"flat"}));
     }
-    if batches.is_empty() {
+    if batches.is_empty() && omitted == 0 {
         return Ok(source.into());
     }
     // The derivative lives in a new directory. Rebase retained texture/mesh URLs without
@@ -421,6 +513,7 @@ pub fn prepare(source: &Path, directory: &Path) -> Result<PathBuf> {
         cursor = end;
     }
     optimized.push_str(&text[cursor..]);
+    std::fs::create_dir_all(directory)?;
     let target = directory.join(source.file_name().context("PROTO filename missing")?);
     std::fs::write(&target, optimized)?;
     let removed: usize = batches
@@ -430,10 +523,10 @@ pub fn prepare(source: &Path, directory: &Path) -> Result<PathBuf> {
     std::fs::write(
         directory.join("batches.json"),
         serde_json::to_vec_pretty(
-            &json!({"source":source,"prototype":target,"removed_shapes":removed,"batches":batches}),
+            &json!({"source":source,"prototype":target,"removed_shapes":removed,"omitted_visuals":omitted,"batches":batches}),
         )?,
     )?;
-    tracing::info!(source=%source.display(), batches=batches.len(), removed_shapes=removed,"runtime visual meshes batched");
+    tracing::info!(source=%source.display(), batches=batches.len(), omitted_visuals=omitted, removed_shapes=removed,"runtime visual meshes batched");
     Ok(target)
 }
 
@@ -458,6 +551,121 @@ mod tests {
             "DEF {name} Shape {{ castShadows FALSE appearance PBRAppearance {{ baseColor {color} roughness 0.4 metalness 0.3 }} geometry Mesh {{ url [ \"{mesh}\" ] }} }}"
         )
     }
+    #[test]
+    fn headless_keeps_bounding_objects_and_sensor_views() {
+        let (f, p) = fixture();
+        let display = visual("ARM_1_VISUAL", "1 0 0", "one.obj");
+        let collision = visual("BODY_0_VISUAL", "0 1 0", "two.obj");
+        let original = format!(
+            "Robot {{ children [ {display} ] boundingObject Group {{ children [ {collision} ] }} physics Physics {{ mass 2 }} }}"
+        );
+        std::fs::write(&p, &original).unwrap();
+        let target = prepare(&p, &f.0.join("run"), true).unwrap();
+        let result = std::fs::read_to_string(target).unwrap();
+        assert!(!result.contains("ARM_1_VISUAL"));
+        assert!(result.contains("boundingObject Group { children [ DEF BODY_0_VISUAL"));
+        assert!(result.contains("two.obj"));
+        assert!(result.contains("physics Physics { mass 2 }"));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), original);
+        for node in [
+            "Lidar {}",
+            "Camera {}",
+            "RangeFinder {}",
+            "USE ARM_1_VISUAL",
+            "EXTERNPROTO \"a.proto\"",
+        ] {
+            let with_sensor = original.replace("children [", &format!("children [ {node}"));
+            assert!(!sensor_free(&with_sensor));
+            std::fs::write(&p, with_sensor).unwrap();
+            let path = prepare(&p, &f.0.join("sensor"), true).unwrap();
+            let text = std::fs::read_to_string(path).unwrap();
+            assert!(text.contains("ARM_1_VISUAL"));
+        }
+    }
+
+    #[test]
+    fn headless_cad_pose_only_accepts_one_static_display_shape() {
+        let pose = |inside: &str| {
+            format!(
+                "DEF INSTANCE_15_VISUAL Pose {{ translation 0 1 2 rotation 1 0 0 1.57 children [ {inside} ] }}"
+            )
+        };
+        let named = visual("arm_instance_15_visual", "1 0 0", "arm-3-display.obj");
+        for line in [
+            &named[..],
+            named.strip_prefix("DEF arm_instance_15_visual ").unwrap(),
+        ] {
+            let text = pose(line);
+            let ts = tokens(&text);
+            assert_eq!(display_pose_end(&ts, 0), Some(ts.len()));
+        }
+        for text in [
+            pose(&format!("{} Solid {{}}", named)),
+            pose("Robot {}"),
+            pose(&named.replace("-display.obj", "-collision.obj")),
+        ] {
+            assert!(display_pose_end(&tokens(&text), 0).is_none());
+        }
+    }
+
+    #[test]
+    fn headless_installed_prototypes_retain_physics() {
+        // Compare all tokens except the source's authoring visuals and
+        // resolve relative collision URLs before comparing.
+        for (model, count) in [
+            ("infantry/model/Infantry.proto", 77),
+            ("assembly27/1.0.6/model/Heavy.proto", 449),
+            ("assembly27/1.0.7/model/Heavy.proto", 356),
+        ] {
+            let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/robots")
+                .join(model);
+            if !source.exists() {
+                continue;
+            }
+            let source = source.canonicalize().unwrap();
+            let original = std::fs::read_to_string(&source).unwrap();
+            let f = Fixture::new();
+            let output = prepare(&source, &f.0, true).unwrap();
+            let actual = std::fs::read_to_string(output).unwrap();
+            let mut expected = Vec::new();
+            let ts = tokens(&original);
+            let mut skipped = 0;
+            let mut i = 0;
+            while i < ts.len() {
+                if ts[i].value == "DEF"
+                    && ts.get(i + 1).is_some_and(|t| t.value.ends_with("_VISUAL"))
+                {
+                    assert!(matches!(ts[i + 2].value, "Shape" | "Pose"));
+                    i = close(&ts, i + 3, "{", "}").unwrap() + 1;
+                    skipped += 1;
+                    continue;
+                }
+                let value = ts[i].value;
+                expected.push(
+                    if i >= 2 && ts[i - 2].value == "url" && ts[i - 1].value == "[" {
+                        serde_json::to_string(
+                            &source
+                                .parent()
+                                .unwrap()
+                                .join(serde_json::from_str::<String>(value).unwrap()),
+                        )
+                        .unwrap()
+                    } else {
+                        value.to_owned()
+                    },
+                );
+                i += 1;
+            }
+            assert_eq!(skipped, count, "{model}");
+            let ts = tokens(&actual);
+            assert_eq!(ts.len(), expected.len(), "{model}");
+            for (n, (a, b)) in ts.iter().zip(expected.iter()).enumerate() {
+                assert_eq!(a.value, b, "{model} token {n}");
+            }
+        }
+    }
+
     fn fixture() -> (Fixture, PathBuf) {
         let f = Fixture::new();
         std::fs::write(f.0.join("one.obj"), "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").unwrap();
@@ -475,7 +683,7 @@ mod tests {
             visual("BODY_1_VISUAL", "1 0 0", "two.obj")
         );
         std::fs::write(&p, &source).unwrap();
-        let out = prepare(&p, &f.0.join("runtime")).unwrap();
+        let out = prepare(&p, &f.0.join("runtime"), false).unwrap();
         assert_ne!(out, p);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), source);
         let merged = std::fs::read_to_string(f.0.join("runtime/batch-0.obj")).unwrap();
@@ -507,7 +715,7 @@ mod tests {
             "PROTO Fixture [] {{ Robot {{ children [ DEF CHASSIS_VISUAL Group {{ children [ {anonymous} ] }} ] {collision} physics Physics {{ mass 12 }} }} }}"
         );
         std::fs::write(&p, &source).unwrap();
-        let target = prepare(&p, &f.0.join("runtime")).unwrap();
+        let target = prepare(&p, &f.0.join("runtime"), false).unwrap();
         assert_ne!(target, p);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), source);
         let output = std::fs::read_to_string(target).unwrap();
@@ -561,7 +769,7 @@ mod tests {
                 visual("BODY_0_VISUAL", "1 0 0", "one.obj")
             );
             std::fs::write(&p, source).unwrap();
-            let target = prepare(&p, &f.0.join("runtime")).unwrap();
+            let target = prepare(&p, &f.0.join("runtime"), false).unwrap();
             let result = std::fs::read_to_string(target).unwrap();
             assert_eq!(
                 tokens(&result)
@@ -586,7 +794,7 @@ mod tests {
             ),
         )
         .unwrap();
-        let target = prepare(&p, &f.0.join("runtime")).unwrap();
+        let target = prepare(&p, &f.0.join("runtime"), false).unwrap();
         let text = std::fs::read_to_string(target).unwrap();
         assert!(text.contains("two.obj"));
         assert_eq!(
@@ -607,7 +815,7 @@ mod tests {
             ),
         )
         .unwrap();
-        assert_eq!(prepare(&p, &f.0.join("runtime")).unwrap(), p);
+        assert_eq!(prepare(&p, &f.0.join("runtime"), false).unwrap(), p);
     }
     #[test]
     fn heavy_display_meshes_have_explicit_normals_without_geometry_changes() {
@@ -617,7 +825,7 @@ mod tests {
             .canonicalize()
             .unwrap();
         let original = std::fs::read_to_string(&p).unwrap();
-        let target = prepare(&p, &f.0).unwrap();
+        let target = prepare(&p, &f.0, false).unwrap();
         assert_ne!(target, p);
         let report: serde_json::Value =
             serde_json::from_slice(&std::fs::read(f.0.join("batches.json")).unwrap()).unwrap();
@@ -710,7 +918,7 @@ mod tests {
             .canonicalize()
             .unwrap();
         let original = std::fs::read_to_string(&p).unwrap();
-        let out = prepare(&p, &f.0).unwrap();
+        let out = prepare(&p, &f.0, false).unwrap();
         assert_ne!(out, p);
         let optimized = std::fs::read_to_string(&out).unwrap();
         fn without_visuals(s: &str) -> Vec<String> {

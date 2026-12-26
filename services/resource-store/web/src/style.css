@@ -1,0 +1,24 @@
+:root {
+  --motion-fast: 150ms;
+  --motion-layout: 300ms;
+  --motion-enter: 250ms;
+  --motion-standard: cubic-bezier(.2, 0, 0, 1);
+  --motion-decelerate: cubic-bezier(.05, .7, .1, 1);
+}
+html, body, #root { height: 100%; margin: 0; }
+body { min-width: 320px; }
+code { font: 13px/20px ui-monospace, monospace; overflow-wrap: anywhere; }
+.motion-content { animation: content-reveal var(--motion-enter) var(--motion-decelerate) both; }
+.MuiButtonBase-root {
+  transition: background-color var(--motion-fast) var(--motion-standard),
+    color var(--motion-fast) var(--motion-standard), box-shadow var(--motion-fast) var(--motion-standard);
+}
+.MuiButtonBase-root:focus-visible { outline: 2px solid #6750a4; outline-offset: 2px; }
+@keyframes content-reveal {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --motion-fast: 0ms; --motion-layout: 0ms; --motion-enter: 0ms; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: 0ms !important; scroll-behavior: auto !important; }
+}

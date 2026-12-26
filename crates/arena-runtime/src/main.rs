@@ -7,6 +7,9 @@ use std::path::PathBuf;
 struct Args {
     #[arg(long)]
     config: Option<PathBuf>,
+    /// Serve only the hosted editor's local Webots API on loopback.
+    #[arg(long, requires="config", conflicts_with_all=["worker_mode","import_authoring","validate"])]
+    desktop: bool,
     /// Resolve and validate the saved configuration without opening a listener or starting physics.
     #[arg(long, requires="config", conflicts_with_all=["worker_mode","import_authoring","import_device_models","export_device_models"])]
     validate: bool,
@@ -117,7 +120,16 @@ fn run(args: Args) -> Result<()> {
 async fn serve(args: Args) -> Result<()> {
     let config_path = args.config.context("--config is required")?;
     let (_, platform) = arena_config::load_platform(&config_path)?;
-    let address = platform.manager_bind;
+    let address = if args.desktop {
+        let webots = platform
+            .webots
+            .as_ref()
+            .context("desktop requires Webots")?;
+        anyhow::ensure!(!webots.headless, "desktop requires Webots window mode");
+        (std::net::Ipv4Addr::LOCALHOST, arena_runtime::desktop::PORT).into()
+    } else {
+        platform.manager_bind
+    };
     let mut options = arena_robot_runtime::Options::local()?;
     if let Some(directory) = args.state_directory {
         options.state_directory = directory;
@@ -177,7 +189,12 @@ async fn serve(args: Args) -> Result<()> {
         .await
         .context("bind management listener")?;
     tracing::info!(address = %listener.local_addr()?, device_model_storage, "management service listening");
-    let result = axum::serve(listener, arena_runtime::router(operations.clone()))
+    let app = if args.desktop {
+        arena_runtime::desktop::router(operations.clone(), address.port())
+    } else {
+        arena_runtime::router(operations.clone())
+    };
+    let result = axum::serve(listener, app)
         .with_graceful_shutdown({
             let operations = operations.clone();
             async move {

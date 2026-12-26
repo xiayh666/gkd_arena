@@ -1,8 +1,9 @@
+import {downloads} from './downloads/library';
 import {robotKey} from './robot-definition';
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react';
 import {AppBar,Box,Button,Card,CardActionArea,Chip,LinearProgress,Toolbar,Typography} from '@mui/material';
 import {Layers,Plus,RefreshCw} from 'lucide-react';
-import RobotDetails from './RobotDetails';
+import {lazy,Suspense} from 'react';
 import RobotLibraryMenu from './RobotLibraryMenu';
 import RobotPreview from './RobotPreview';
 import {captureRobotPreview} from './robot-preview-frame';
@@ -16,6 +17,7 @@ interface Props {
 }
 
 // Prepare the actual detail renderer behind the directory, then reveal the same tree.
+const RobotDetails=lazy(()=>import('./RobotDetails'));
 export default function RobotWorkspace(props:Props){
  const notify=useNotifications();
  const [assembly,setAssembly]=useState<string|null>(null);
@@ -29,7 +31,7 @@ export default function RobotWorkspace(props:Props){
  const [retained,setRetained]=useState<{id:string;left:number;top:number;width:number;height:number}|null>(null);
  useEffect(()=>{const retain=(event:Event)=>{const detail=(event as CustomEvent<{id:string;active:boolean}>).detail;const rect=stage.current?.getBoundingClientRect();setRetained(detail.active&&rect?{id:detail.id,left:rect.left,top:rect.top,width:rect.width,height:rect.height}:null);};document.addEventListener('robot-motion-retain',retain);return()=>document.removeEventListener('robot-motion-retain',retain);},[]);
  const [preparedKeys,setPreparedKeys]=useState<string[]>([]);
- const preview=props.robots.find(r=>r.visual&&!preparedKeys.includes(robotKey(r)));
+ const preview=!downloads.enabled && props.robots.find(r=>r.visual&&!preparedKeys.includes(robotKey(r)));
  const id=props.selected||opening||retained?.id||(preview?robotKey(preview):null);
  const definition=props.robots.find(r=>robotKey(r)===id);
  const current=useRef(props);current.current=props;
@@ -60,7 +62,7 @@ export default function RobotWorkspace(props:Props){
     </Box>
    </Box></>}</RobotLibraryMenu>}
    <Box ref={stage} key="robot-detail-stage" aria-hidden={!props.selected||undefined} data-robot-preparing={!props.selected&&!!opening?true:undefined} sx={props.selected?{flex:1,minHeight:0,overflow:'auto'}:{position:'fixed',top:0,left:80,right:0,height:'100dvh',visibility:'hidden',opacity:0,pointerEvents:'none',overflow:'hidden',...(retained?{left:retained.left,top:retained.top,width:retained.width,height:retained.height,right:'auto'}:{})}}>
-    {definition&&<RobotDetails assembling={!!assembly&&assembly===id} finishAssembly={()=>setAssembly(null)} active={!!props.selected} key={id} definition={definition} category={props.category} onCategoryChange={props.onCategoryChange} deviceModels={props.models} onBack={()=>{setAssembly(null);props.onBack();}} onProgramsSaved={props.onRefresh} onModelReady={ready} onModelError={failed}/>}
+    {definition&&<Suspense fallback={<LinearProgress aria-label="正在加载编辑器"/>}><RobotDetails assembling={!!assembly&&assembly===id} finishAssembly={()=>setAssembly(null)} active={!!props.selected} key={id} definition={definition} category={props.category} onCategoryChange={props.onCategoryChange} deviceModels={props.models} onBack={()=>{setAssembly(null);props.onBack();}} onProgramsSaved={props.onRefresh} onModelReady={ready} onModelError={failed} onDefer={opening&&!props.selected?()=>setOpening(null):undefined}/></Suspense>}
    </Box>
   </Box>
  </Box>;

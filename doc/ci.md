@@ -1,10 +1,33 @@
-# Arena 构建与交付
+# Arena 构建、部署与回退
+
+## 正式站
+
+推送 main 或在 main 手动运行 Arena CI and delivery。GitHub 托管执行器并行检查前端、Rust、独立资源服务、账号网关、Arena Agent 和发布接收程序。全部成功后，deliver 打包，deploy 用 SSH 将同一份制品部署到 https://arena.xiayh.com.cn 。在 Actions 和 Environments → production 可以查看记录。拉取请求和标签都不能部署正式站。标签继续发布独立的版本包。
+
+站点包 arena-site-<提交号>.tar.gz 含托管网页、账号程序、Rust 服务、提交号、资源目录摘要及仿真版本清单。包在 GitHub 保留 14 天，任何人都可下载。包中不包含用户数据、实际模型、电控、导航程序、服务密码和个人密钥。资源库与独立 Resource Store 不随主站升级。CI 会构建和测试车载 Agent，不会向车辆发出升级或控制指令。
+
+SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接独立服务。发布密钥不能打开终端或转发端口。站点通过 GitHub 公共 API 核对仓库、工作流编号、推送事件、main 最新提交、测试结果、产物编号及 SHA-256。文件类型、路径、大小、资源及私有模块校验均通过后才开始替换。互斥锁避免并发升级。原生场景正在运行时禁止更换运行服务。
+
+带摘要的网页资源先安装，保留旧资源。只有二进制变化才会重启对应服务。Rust 程序由 Compose 重新挂载，同一网络命名空间内的代理和资源客户端会一起重建。PostgreSQL 和数据卷保持运行。账号服务更新会短暂中断网页连接。最后原子替换首页，探测源站、公开 HTTPS 页面、入口脚本和未登录访问限制。网页源代码中的 arena-revision 标记应与 Git 提交相同。
+
+## 首次接入与密钥轮换
+
+1. 确认站点模板、账号、工作空间、隧道和资源库已经可用。受限服务要求 Linux、Python 3.11+、OpenSSH、systemd 用户服务和站点部署用户的 Docker 权限。发布接收程序中的仓库及工作流编号固定，迁移仓库时需通过管理连接核对更新。勿在公开仓库注册能访问主机的自托管执行器。
+2. 在 GitHub 建立 production 环境，部署分支只允许 main，使用单独生成的 Ed25519 密钥。在服务器的受信管理会话中执行 `bash deploy/site/install-delivery.sh <部署公钥路径>`。脚本只更新 ~/services/arena/delivery 和部署用户的专用服务。不要将公钥加入日常 SSH 的 authorized_keys。按 deploy/site/tunnel.yml.in 增加专用路径并验证隧道配置。独立 SSH 只监听 127.0.0.1:17984。接收程序和隧道配置仅由管理员维护，发布包无权改写它们。
+3. 通过 GitHub 环境 Secrets 设置 ARENA_SSH_KEY（专用私钥）、ARENA_SSH_USER（站点用户）、ARENA_SSH_HOST_KEY（用已有受信连接取得的 delivery/host_ed25519.pub 前两个字段）。禁用 SSH 转发和密码登录，连接时固定主机公钥。密钥轮换时先暂停发布，更新专用公钥和 GitHub 环境值，再在 main 运行一次。用 `systemctl --user stop arena-site-delivery` 可单独停用发布入口。
+4. 更换浏览器仿真构建时，先经管理连接把三份 arena-*.js 和 controllers.json 放入私有暂存目录。用同次构建的 deploy/site/simulation.json 及同目录脚本，在站点执行 `python3 deploy/site/stage-workers.py <暂存目录>`。脚本校验并按摘要安装。Git 仅提交修订信息和摘要。现有版本可复用，无需每次发布重复传输。
+
+## 失败恢复
+
+先查看 Actions 的失败作业。主机在切换失败时恢复原首页和旧程序，再执行本地健康检查。激活前的备份保存在 ~/services/arena/backup/delivery/。如需撤回一个已通过检查的版本，优先在 main 上 revert 对应变更，让新提交完成相同验证。旧提交不可直接覆盖最新 main。网络中断时先确认公网首页的 arena-revision，再在当前 main 重跑工作流。检查 `systemctl --user is-active arena-site-delivery arena-site-accounts arena-site-gateway arena-site-tunnel` 和 `bin/compose ps`。勿删除数据卷。
+
+## 普通应用组件
 
 向 main 提交、提交以 main 为目标的合并请求，或在 Actions 中手动运行 Arena CI and delivery 会触发检查。普通分支通过合并请求验证。拉取请求仅执行只读检查，不发布产物。
 
 - 前端使用锁定依赖执行 TypeScript、Vite 和 Vitest。
 - Rust 执行配置、设备、存储、核心、CLI、运行服务单元测试及临时 PostgreSQL 16 设备持久化测试。只使用本次作业创建的服务，不连接现有数据库。
-- 资源服务执行下载器单元测试、Python 编译和两份 Compose 静态校验。
+- 资源服务单独构建 React 和 Material UI 网页，执行 Go 格式检查、静态分析、竞态测试和三份 Compose 校验。使用纯程序包内的真实服务在回环地址运行 Playwright、Python 下载器和清单转换测试。测试样例在临时目录生成，CI 不需要真实模型或一体机连接。
 
 全部通过后，main 和手动运行会生成保留 14 天的 arena-linux-x86_64 组件包。在 Actions 对应运行的 Artifacts 中下载，解压外层文件后校验。
 
@@ -15,8 +38,21 @@ tar xzf arena-linux-x86_64.tar.gz
 
 bin 下有 arena 和 arena-runtime。frontend/dist 包含网页入口和编译后的脚本与样式。deploy/resources 包含客户端和固定版本的下载清单。REVISION 记录源码提交。目标环境为 Ubuntu 24.04 x86_64。此包需配套运行配置、静态资源、数据库、Webots 及原生控制器。CI 不执行 Webots、硬件测试或真机部署。
 
+## 一体机独立产物
+
+资源任务通过后，非拉取请求构建另生成保留 14 天的 `resource-store-linux-amd64`。它使用提交 SHA 作为程序版本，带内置网页、管理命令、systemd 用户服务模板和离线 Compose 构建文件。程序包中数据目录为空，模型和历史清单由资源管理员单独维护。下载并解压 Actions 外层压缩包后执行下列命令。
+
+```bash
+sha256sum -c resource-store-linux-amd64.tar.gz.sha256
+tar xzf resource-store-linux-amd64.tar.gz
+cd resource-store
+docker compose up -d --build --wait
+```
+
+已有旧数据目录时先配置 `STORE_PATH`。安装和迁移说明见 [Resource Store](../services/resource-store/README.md)。
+
 ## 发布版本
 
-维护者在验证过的提交上创建并推送形如 v1.2.3 的标签。工作流重新验证并在 GitHub Releases 发布该标签对应的组件包和校验文件。仅发布作业拥有仓库内容写权限。不要把私有部署包、数据库或一体机凭据作为公开产物上传。
+维护者在验证过的提交上创建并推送形如 v1.2.3 的标签。工作流重新验证并在 GitHub Releases 分别发布 Arena 组件包、独立资源服务程序包和各自的校验文件。仅发布作业拥有仓库内容写权限。不要把私有部署包、数据库或一体机凭据作为公开产物上传。
 
-一体机的资源同步和自动部署尚未启用。
+资源包同步、设备升级和数据库迁移由管理员另行安排。
