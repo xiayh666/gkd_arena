@@ -1,40 +1,94 @@
-import {type ReactNode} from 'react';
-import {AppBar,Box,Button,Card,CardActionArea,CardContent,Chip,LinearProgress,Toolbar,Typography} from '@mui/material';
-import {FolderOpen,Layers,RefreshCw} from 'lucide-react';
-import {lazy,Suspense} from 'react';
+import type {ReactNode} from 'react';
+import {AppBar, Box, Button, Card, CardActionArea, CardContent, Chip, Toolbar, Typography} from '@mui/material';
+import {FolderOpen, Layers, RefreshCw} from 'lucide-react';
+import {CardProgress, PreparedView} from '../ui/PreparedView';
+import {usePreparedView} from '../ui/usePreparedView';
+import {after, resource} from '../core/preparation';
+import {useNotifications} from '../ui/notifications';
+import {sceneSource, type SceneSource} from '../scene/scene-source';
+import {offlineEditor} from '../simulation/engine';
 import type {ProjectEditorProps} from './ProjectEditor';
-interface Props extends Omit<ProjectEditorProps,'onReady'|'onLoadError'|'onExit'> {
- selected:boolean;projectId:string;available:boolean;
- projects?:{id:string}[];onOpen:(id:string)=>void;onBack:()=>void;navigation:ReactNode;expanded:boolean;busy:boolean;
+
+interface Props extends Omit<ProjectEditorProps, 'projectId' | 'initial' | 'preparation' | 'onExit'> {
+  selected: string | null;
+  activeProjectId: string;
+  projects: {id: string}[];
+  onOpen: (id: string) => void;
+  onBack: () => void;
+  navigation: ReactNode;
+  expanded: boolean;
+  busy: boolean;
 }
-const ProjectEditor=lazy(()=>import('./ProjectEditor'));
-export default function ProjectWorkspace(props:Props){
- return <Box className={props.selected?undefined:'app-shell'} sx={props.selected?{display:'flex',height:'100dvh',overflow:'hidden'}:undefined}>
-  {!props.selected&&<AppBar position="fixed" elevation={0} className="app-bar" sx={{width:`calc(100% - ${props.expanded?240:80}px)`,ml:props.expanded?'240px':'80px'}}><Toolbar><Layers size={24}/><Typography variant="h6" sx={{ml:1.5,flexGrow:1}}>GKD Arena</Typography><Chip size="small" label={props.connected?'已连接':'未连接'} color={props.connected?'success':'default'}/></Toolbar></AppBar>}
-  {props.navigation}
-  <Box component="main" className={props.selected?'editor-fullscreen':'main-content'} sx={props.selected?{flex:1,minWidth:0}:undefined}>
-   {!props.selected&&<><Toolbar/><Box className="page-content">
-    <Box sx={{display:'flex',justifyContent:'flex-end',mb:2}}><Button variant="outlined" startIcon={<RefreshCw size={17}/>} disabled={props.busy} onClick={props.onRefresh}>刷新</Button></Box>
-    <Box className="card-grid">
-     {(props.projects?.length ? props.projects : [{id:props.projectId}]).map(project=>{
-      return <Card key={project.id} variant="outlined" sx={{position:'relative'}}>
-       <CardActionArea disabled={!props.available||props.busy}
-        sx={{display:'flex',height:'100%',alignItems:'flex-start',justifyContent:'flex-start'}}
-        onClick={()=>props.onOpen(project.id)}>
-        <CardContent>
-         <FolderOpen size={28}/>
-         <Typography component="h2" variant="h6" sx={{mt:2,overflowWrap:'anywhere'}}>{project.id}</Typography>
-        </CardContent>
-       </CardActionArea>
-      </Card>;
-     })}
+
+type ProjectContent = {
+  Editor: typeof import('./ProjectEditor').default;
+  initial: SceneSource;
+  browser: boolean;
+};
+const editorModule = resource(() => import('./ProjectEditor'));
+
+export default function ProjectWorkspace(props: Props) {
+  const {selected, activeProjectId, onOpen, onBack, expanded, busy, navigation, projects, ...editor} = props;
+  const notify = useNotifications();
+  const view = usePreparedView<ProjectContent>({
+    selected, onOpen, onBack,
+    onError: message => notify('项目加载失败：' + message, 'error'),
+    plan(id, firstFrame) {
+      const browser = !!editor.browserSimulation || id !== activeProjectId;
+      const scene = sceneSource(id, browser && !offlineEditor);
+      return {
+        content: after([editorModule, scene], (_, module, initial) => ({
+          Editor: module.default, initial, browser,
+        })),
+        ready: firstFrame,
+      };
+    },
+  });
+  const content = view.content;
+  const items = projects.length ? projects : [{id: activeProjectId}];
+  const width = expanded ? 240 : 80;
+
+  return <Box className={selected ? undefined : 'app-shell'}
+    sx={selected ? {display:'flex', height:'100dvh', overflow:'hidden'} : undefined}>
+    {!selected && <AppBar position="fixed" elevation={0} className="app-bar"
+      sx={{width:'calc(100% - ' + width + 'px)', ml:width + 'px'}}>
+      <Toolbar>
+        <Layers size={24}/>
+        <Typography variant="h6" sx={{ml:1.5, flexGrow:1}}>GKD Arena</Typography>
+        <Chip size="small" label={editor.connected ? '已连接' : '未连接'} color={editor.connected ? 'success' : 'default'}/>
+      </Toolbar>
+    </AppBar>}
+    {navigation}
+    <Box component="main" className={selected ? undefined : 'main-content'} sx={{flex:1, minWidth:0}}>
+      {!selected && <>
+        <Toolbar/>
+        <Box className="page-content">
+          <Box sx={{display:'flex', justifyContent:'flex-end', mb:2}}>
+            <Button variant="outlined" startIcon={<RefreshCw size={17}/>} disabled={busy} onClick={editor.onRefresh}>刷新</Button>
+          </Box>
+          <Box className="card-grid">
+            {items.map(({id}) => {
+              const opening = view.opening === id;
+              return <Card key={id} variant="outlined" sx={{position:'relative'}}>
+                <CardActionArea disabled={busy} aria-busy={opening} onClick={() => view.open(id)}
+                  sx={{display:'flex', height:'100%', alignItems:'flex-start', justifyContent:'flex-start'}}>
+                  <CardContent>
+                    <FolderOpen size={28}/>
+                    <Typography component="h2" variant="h6" sx={{mt:2, overflowWrap:'anywhere'}}>{id}</Typography>
+                  </CardContent>
+                </CardActionArea>
+                {opening && <CardProgress label={'正在加载项目 ' + id}/>}
+              </Card>;
+            })}
+          </Box>
+        </Box>
+      </>}
+      {view.id && <PreparedView view={view} label="项目" className="editor-fullscreen"
+        data-project-preparing={!!view.opening || undefined}>
+        {content && <content.Editor {...editor} key={view.id} projectId={view.id} initial={content.initial}
+          preparation={view.preparation} browserSimulation={content.browser}
+          disabled={editor.disabled || !view.visible} onExit={onBack}/>}
+      </PreparedView>}
     </Box>
-   </Box></>}
-   {props.selected&&props.available&&<Suspense fallback={<LinearProgress aria-label="正在加载编辑器"/>}>
-     <ProjectEditor browserSimulation={props.browserSimulation} onSimulationChange={props.onSimulationChange} openExperiment={props.openExperiment} projectId={props.projectId} scene={props.scene} catalog={props.catalog} disabled={props.disabled}
-       operate={props.operate} onExit={props.onBack} onRefresh={props.onRefresh} connected={props.connected}/>
-   </Suspense>}
-   {props.selected&&!props.available&&<LinearProgress aria-label="正在加载项目"/>}
-  </Box>
- </Box>;
+  </Box>;
 }

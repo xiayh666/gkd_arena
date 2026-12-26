@@ -4,25 +4,19 @@ import {
   write,
   type SceneDocument,
   type SceneDraft,
-  type Workspace,
 } from "../api";
 import {useSceneHistory} from "./useSceneHistory";
 import { useNotifications } from "../ui/notifications";
 import { offlineEditor } from "../simulation/engine";
+import {draftKey, projectPath, readWorkspace, type SceneSource} from './scene-source';
 
-function draftKey(project:Workspace) {
-  const key = 'arena.scene.draft.v1.'+project.id;
-  if (!offlineEditor) return key;
-  return key+'.offline.'+project.templates.map(t=>[t.key,t.model_revision,...t.programs].join(':')).sort().join('/');
-}
-export function useSceneDraft(onLoaded?: () => void,onLoadError?:(message:string)=>void,projectId?:string, scoped=false) {
-  const project = scoped && projectId ? "projects/" + encodeURIComponent(projectId) : "project";
-  const scenes = project + "/scenes/";
-  const errorCallback=useRef(onLoadError);errorCallback.current=onLoadError;
-  const [workspace, setWorkspace] = useState<Workspace | null>(null),
-    [saved, setSaved] = useState<SceneDocument | null>(null),
+export function useSceneDraft(initial: SceneSource, onLoaded?: () => void) {
+  const {scoped, workspace:{id:projectId}} = initial;
+  const scenes = projectPath(projectId, scoped) + "/scenes/";
+  const [workspace, setWorkspace] = useState(initial.workspace),
+    [saved, setSaved] = useState(initial.saved),
     [working, setWorking] = useState(false);
-  const {draft,setDraft,replaceDraft,undo,redo,canUndo,canRedo}=useSceneHistory();
+  const {draft,setDraft,replaceDraft,undo,redo,canUndo,canRedo}=useSceneHistory(initial.draft);
   const notify = useNotifications(),
     sequence = useRef(0),
     pending = useRef(false);
@@ -30,17 +24,12 @@ export function useSceneDraft(onLoaded?: () => void,onLoadError?:(message:string
     !!draft &&
     (!saved?.revision ||
       JSON.stringify(draft) !== JSON.stringify(saved.document));
-  const checkProject = useCallback(async () => {
-    const current = await request<Workspace>(project);
-    if (projectId && current.id !== projectId)
-      throw Error('运行环境已经切换到 '+current.id+'，请返回项目列表刷新。当前草稿保留在本机。');
-    return current;
-  },[projectId, project]);
+  const checkProject = useCallback(() => readWorkspace(projectId, scoped), [projectId, scoped]);
   // Recheck at admission time. A different browser can replace a shared
   // scene without changing the display name or the robot instance ids.
   const checkRuntime = async () => {
     const current = await checkProject();
-    if (!workspace || current.loaded_scene!==workspace.loaded_scene ||
+    if (current.loaded_scene!==workspace.loaded_scene ||
       current.loaded_revision!==workspace.loaded_revision) {
       setWorkspace(current);
       onLoaded?.();
@@ -52,55 +41,9 @@ export function useSceneDraft(onLoaded?: () => void,onLoadError?:(message:string
     setWorkspace(next);
     return next;
   }, [checkProject]);
+  useEffect(() => () => { sequence.current++; }, []);
   useEffect(() => {
-    let active = true;
-    void checkProject()
-      .then(async (next) => {
-        let selected = next.loaded_scene;
-        // The simulation belongs to this tab. Reload the selected document
-        // without restoring commands or changing the server's active project.
-        if (scoped || offlineEditor) {
-          try {
-            const last = window.sessionStorage.getItem(draftKey(next)+'.scene');
-            if (last && next.scenes.some(scene=>scene.key===last)) selected = last;
-          } catch { /* Storage may be disabled. */ }
-        }
-        const doc = await request<SceneDocument>(
-          scenes + encodeURIComponent(selected),
-        );
-        if (active) {
-          setWorkspace(next);
-          let restored = false;
-          try {
-            const cached = JSON.parse(
-              window.sessionStorage.getItem(
-                draftKey(next),
-              ) || "null",
-            );
-            if (cached?.saved?.key && cached?.draft?.robots) {
-              setSaved(cached.saved);
-              replaceDraft({...cached.draft, world: cached.draft.world === undefined ? doc.document.world : cached.draft.world});
-              restored = true;
-            }
-          } catch {
-            /* Ignore corrupt browser drafts. */
-          }
-          if (!restored) {
-            setSaved(doc);
-            replaceDraft(doc.document);
-          }
-        }
-      })
-      .catch((e) => {
-        if (active){notify("项目加载失败：" + e.message, "error");errorCallback.current?.(e.message);}
-      });
-    return () => {
-      active = false;
-      sequence.current++;
-    };
-  }, [notify,checkProject,scenes,scoped]);
-  useEffect(() => {
-    if (!workspace || !saved || !draft) return;
+    if (!draft) return;
     try {
       const key = draftKey(workspace);
       if ((scoped || offlineEditor) && saved.revision)
@@ -117,7 +60,7 @@ export function useSceneDraft(onLoaded?: () => void,onLoadError?:(message:string
     pending.current = true;
     setWorking(true);
     try {
-      if(verify&&workspace) await checkProject();
+      if(verify) await checkProject();
       await action();
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e), "error");
@@ -127,16 +70,7 @@ export function useSceneDraft(onLoaded?: () => void,onLoadError?:(message:string
     }
   }
   async function retry() {
-    await task(async () => {
-      const next = await refresh();
-      if (!saved) {
-        const doc = await request<SceneDocument>(
-          scenes + encodeURIComponent(next.loaded_scene),
-        );
-        setSaved(doc);
-        replaceDraft(doc.document);
-      }
-    },false);
+    await task(async () => { await refresh(); }, false);
   }
   async function open(key: string) {
     if (dirty) {
@@ -234,7 +168,6 @@ export function useSceneDraft(onLoaded?: () => void,onLoadError?:(message:string
   }
   async function create(id: string, sourceKey?:string|null) {
     if(pending.current)return false;
-    if (!workspace) return false;
     if (dirty) {
       notify("请先保存或放弃当前场景修改。", "warning");
       return false;
@@ -257,7 +190,7 @@ export function useSceneDraft(onLoaded?: () => void,onLoadError?:(message:string
     return created;
   }
   async function importScene(file:File) {
-    if(!offlineEditor||!workspace||pending.current||dirty)return false;
+    if(!offlineEditor||pending.current||dirty)return false;
     let created=false;
     await task(async()=>{
       if(file.size>2*1024*1024)throw Error('场景文件需小于 2 MB。');
@@ -294,7 +227,6 @@ export function useSceneDraft(onLoaded?: () => void,onLoadError?:(message:string
     window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   async function discard() {
-    if (!saved || !workspace) return;
     await task(async () => {
       const key = saved.revision ? saved.key : workspace.loaded_scene;
       const doc = await request<SceneDocument>(

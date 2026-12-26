@@ -25,6 +25,8 @@ import {browserWorker, offlineEditor} from "../simulation/engine";
 import {useBrowserSimulation} from "../simulation/useBrowserSimulation";
 import { useSceneDraft } from "../scene/useSceneDraft";
 import { useNotifications } from "../ui/notifications";
+import type {Preparation} from "../ui/usePreparedView";
+import type {SceneSource} from "../scene/scene-source";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Actions, Layout, Model, TabNode } from "flexlayout-react";
 import "flexlayout-react/style/light.css";
@@ -81,10 +83,9 @@ export interface ProjectEditorProps {
   browserSimulation?:boolean;
   onSimulationChange?:(active:boolean)=>void;
   openExperiment?:()=>void;
-  projectId?:string;
-  onReady?:()=>void;
-  onDefer?:()=>void;
-  onLoadError?:(message:string)=>void;
+  projectId:string;
+  preparation: Preparation | undefined;
+  initial: SceneSource;
   scene: Status["scene"];
   catalog: Catalog | null;
   disabled: boolean;
@@ -103,12 +104,11 @@ export default function ProjectEditor({
   onExit,
   onRefresh,
   connected,
-  onReady,
-  onDefer,
-  onLoadError,
+  preparation,
+  initial,
 }: ProjectEditorProps) {
   const browser=browserSimulation ?? (hosted || offlineEditor || !!browserWorker);
-  const editor = useSceneDraft(onRefresh,onLoadError,projectId,browser&&!offlineEditor),
+  const editor = useSceneDraft(initial, onRefresh),
     notify = useNotifications();
   const simulation = useBrowserSimulation(editor,sharedCatalog,browser);
   const importFile=useRef<HTMLInputElement>(null);
@@ -151,7 +151,7 @@ export default function ProjectEditor({
   useEffect(()=>setDocks(visibleControls(layout)),[layout]);
   const [remoteHost,setRemoteHost]=useState<HTMLDivElement|null>(null);
   const [teachingHost,setTeachingHost]=useState<HTMLDivElement|null>(null);
-  const debug=useDebugTools(projectId??editor.workspace?.id??liveScene.id,catalog,layout,graph.robots,target.kind==='robot'?target:undefined,
+  const debug=useDebugTools(projectId,catalog,layout,graph.robots,target.kind==='robot'?target:undefined,
     browser ? simulation.session?.response : undefined);
   const tabMenu=useTabMenu(layout);
   const scene = {id:graph.root.label,robots:graph.robots};
@@ -611,9 +611,7 @@ export default function ProjectEditor({
       {editor.draft&&<SceneViewport
         realtime={browser}
         simulation={browser&&simulation.locked?simulation.session:undefined}
-        onReady={onReady}
-        onDefer={onDefer}
-        onLoadError={onLoadError}
+        {...preparation}
         key={editor.saved?.key}
         instances={editor.draft?.robots || []}
         objects={editor.draft?.objects||[]}

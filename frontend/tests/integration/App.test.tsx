@@ -2,7 +2,18 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 // These application flows cross several asynchronous workspaces and menus.
 vi.setConfig({ testTimeout: 15000 });
 import {useEffect} from "react";
-vi.mock("@/scene/SceneViewport", () => ({ default: (props:any) => {useEffect(()=>{const timer=setTimeout(()=>props.onReady?.(),0);return()=>clearTimeout(timer);},[props.onReady]);return <div>三维场景视口</div>;} }));
+const viewport = vi.hoisted(() => ({hold:false, ready:undefined as (() => void) | undefined}));
+vi.mock("@/scene/SceneViewport", () => ({
+  default: ({onReady}:{onReady?:() => void}) => {
+    useEffect(() => {
+      viewport.ready = onReady;
+      if (viewport.hold || !onReady) return;
+      const timer = setTimeout(onReady, 0);
+      return () => clearTimeout(timer);
+    }, [onReady]);
+    return <div>三维场景视口</div>;
+  },
+}));
 import {
   cleanup,
   act,
@@ -39,6 +50,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  viewport.hold = false;
+  viewport.ready = undefined;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -191,6 +204,37 @@ test("navigation, live robot status and scene operation", async () => {
   expect(screen.getByText("DJI_GM6020")).toBeInTheDocument();
   expect(screen.getByLabelText("设备型号库")).toBeInTheDocument();
 }, 15000);
+test('navigating to a different project waits for its frame and preserves its mounted viewport', async () => {
+  viewport.hold = true;
+  const documents: Record<string, unknown> = {
+    '/api/v1/status': data,
+    '/api/v1/catalog': catalog,
+    '/api/v1/project': workspace,
+    '/api/v1/directory': {projects:[{id:workspace.id}, {id:'heavy'}]},
+    '/api/v1/projects/heavy': {...workspace, id:'heavy'},
+    '/api/v1/projects/heavy/scenes/demo-scene': sceneDocument,
+  };
+  const fetcher = vi.fn(async (url:RequestInfo | URL, _init?:RequestInit) => ({
+    ok:true, json:async () => documents[String(url)],
+  }));
+  vi.stubGlobal('fetch', fetcher);
+  render(<App/>);
+  const card = await screen.findByRole('button',{name:'heavy'});
+  fireEvent.click(card);
+  const surface = await screen.findByText('三维场景视口', {}, {timeout:5000});
+  expect(window.location.pathname).toBe('/projects');
+  expect(card).toHaveAttribute('aria-busy','true');
+  expect(surface).not.toBeVisible();
+  expect(screen.queryByRole('button',{name:'启动仿真'})).toBeNull();
+  await act(async () => { viewport.ready!(); });
+  await waitFor(() => expect(window.location.pathname).toBe('/projects/heavy'));
+  expect(screen.getByText('三维场景视口')).toBe(surface);
+  expect(surface).toBeVisible();
+  expect(screen.getByRole('button',{name:'启动仿真'})).toBeVisible();
+  expect(fetcher.mock.calls.filter(([url]) => String(url).includes('/projects/heavy'))).toHaveLength(2);
+  expect(fetcher.mock.calls.every(([,init]) => init?.method === 'GET')).toBe(true);
+});
+
 // 断连保留旧数据并禁止发送操作，恢复后允许重新提交。
 test("disconnect and reconnect preserve state", async () => {
   let online = true;
@@ -214,8 +258,7 @@ test("disconnect and reconnect preserve state", async () => {
   window.history.replaceState(null, "", "/projects/demo-scene");
   render(<App />);
   // The lazy viewport mounts after the route. Its first frame enables controls.
-  await screen.findByText("三维场景视口");
-  const start = screen.getByRole("button", {name: "启动场景"});
+  const start = await screen.findByRole("button", {name: "启动场景"});
   await waitFor(() => expect(start).toBeEnabled());
   online = false;
   fireEvent.click(screen.getByRole("button", { name: "项目菜单" }));

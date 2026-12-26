@@ -73,6 +73,7 @@ function setup() {
   });
   vi.stubGlobal("fetch", fetch);
   return {
+    initial: structuredClone({workspace, scoped:false, saved:document, draft:document.document}),
     fetch,
     restartBackend: () => {
       workspace.loaded_scene = "default-scene";
@@ -87,7 +88,7 @@ function setup() {
 test("editing, saving and loading have independent states", async () => {
   const server = setup(),
     onLoaded = vi.fn();
-  const { result } = renderHook(() => useSceneDraft(onLoaded), {
+  const { result } = renderHook(() => useSceneDraft(server.initial, onLoaded), {
     wrapper: Notifications,
   });
   await waitFor(() => expect(result.current.applied).toBe(true));
@@ -119,7 +120,7 @@ test("editing, saving and loading have independent states", async () => {
 
 test("preparing run reloads the editor scene after a backend restart", async () => {
   const server = setup();
-  const { result } = renderHook(() => useSceneDraft(), { wrapper: Notifications });
+  const { result } = renderHook(() => useSceneDraft(server.initial), { wrapper: Notifications });
   await waitFor(() => expect(result.current.applied).toBe(true));
   server.restartBackend();
   let prepared = false;
@@ -134,7 +135,7 @@ test("preparing run reloads the editor scene after a backend restart", async () 
 // 保存冲突保留草稿，空的新场景也必须视为未保存。
 test("conflicts preserve edits and new empty scenes remain dirty", async () => {
   const server = setup();
-  const { result } = renderHook(() => useSceneDraft(), {
+  const { result } = renderHook(() => useSceneDraft(server.initial), {
     wrapper: Notifications,
   });
   await waitFor(() => expect(result.current.saved).not.toBeNull());
@@ -154,7 +155,7 @@ test("conflicts preserve edits and new empty scenes remain dirty", async () => {
 // 直接运行时先保存当前草稿，再加载保存版本；冲突必须阻止运行准备成功。
 test('preparing run applies the current edit and rejects conflicts',async()=>{
  const server=setup();
- const {result}=renderHook(()=>useSceneDraft(),{wrapper:Notifications});
+ const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications});
  await waitFor(()=>expect(result.current.saved).not.toBeNull());
  act(()=>result.current.setDraft(d=>d?{...d,robots:d.robots.map(r=>({...r,translation_m:[2,3,.02]}))}:d));
  let prepared=false;await act(async()=>{prepared=await result.current.prepareRun();});
@@ -170,7 +171,7 @@ test('preparing run applies the current edit and rejects conflicts',async()=>{
 // 场景复制读取指定源；保持固定PROTO、程序和位姿，原场景不被修改。
 test('copy scene creates a separate unsaved draft from the requested source',async()=>{
   const server=setup();
-  const {result}=renderHook(()=>useSceneDraft(),{wrapper:Notifications});
+  const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications});
   await waitFor(()=>expect(result.current.saved).not.toBeNull());
   await act(()=>result.current.create('copy','main'));
   expect(result.current.saved?.key).toBe('copy');
@@ -184,7 +185,7 @@ test('copy scene creates a separate unsaved draft from the requested source',asy
 });
 
 test('saving retains undo history and undo marks the saved scene dirty again',async()=>{
-  setup();const {result}=renderHook(()=>useSceneDraft(),{wrapper:Notifications});
+  const server=setup();const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications});
   await waitFor(()=>expect(result.current.saved).not.toBeNull());
   act(()=>result.current.setDraft(d=>d?{...d,robots:[]}:d));
   await act(()=>result.current.save());expect(result.current.dirty).toBe(false);

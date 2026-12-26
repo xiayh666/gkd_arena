@@ -22,6 +22,26 @@ beforeEach(()=>{const data=new Map<string,string>();Object.defineProperty(window
 afterEach(()=>{cleanup();vi.restoreAllMocks();select.mockReset();changed.mockReset();});
 function element(selected:string|null){return <Notifications><DeviceLibrary models={records.map(e=>e.definition)} selected={selected} onSelect={select} onModelsChanged={changed}/></Notifications>;}
 const setup=(selected:string|null)=>render(element(selected));
+test('a model without a 3D resource opens from its data without creating a renderer', async () => {
+ const entry = records[1];
+ entry.definition = {...entry.definition, product_key:undefined};
+ setup(null);
+ fireEvent.click(await screen.findByRole('button',{name:'Custom'}));
+ await waitFor(() => expect(select).toHaveBeenCalledExactlyOnceWith('Custom'));
+ expect(screen.queryByTestId('device-renderer')).toBeNull();
+});
+
+test('the card hands its mounted device renderer to the selected route', async () => {
+ const view = setup(null);
+ fireEvent.click(await screen.findByRole('button',{name:'Builtin'}));
+ const canvas = await screen.findByTestId('device-renderer');
+ await waitFor(() => expect(select).toHaveBeenCalledExactlyOnceWith('Builtin'));
+ expect(canvas).not.toBeVisible();
+ view.rerender(element('Builtin'));
+ expect(screen.getByTestId('device-renderer')).toBe(canvas);
+ expect(canvas).toBeVisible();
+});
+
 // 内置只读，复制完整协议和产品模型关联。
 test('copies a built-in model through the context menu',async()=>{setup('Builtin');expect(await screen.findByLabelText('命令上限')).toHaveAttribute('readonly');await screen.findByRole('combobox',{name:'协议'});fireEvent.click(screen.getByRole('button',{name:'型号菜单'}));fireEvent.click(screen.getByRole('menuitem',{name:'复制为新型号'}));const dialog=await screen.findByRole('dialog');fireEvent.change(within(dialog).getByLabelText('型号名称'),{target:{value:'Custom_Copy'}});fireEvent.click(within(dialog).getByRole('button',{name:'创建'}));await waitFor(()=>expect(records.some(e=>e.definition.name==='Custom_Copy')).toBe(true));expect(records.find(e=>e.definition.name==='Custom_Copy')?.definition).toMatchObject({parameters:model.parameters,product_key:'dji-m3508'});expect(writes).toBe(1);});
 // 普通字段默认保存，无保存按钮，不修改内置数据。

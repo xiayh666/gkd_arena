@@ -528,12 +528,11 @@ function Workbench() {
     </Box>;
   }
   if (page === "projects" && scene && workspace && catalog) {
-    const currentProject = selected || workspace?.id || scene.id;
-    const browserSimulation=hosted || webots || (!!browserWorker && typeof Worker!=='undefined') || currentProject!==workspace?.id;
-    return <ProjectWorkspace key={currentProject} browserSimulation={browserSimulation} scene={scene} catalog={catalog} disabled={disabled} operate={operate}
+    const browserSimulation=hosted || webots || (!!browserWorker && typeof Worker!=='undefined');
+    return <ProjectWorkspace browserSimulation={browserSimulation} scene={scene} catalog={catalog} disabled={disabled} operate={operate}
       onSimulationChange={onSimulationChange} openExperiment={()=>changeRoute('/experiments/obstacles')}
-      projects={projects} connected={connected} selected={!!selected} projectId={currentProject}
-      available={!!workspace&&!!catalog} onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)}
+      projects={projects} connected={connected} selected={selected} activeProjectId={workspace.id}
+      onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)}
       onRefresh={()=>{void refresh();void refreshCatalog();}} navigation={navigationPanel} expanded={navigationExpanded} busy={busy}/>;
   }
   if (page === "robots" && catalog)

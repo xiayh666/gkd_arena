@@ -1,5 +1,5 @@
 import {DownloadGate} from '../downloads/DownloadGate';
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Box,
   Button,
@@ -48,6 +48,12 @@ function LocalScene(props: Props) {
     current = useRef(props),
     fitted = useRef(false);
   current.current = props;
+  const failed = useCallback((message: string) => {
+    const report = current.current.onLoadError;
+    if (report) report(message);
+    else notify(message, "error");
+  }, [notify]);
+  const worldFailed = useCallback(() => failed("场地加载失败，请检查世界资源"), [failed]);
   const [mode, setMode] = useState<"translate" | "rotate">("translate"),
     [snap, setSnap] = useState(false),
     [error, setError] = useState("");
@@ -66,7 +72,7 @@ function LocalScene(props: Props) {
           primary: theme.palette.primary.main,
           text: theme.palette.text.primary,
           realtime:props.realtime,
-          modelError:()=>{notify("机器人 PROTO 预览加载失败", "error");current.current.onLoadError?.("机器人 PROTO 预览加载失败");},
+          modelError:()=>failed("机器人 PROTO 预览加载失败"),
           ready:()=>current.current.onReady?.(),
           onObjectMenu:(...args)=>current.current.onObjectMenu?.(...args),
         },
@@ -80,20 +86,23 @@ function LocalScene(props: Props) {
         current.current.objects,
         current.current.partNames,
       );
-      scene.setWorld(current.current.world,()=>{notify("场地加载失败，请检查世界资源", "error");current.current.onLoadError?.("场地加载失败");});
+      scene.setWorld(current.current.world,worldFailed);
       scene.focus(true);
       setError("");
     } catch (error) {
       if(!/WebGL|GL context/i.test(String(error)))throw error;
       setError("WebGL");
-      current.current.onReady?.();
       return;
     }
     return () => {
       scene.dispose();
       view.current = null;
     };
-  }, [props.realtime]);
+  }, [props.realtime, failed, worldFailed]);
+  // A WebGL failure is recoverable once the 2D fallback is mounted.
+  useEffect(() => {
+    if (error) current.current.onReady?.();
+  }, [error]);
   useEffect(()=>{
     if (!props.simulation) return;
     if(current.current.instances.length===1 && current.current.selected)setFollow(true);
@@ -114,7 +123,7 @@ function LocalScene(props: Props) {
   useEffect(()=>{
     if(props.simulation)view.current?.follow(canFollow&&follow?props.selected!:undefined);
   },[follow,canFollow,props.selected,props.simulation]);
-  useEffect(() => {view.current?.setWorld(props.world,()=>{notify("场地加载失败，请检查世界资源", "error");current.current.onLoadError?.("场地加载失败");});},[props.world]);
+  useEffect(() => {view.current?.setWorld(props.world,worldFailed);},[props.world, worldFailed]);
   useEffect(()=>{if(props.focusRequest)view.current?.focus();},[props.focusRequest]);
   useEffect(() => {
     view.current?.mode(mode, snap);

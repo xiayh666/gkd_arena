@@ -164,7 +164,8 @@ export class SceneView {
           }
           this.renderer.domElement.dataset.renderCount=String(Number(this.renderer.domElement.dataset.renderCount||0)+1);}
       }
-      if(!this.readyReported&&this.synced&&this.worldAssigned&&!this.pendingResources&&!this.resourceFailed){
+      if(!this.readyReported && this.synced && this.worldAssigned && !this.pendingResources &&
+          !this.resourceFailed && (!visible || !this.renderNeeded)){
         // A persisted layout may have another tab selected; still prepare its GPU resources.
         if(!visible)this.renderer.render(this.scene,this.camera);
         this.readyReported=true;this.renderer.domElement.dataset.ready="true";this.colors.ready?.();

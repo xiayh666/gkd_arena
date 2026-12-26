@@ -149,7 +149,10 @@ export default function RobotDetails({
   const {definition:d,colors:appearanceColors}=robot;
   const poster=useThumbnail(d.visual);
   useEffect(()=>{if(variantEditor.ready&&!variantEditor.definition.visual)onModelReady?.();},[variantEditor.ready,variantEditor.definition.visual,onModelReady]);
-  useEffect(()=>{if(variantEditor.error)onModelError?.(variantEditor.error);},[variantEditor.error,onModelError]);
+  useEffect(()=>{
+    // A recoverable draft conflict needs the editor's reload controls.
+    if(!variantEditor.ready&&variantEditor.error)onModelError?.(variantEditor.error);
+  },[variantEditor.ready,variantEditor.error,onModelError]);
   const meshNames=Object.values(d.visual?.part_meshes||{}).flat();
   const [layout,setLayout] = useState(loadRobotLayout);
   const root=useRef<HTMLDivElement>(null);

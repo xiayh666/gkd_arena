@@ -32,11 +32,11 @@ export interface Operation {
   state: string;
   message?: string;
 }
-export async function request<T>(path: string, method = "GET"): Promise<T> {
+export async function request<T>(path: string, method = "GET", signal?: AbortSignal): Promise<T> {
   const response = await workspaceResponse("/api/v1/" + path, {
     method,
     cache: "no-store",
-    signal: AbortSignal.timeout(10000),
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
   });
   const body = await response.json();
   if (!response.ok)

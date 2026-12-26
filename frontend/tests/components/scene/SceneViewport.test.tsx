@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   view: null as any,
   select: null as any,
   commit: null as any,
+  noWebGL: false,
 }));
 vi.mock("@/scene/scene-view", () => ({
   SceneView: class {
@@ -17,6 +18,7 @@ vi.mock("@/scene/scene-view", () => ({
     reset = vi.fn();
     cancelDrag = vi.fn();
     constructor(_host: HTMLElement, select: unknown, commit: unknown) {
+      if (state.noWebGL) throw new Error("WebGL unavailable");
       state.view = this;
       state.select = select;
       state.commit = commit;
@@ -25,8 +27,19 @@ vi.mock("@/scene/scene-view", () => ({
 }));
 afterEach(() => {
   cleanup();
+  state.noWebGL = false;
   vi.clearAllMocks();
 });
+test("reports readiness only after the fallback plan exists when WebGL is unavailable", () => {
+  state.noWebGL = true;
+  const ready = vi.fn(() => {
+    expect(screen.getByRole('img', {name:'场景平面图'})).toBeInTheDocument();
+  });
+  render(<SceneViewport instances={[]} selected={null} disabled={false}
+    onSelect={vi.fn()} onChange={vi.fn()} onReady={ready}/>);
+  expect(ready).toHaveBeenCalledOnce();
+});
+
 // 视口只转交位姿与选择，更新草稿不会重建GPU环境，卸载必须释放资源。
 test("viewport forwards transforms to current callbacks and disposes on exit", () => {
   const first = vi.fn(),

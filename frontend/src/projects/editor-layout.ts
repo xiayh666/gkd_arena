@@ -67,6 +67,10 @@ export function loadLayout(scene: string): Model {
     if (raw) {
       const json = JSON.parse(raw) as IJsonModel;
       const model = Model.fromJson(json);
+      // The first frame is required even if a saved layout opens another tab.
+      if (model.getNodeById("viewport")) {
+        model.doAction(Actions.updateNodeAttributes("viewport", {enableRenderOnDemand:false}));
+      }
       const closed = new Set((json as IJsonModel & {closed?:string[]}).closed ?? []);
       model.visitNodes(node=>{
         if(node.getType()==='tab'&&isDebugTool(node.getId()))

@@ -1,0 +1,46 @@
+# 准备条件与工作空间入口
+
+## 无界面执行
+
+frontend/src/core/preparation.ts 使用 Promise 和 AbortSignal。它可以在浏览器、Worker 或测试进程中运行，不依赖 React、DOM、具体模型或下载协议。
+
+业务声明目标及其前置条件。执行器从目标选择所需步骤，可同时进行的步骤并行启动，同一个依赖对象在一次执行内只运行一次。执行失败或调用者取消时，其余步骤收到取消信号。下一次调用重新准备，文件缓存由资源库管理。
+
+| 接口 | 用途 |
+| --- | --- |
+| resource(run) | 接入同步操作、异步加载、任务或钩子。回调收到 AbortSignal |
+| after(dependencies, run) | 等待指定的前置步骤，按声明顺序把结果传给回调 |
+| when(check, subscribe) | 先检查状态，尚未满足时订阅变化。满足或取消时解除订阅 |
+| prepare(target, signal) | 执行目标并返回结果，检测循环依赖，处理失败和取消 |
+
+例如，生成一份报告需要计算结果、导出开关和一个校验钩子。界面可以是按钮、命令行或自动化任务。
+
+```ts
+const result = resource(signal => job.result(signal))
+const enabled = when(() => settings.exportEnabled, cb => settings.subscribe(cb))
+const checked = after([result], (signal, value) => validateReport(value, signal))
+const report = after([checked, enabled], (_, value) => formatReport(value))
+
+const controller = new AbortController()
+const text = await prepare(report, controller.signal)
+```
+
+when 在第一次满足条件时完成。持续授权、设备租约和安全联锁必须在使用期间另行检查。取消可以阻止新的步骤开始。已经发出的请求需要将 signal 传到底层才能停止，已经发生的写操作不会自动撤回。执行器不会自动重试写入或硬件指令。
+
+## 界面接入
+
+frontend/src/ui/usePreparedView.ts 管理一次打开操作。业务计划给出 content 和 ready。content 满足后挂载真实组件，ready 满足后才进入并显示。首帧属于 ready，不能放进 content 的依赖，否则组件等待自己挂载后才能发出的事件。
+
+frontend/src/ui/PreparedView.tsx 在等待期间保留真实布局尺寸，隐藏内容并禁用交互。下载对话框挂到独立的弹框层。点击卡片时目录保留到就绪，直接链接和刷新时保留请求地址并提供返回操作。相同目标进入后继续使用已挂载的组件。换目标或离开时，旧回调失效。
+
+| 入口 | 准备内容 | 显示条件 |
+| --- | --- | --- |
+| 项目 | 并行取编辑器模块和项目资料，随后按项目读取所选场景，恢复该标签页草稿 | 场地和机器人模型准备好并绘制首帧。无法创建 WebGL 时等平面图挂载 |
+| 机器人 | 读取装配版本和模型 | 预览首帧，或已确认没有关联模型 |
+| 设备 | 读取型号和已关联的模型 | 预览首帧，或已取得无模型的型号资料 |
+
+进入项目不会切换共享运行环境。仿真程序预热与显示并行，启动、暂停和停止仍由仿真会话管理。首次进入时取消下载会结束本次准备，进入后的场景切换独立处理。
+
+## 验证边界
+
+GitHub Actions 从 frontend/tests/unit/core、frontend/tests/components 和 frontend/tests/integration 自动发现用例。执行器用例覆盖异步依赖、开关、钩子、取消和失败。集成用例通过可控首帧检查路由、项目作用域、草稿来源和画布复用。模拟的渲染信号无法替代真实浏览器、专用模型和硬件的验收。

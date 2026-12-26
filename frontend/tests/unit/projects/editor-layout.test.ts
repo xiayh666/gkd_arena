@@ -31,6 +31,17 @@ test("dock and resize layout persists independently per scene", () => {
     "center",
   );
 });
+test('a legacy on-demand layout can prepare the scene while the console is selected', () => {
+  const model = Model.fromJson(defaultLayout());
+  model.doAction(Actions.updateNodeAttributes('viewport', {enableRenderOnDemand:true}));
+  model.doAction(Actions.selectTab('console'));
+  saveLayout('console-first', model);
+  const restored = loadLayout('console-first');
+  const viewport = restored.getNodeById('viewport') as TabNode;
+  expect(viewport.isSelected()).toBe(false);
+  expect(viewport.isEnableRenderOnDemand()).toBe(false);
+});
+
 // 损坏的存储不能使编辑器丢失必需标签。
 test("invalid saved layouts recover to the seven remaining tabs", () => {
   window.localStorage.setItem("arena.editor.layout.v1.broken", "{}");
