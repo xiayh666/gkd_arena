@@ -1,5 +1,5 @@
-import {submitMission} from './mission';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {missionClient, missionIdentity} from './mission';
+import {useCommand} from '../ui/useCommand';
 import type {SimResponse} from '../simulation/runtime';
 import {workspaceResponse} from '../downloads/workspace';
 import {useEffect,useState} from 'react';
@@ -13,7 +13,7 @@ import {navigationStates as states,navigationReasons as reasons,astarStates} fro
 import NavigationRouteLibrary from './NavigationRouteLibrary';
 
 export default function NavigationRouteControls({robot,value,route,setRoute,editing,setEditing,storageKey='navigation',onPreviewConfig,response,paused=false}:{response?:SimResponse;paused?:boolean;robot:string;value:NavigationResult|null;route:[number,number][];setRoute:(route:[number,number][])=>void;editing:boolean;setEditing:(value:boolean)=>void;storageKey?:string;onPreviewConfig?:(config:MppiConfig)=>void}){
- const notify=useNotifications(),[busy,setBusy]=useState(false),[tab,setTab]=useState('route');
+ const notify=useNotifications(),[tab,setTab]=useState('route');
  const snapshot=value?.available?value.snapshot:null,plan=snapshot?.planning;
  const sac=plan?.sampling==='sac_mecanum_pretrained';
  const [chosen,setController]=useState('mppi');
@@ -25,22 +25,14 @@ export default function NavigationRouteControls({robot,value,route,setRoute,edit
  const tuning=useNavigationTuning(robot,value,storageKey,response),[accepted,setAccepted]=useState(false);
  useEffect(()=>{onPreviewConfig?.(tuning.config);},[onPreviewConfig,tuning.config.radius,tuning.config.margin,tuning.config.obstacle_weight]);
  useEffect(()=>{setAccepted(false);},[robot,value?.runtime_generation,snapshot?.source_epoch,snapshot?.resets]);
- const submission = useTaskSlot();
- useEffect(() => {
-  setBusy(false);
-  return submission.cancel;
- }, [robot, value?.runtime_generation, submission]);
+ const {busy, submit: send} = useCommand(robot + ':' + missionIdentity(value));
  async function submit(enabled:boolean){
   if(!snapshot?.generation||!value?.runtime_generation)return;
   if(enabled&&Object.keys(tuning.errors).length){setTab('mppi');notify('请修正参数后再开始导航','warning');return;}
-  if (submission.busy) return;
-  setBusy(true);
-  const request = submitMission(response ?? workspaceResponse, robot, {
-   runtime_generation: value.runtime_generation, generation: snapshot.generation,
-   source_epoch: snapshot.source_epoch ?? 0, resets: snapshot.resets ?? 0,
+  const request = missionClient(response ?? workspaceResponse, robot)(value, {
    enabled, route, config: tuning.config, ...(response ? {controller} : {}),
   });
-  await submission.start(request, {
+  await send(request, {
    success(reply) {
     setAccepted(enabled);
     setEditing(false);
@@ -48,7 +40,6 @@ export default function NavigationRouteControls({robot,value,route,setRoute,edit
     notify(enabled ? '导航已启动并申请接管' : '导航已取消并释放接管', 'success');
    },
    failure: error => notify(error.message || '任务请求失败', 'error'),
-   settled: () => setBusy(false),
   });
  }
  const metrics=[['剩余距离',plan?.remaining_distance==null?'—':`${plan.remaining_distance.toFixed(2)} m`],['计算耗时',plan?.compute_ms==null?'—':`${plan.compute_ms.toFixed(1)} ms`],['指令速度',plan?.command_world?`${Math.hypot(...plan.command_world.slice(0,2)).toFixed(2)} m/s`:'—'],['安全样本',plan?.valid_samples==null?'尚未采样':`${plan.valid_samples}（共 ${plan.total_samples}）`]];
