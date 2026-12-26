@@ -12,16 +12,25 @@ test('home opens normally and self contact or chassis overlap blocks execution',
   expect(route(home,[0,2,.3,0],side,home).hit).toBe('底盘或车轮');
  }
 });
-test('one waypoint clears the extended opposite arm even when endpoints alone miss interference',()=>{
- const other=[-.5,.6,2.7,0],check=obstacles(0,other);
- const start=[.5,1.3,1.6,-.2],end=[.2,.1,.9,.5];
+const other=[-.5,.6,2.7,0],start=[.5,1.3,1.6,-.2],end=[.2,.1,.9,.5];
+test('an extended opposite arm blocks the segment even when both endpoints are clear',()=>{
+ const check=obstacles(0,other);
  expect(check(start)).toBe('');
  expect(check(end)).toBe('');
  expect(segment(start,end,check)).toBe('另一臂');
+});
+
+// This exercises the full CAD collision search at the production sampling
+// resolution. Keep its CI time budget separate from ordinary unit tests.
+test('one waypoint clears the extended opposite arm', {timeout:15_000}, ()=>{
+ const check=obstacles(0,other);
  const plan=route(start,end,0,other);
  expect(plan.path).toHaveLength(2);
  expect(segment(start,plan.path[0],check)).toBe('');
  expect(segment(plan.path[0],end,check)).toBe('');
+});
+
+test('the planner rejects an unreachable goal with the opposite arm extended', {timeout:15_000}, ()=>{
  expect(route(start,[.4,.2,1,.1],0,other).path).toEqual([]);
 });
 
