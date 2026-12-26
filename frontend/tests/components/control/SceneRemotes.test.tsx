@@ -35,7 +35,7 @@ const robot: RobotEntity = {
 const run: RunActions = {
   scene:{id:'demo', phase:'stopped', robots:[], physics_running:false, competition_enabled:false},
   disabled:false, online:true, start:vi.fn(),
-  operate:vi.fn(), checkRuntime:vi.fn(),
+  operate:vi.fn(async () => {}), checkRuntime:vi.fn(async () => {}),
 };
 
 test('an idle robot offers a pose preview without starting Webots or polling devices', () => {
@@ -89,6 +89,7 @@ test('both docks share one lease, keep it when switching, and release when the l
   expect(within(arm).queryByText('底盘')).toBeNull();
   view.rerender(panels(null,arm));
   expect(within(arm).getByText('再次解锁')).toBeVisible();
+  expect(live.checkRuntime).toHaveBeenCalledOnce();
   expect(actions.filter(a=>a==='claim')).toHaveLength(1);
   expect(actions).not.toContain('release');
   view.unmount();

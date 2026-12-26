@@ -1,8 +1,30 @@
 import * as Effect from 'effect/Effect';
 import {expect, test, vi} from 'vitest';
-import {SharedReads} from '@/core/files';
+import {SharedReads, withFileLock} from '@/core/files';
 import {transaction} from '@/core/indexeddb';
 import {fromPromise, run} from '@/core/tasks';
+
+test('a Web Lock covers asynchronous work and cleanup and returns the resolved value', async () => {
+  const order: string[] = [];
+  const request = vi.fn(async (name: string, {signal}: LockOptions, use: () => Promise<unknown>) => {
+    expect(name).toBe('preview');
+    expect(signal?.aborted).toBe(false);
+    order.push('lock');
+    try { return await use(); }
+    finally { order.push('unlock'); }
+  });
+  vi.stubGlobal('navigator', {locks: {request}});
+  try {
+    const source = Effect.ensuring(fromPromise(async () => {
+      order.push('write');
+      return 42;
+    }), Effect.sync(() => order.push('close')));
+    await expect(run(withFileLock('preview', source))).resolves.toBe(42);
+    expect(order).toEqual(['lock', 'write', 'close', 'unlock']);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 test('the last departing reader cancels a shared source and the next read starts fresh', async () => {
   const shared = new SharedReads<string, number>();

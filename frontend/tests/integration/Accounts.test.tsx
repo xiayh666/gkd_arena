@@ -27,7 +27,7 @@ function member(access: Access = 'pending', owner = false): Member {
 }
 
 function viewer(access: Access = 'pending', owner = false): Account {
-  return { user: member(access, owner), pending: owner ? 1 : 0, refresh: vi.fn(), signOut: vi.fn() };
+  return { user: member(access, owner), pending: owner ? 1 : 0, refresh: vi.fn(async () => {}), signOut: vi.fn(async () => {}) };
 }
 
 function reply(data: unknown) {
@@ -38,7 +38,7 @@ test('registration checks password confirmation and posts only the two account f
   history.replaceState({}, '', '/register');
   const request = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', request);
-  const onSuccess = vi.fn();
+  const onSuccess = vi.fn(async () => {});
   const { container } = render(<SignIn onSuccess={onSuccess} />);
   const type = (name: string, value: string) =>
     fireEvent.change(container.querySelector('[name="' + name + '"]')!, { target: { value } });

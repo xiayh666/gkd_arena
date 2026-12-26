@@ -6,7 +6,9 @@ export function withFileLock<A>(key: string, work: Effect.Effect<A, Error>) {
   return Effect.suspend(() => {
     const locks = globalThis.navigator?.locks;
     if (!locks) return work;
-    return fromPromise(signal => locks.request(key, {signal}, () => run(work, signal)));
+    // lib.dom declares Promise<T> even when T is a promise. Web Locks
+    // actually awaits the callback and exposes its resolved value.
+    return fromPromise<A>(async signal => await locks.request(key, {signal}, () => run(work, signal)));
   });
 }
 

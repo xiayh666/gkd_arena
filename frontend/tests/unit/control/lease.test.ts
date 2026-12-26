@@ -12,6 +12,14 @@ test('cancel before admission never claims a remote', async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+test('a rejected runtime check prevents claiming and is returned to the operator', async () => {
+  const send = vi.fn(async () => ({lease:'unused'}));
+  const verify = vi.fn(async () => { throw Error('scene changed'); });
+  await expect(run(Effect.scoped(remoteLease(send, verify)))).rejects.toThrow('scene changed');
+  expect(verify).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+});
+
 test('late admission is released once without entering the control loop', async () => {
   let reply!: (lease: {lease:string}) => void;
   const send = vi.fn(async (request: {action:string}) => request.action === 'claim'
