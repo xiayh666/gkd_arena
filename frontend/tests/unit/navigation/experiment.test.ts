@@ -1,4 +1,4 @@
-import * as Deferred from 'effect/Deferred';
+import {pendingResponse} from '../../fixtures/http';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as Stream from 'effect/Stream';
@@ -78,18 +78,14 @@ test('an incomplete initial sample exposes a retry before any map or point buffe
 
 test('a pending simulation retains the old sample, ignores duplicate submissions and keeps the selection on failure', async () => {
   const fetch = server([1,2,3], [1,2,3,0,1]);
-  const submitted = Deferred.makeUnsafe<void>();
-  let finish!: (response:Response) => void;
+  const pending = pendingResponse();
   await run(Effect.gen(function*() {
     const session = yield* ObstacleExperiment;
     yield* Stream.runHead(Stream.filter(session.changes, snapshot => !!snapshot.loaded));
     const previous = (yield* session.snapshot).loaded;
-    fetch.mockImplementationOnce(() => {
-      Deferred.doneUnsafe(submitted, Effect.void);
-      return new Promise<Response>(resolve => { finish = resolve; });
-    });
+    fetch.mockImplementationOnce(pending.send);
     const started = yield* Effect.forkChild(session.simulate(12));
-    yield* Deferred.await(submitted);
+    const finish = yield* pending.received;
     yield* session.simulate(15, true);
     yield* session.select(0);
     const active = yield* session.snapshot;

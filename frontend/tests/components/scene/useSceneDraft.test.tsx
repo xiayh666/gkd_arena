@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   act,
   cleanup,
+  fireEvent,
   renderHook,
   waitFor,
   screen,
@@ -253,5 +254,9 @@ test('a retained edit cannot reach another scene after switching away and back',
   expect(accepted).not.toHaveBeenCalled();
   expect(result.current.canUndo).toBe(false);
   expect(result.current.draft?.robots).toHaveLength(1);
+  // Discard confirms first. The stale command's warning is the next
+  // notification and must not replace the unacknowledged confirmation.
+  expect(screen.getByText(/已放弃未保存修改/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', {name:'关闭'}));
   expect(await screen.findByText(/场景已切换/)).toBeVisible();
 });

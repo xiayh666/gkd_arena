@@ -62,7 +62,9 @@ const makeSession = Effect.gen(function*() {
     const user = current()?.user;
     if (replacing || !user || user.disabled || user.access === 'pending') return Effect.interrupt;
     return Effect.acquireUseRelease(
-      Effect.forkIn(work, admission, {startImmediately:true}),
+      // Register the child with admission before executing it. Even the
+      // first synchronous command may revoke its own workspace.
+      Effect.forkIn(work, admission),
       fiber => Fiber.join(fiber),
       fiber => Fiber.interrupt(fiber),
     );

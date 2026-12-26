@@ -1,4 +1,4 @@
-import * as Deferred from 'effect/Deferred';
+import {pendingResponse} from '../../fixtures/http';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import {expect, test, vi} from 'vitest';
@@ -37,15 +37,11 @@ function fixture() {
 
 test('a pending program write holds its PROTO until the assembly can use its revision and program list', async () => {
   const {execute, send, body} = fixture();
-  const started = Deferred.makeUnsafe<void>();
-  let finish!: (response: Response) => void;
-  send.mockImplementationOnce(() => {
-    Deferred.doneUnsafe(started, Effect.void);
-    return new Promise<Response>(resolve => { finish = resolve; });
-  }).mockResolvedValueOnce(Response.json({...custom, revision:'r3', spec:{...custom.spec, programs:modified}}));
+  const pending = pendingResponse();
+  send.mockImplementationOnce(pending.send).mockResolvedValueOnce(Response.json({...custom, revision:'r3', spec:{...custom.spec, programs:modified}}));
   await execute(Effect.gen(function*() {
     const write = yield* Effect.forkChild(programs.save('r1', modified));
-    yield* Deferred.await(started);
+    const finish = yield* pending.received;
     const next = yield* Effect.forkChild(assembly.save('r1', {...custom.spec, name:'new'}), {startImmediately:true});
     expect(send).toHaveBeenCalledOnce();
     finish(Response.json({revision:'r2', programs:modified}));
