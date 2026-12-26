@@ -1,6 +1,8 @@
-import {request, type SceneDocument, type SceneDraft, type Workspace} from '../api';
+import * as Effect from 'effect/Effect';
+import {exchange} from '../core/http';
+import {workspaceTask, type SceneDocument, type SceneDraft, type Workspace} from '../api';
 import {offlineEditor} from '../simulation/engine';
-import {after, resource, type Resource} from '../core/preparation';
+import {afterTask, task, type Resource} from '../core/preparation';
 
 export interface SceneSource {
   scoped: boolean;
@@ -19,11 +21,14 @@ export function projectPath(id: string, scoped: boolean) {
   return scoped ? 'projects/' + encodeURIComponent(id) : 'project';
 }
 
-export async function readWorkspace(id: string, scoped: boolean, signal?: AbortSignal) {
-  const current = await request<Workspace>(projectPath(id, scoped), 'GET', signal);
-  if (current.id !== id)
-    throw Error('运行环境已经切换到 ' + current.id + '，请返回项目列表刷新。当前草稿保留在本机。');
-  return current;
+export function readWorkspace(id: string, scoped: boolean) {
+  return Effect.gen(function*() {
+    const current = yield* exchange<Workspace>(projectPath(id, scoped));
+    if (current.id !== id) return yield* Effect.fail(
+      Error('运行环境已经切换到 ' + current.id + '，请返回项目列表刷新。当前草稿保留在本机。'),
+    );
+    return current;
+  });
 }
 
 function selectedScene(project: Workspace, scoped: boolean) {
@@ -50,10 +55,10 @@ function restore(workspace: Workspace, scoped: boolean, saved: SceneDocument): S
 
 // Never switch the running service just to inspect a different project.
 export function sceneSource(id: string, scoped: boolean): Resource<SceneSource> {
-  const workspace = resource(signal => readWorkspace(id, scoped, signal));
-  const document = after([workspace], (signal, project) => {
+  const workspace = task(workspaceTask(readWorkspace(id, scoped)));
+  const document = afterTask([workspace], project => {
     const key = selectedScene(project, scoped);
-    return request<SceneDocument>(projectPath(id, scoped) + '/scenes/' + encodeURIComponent(key), 'GET', signal);
+    return workspaceTask(exchange<SceneDocument>(projectPath(id, scoped) + '/scenes/' + encodeURIComponent(key)));
   });
-  return after([workspace, document], (_, project, saved) => restore(project, scoped, saved));
+  return afterTask([workspace, document], (project, saved) => Effect.sync(() => restore(project, scoped, saved)));
 }

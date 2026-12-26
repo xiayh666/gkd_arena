@@ -1,10 +1,11 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {PreparedViewState, ViewPlan} from '../ui/usePreparedView';
-import {resource} from '../core/preparation';
+import * as Effect from 'effect/Effect';
+import {task} from '../core/preparation';
 import {captureRobotPreview} from '../robots/robot-preview-frame';
 
 export const modelView: ViewPlan<string> = (id, firstFrame) => ({
-  content: resource(() => id),
+  content: task(Effect.succeed(id)),
   ready: firstFrame,
 });
 

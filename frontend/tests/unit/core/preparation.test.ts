@@ -1,3 +1,4 @@
+import * as Effect from 'effect/Effect';
 import {expect, test, vi} from 'vitest';
 import {after, prepare, resource, when, type Resource} from '@/core/preparation';
 
@@ -86,7 +87,7 @@ test('cancelling stops waiting even if a loader ignores the signal', async () =>
 
 test('a circular dependency fails instead of leaving a permanent pending operation', async () => {
   const dependencies: Resource<unknown>[] = [];
-  const task: Resource<void> = {dependencies, run:() => {}};
+  const task: Resource<void> = {dependencies, evaluate:() => Effect.void};
   dependencies.push(task);
   await expect(prepare(task, new AbortController().signal)).rejects.toThrow('循环依赖');
 });

@@ -1,4 +1,13 @@
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import {WorkspaceTransport, exchange} from './core/http';
+import {run} from './core/tasks';
 import {workspaceResponse} from './downloads/workspace';
+
+const live = Layer.succeed(WorkspaceTransport, {send: workspaceResponse});
+export const workspaceTask = <A, E>(task: Effect.Effect<A, E, WorkspaceTransport>) =>
+  Effect.provide(task, live);
+
 export interface Program {
   id: string;
   phase: string;
@@ -32,16 +41,9 @@ export interface Operation {
   state: string;
   message?: string;
 }
-export async function request<T>(path: string, method = "GET", signal?: AbortSignal): Promise<T> {
-  const response = await workspaceResponse("/api/v1/" + path, {
-    method,
-    cache: "no-store",
-    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000),
-  });
-  const body = await response.json();
-  if (!response.ok)
-    throw Error(body.message || `请求失败 (${response.status})`);
-  return body;
+// Promise entry points for event handlers and external callbacks.
+export function request<T>(path: string, method = "GET", signal?: AbortSignal) {
+  return run(workspaceTask(exchange<T>(path, method)), signal);
 }
 export const phase: Record<string, string> = {
   unknown: "未知",
@@ -161,21 +163,8 @@ export interface Workspace {
     programs: string[];
   }[];
 }
-export async function write<T>(
-  path: string,
-  body: unknown,
-  method = "POST",
-): Promise<T> {
-  const response = await workspaceResponse("/api/v1/" + path, {
-    method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(10000),
-  });
-  const data = await response.json();
-  if (!response.ok)
-    throw Error(data.message || `请求失败 (${response.status})`);
-  return data;
+export function write<T>(path: string, body: unknown, method = "POST", signal?: AbortSignal) {
+  return run(workspaceTask(exchange<T>(path, method, {body})), signal);
 }
 
 export interface ProgramSpec {

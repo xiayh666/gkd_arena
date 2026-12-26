@@ -1,0 +1,57 @@
+import * as Effect from 'effect/Effect';
+import {expect, test, vi} from 'vitest';
+import {WorkspaceTransport, exchange} from '@/core/http';
+import {directory, operation} from '@/core/workbench';
+import {TaskSlot} from '@/core/TaskSlot';
+import {fromPromise, run} from '@/core/tasks';
+
+function execute<T>(task: Effect.Effect<T, Error, WorkspaceTransport>, send: (path: string, init: RequestInit) => Promise<Response>) {
+  return run(Effect.provideService(task, WorkspaceTransport, {send}));
+}
+
+test('directory survives an unavailable optional listing and retains the active project', async () => {
+  const result = await execute(directory, async path => {
+    if (path.endsWith('directory')) throw Error('older host');
+    return Response.json(path.endsWith('project') ? {id: 'arena'} : {robots: []});
+  });
+  expect(result.projects).toEqual([{id:'arena'}]);
+  expect(result.catalog.robots).toEqual([]);
+});
+
+test('operation sends a single command and only polls the returned id', async () => {
+  const states = ['queued', 'running', 'completed'];
+  const requests: string[] = [];
+  await execute(operation('scene/start', vi.fn(), 1), async (path, init) => {
+    requests.push(init.method + ' ' + path);
+    return Response.json({id:'a/b', state: states.shift()});
+  });
+  expect(requests).toEqual(['POST /api/v1/scene/start', 'GET /api/v1/operations/a%2Fb', 'GET /api/v1/operations/a%2Fb']);
+});
+
+test('a server error preserves status and message without resubmitting a write', async () => {
+  const send = vi.fn(async () => Response.json({message:'revision conflict'}, {status:409}));
+  const task = exchange('project/scenes/one', 'PUT', {body:{revision:'v1'}});
+  expect(send).not.toHaveBeenCalled();
+  await expect(execute(task, send)).rejects.toMatchObject({status:409, message:'revision conflict'});
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test('a slot suppresses repeat clicks and interrupts old reads without reporting stale results', async () => {
+  const slot = new TaskSlot();
+  const success = vi.fn(), failure = vi.fn(), settled = vi.fn();
+  const handlers = {success, failure, settled};
+  let signal!: AbortSignal;
+  const first = slot.start(fromPromise(s => {
+    signal = s;
+    return new Promise<string>(() => {});
+  }), handlers);
+  await slot.start(Effect.succeed('duplicate'), handlers);
+  expect(signal.aborted).toBe(false);
+  await slot.start(Effect.succeed('latest'), handlers, 'latest');
+  await first;
+  expect(signal.aborted).toBe(true);
+  expect(success).toHaveBeenCalledExactlyOnceWith('latest');
+  expect(settled).toHaveBeenCalledOnce();
+  expect(failure).not.toHaveBeenCalled();
+  expect(slot.busy).toBe(false);
+});

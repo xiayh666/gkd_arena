@@ -3,7 +3,9 @@ import {AppBar, Box, Button, Card, CardActionArea, CardContent, Chip, Toolbar, T
 import {FolderOpen, Layers, RefreshCw} from 'lucide-react';
 import {CardProgress, PreparedView} from '../ui/PreparedView';
 import {usePreparedView} from '../ui/usePreparedView';
-import {after, resource} from '../core/preparation';
+import * as Effect from 'effect/Effect';
+import {fromPromise} from '../core/tasks';
+import {afterTask, task} from '../core/preparation';
 import {useNotifications} from '../ui/notifications';
 import {sceneSource, type SceneSource} from '../scene/scene-source';
 import {offlineEditor} from '../simulation/engine';
@@ -25,7 +27,7 @@ type ProjectContent = {
   initial: SceneSource;
   browser: boolean;
 };
-const editorModule = resource(() => import('./ProjectEditor'));
+const editorModule = task(fromPromise(() => import('./ProjectEditor')));
 
 export default function ProjectWorkspace(props: Props) {
   const {selected, activeProjectId, onOpen, onBack, expanded, busy, navigation, projects, ...editor} = props;
@@ -37,7 +39,7 @@ export default function ProjectWorkspace(props: Props) {
       const browser = !!editor.browserSimulation || id !== activeProjectId;
       const scene = sceneSource(id, browser && !offlineEditor);
       return {
-        content: after([editorModule, scene], (_, module, initial) => ({
+        content: afterTask([editorModule, scene], (module, initial) => Effect.succeed({
           Editor: module.default, initial, browser,
         })),
         ready: firstFrame,

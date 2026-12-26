@@ -63,7 +63,12 @@ import {
   Layers,
   Activity,
 } from "lucide-react";
-import { request, type Status, type Operation } from "./api";
+import * as Effect from 'effect/Effect';
+import {workspaceTask, type Status} from './api';
+import {exchange} from './core/http';
+import {directory, operation} from './core/workbench';
+import {poll} from './core/tasks';
+import {useTaskSlot} from './ui/useTaskSlot';
 import type { Catalog, Workspace } from "./api";
 type Page = "projects" | "robots" | "devices" | "resources" | "users";
 const navigation = [
@@ -361,122 +366,78 @@ function Workbench() {
     return()=>{animation.cancel();delete content.dataset.moduleMotion;};
   },[page,!!catalog,!!status?.scene]);
   const models = catalog?.device_models ?? [];
-  const loading = useRef(false),
-    mounted = useRef(true),
-    operationLock = useRef(false);
-  const refresh = useCallback(async () => {
-    if (hosted || loading.current) return;
-    loading.current = true;
-    try {
-      const data = await request<Status>("status");
-      if (mounted.current) {
+  const statusRead = useTaskSlot();
+  const catalogRead = useTaskSlot();
+  const command = useTaskSlot();
+  const refresh = useCallback(() => {
+    if (hosted) return;
+    return statusRead.start(workspaceTask(exchange<Status>('status')), {
+      success(data) {
         setStatus(data);
         setStatusError(false);
         setConnected(true);
-        if (connectionState.current === false)
-          notify("运行服务已重新连接", "success");
+        if (connectionState.current === false) notify('运行服务已重新连接', 'success');
         connectionState.current = true;
-      }
-    } catch (e) {
-      if (mounted.current) {
+      },
+      failure() {
         setConnected(false);
         setStatusError(true);
-        if (connectionState.current !== false)
-          notify(hosted && peer.snapshot()==='failed'?offlineMessage:"连接已中断，请检查运行服务。", "warning");
+        if (connectionState.current !== false) notify('连接已中断，请检查运行服务。', 'warning');
         connectionState.current = false;
-      }
-    } finally {
-      loading.current = false;
-    }
-  }, [notify]);
-  const refreshCatalog = useCallback(async () => {
-    try {
-      const [data, project, directory] = await Promise.all([
-        request<Catalog>("catalog"),
-        request<Workspace>("project"),
-        request<{projects:{id:string}[]}>("directory").catch(()=>null),
-      ]);
-      if (mounted.current) {
-        if (hosted) setConnected(true);
-        setCatalog(data);
-        setCatalogError(false);
-        setWorkspace(project);
-        setProjects(directory?.projects ?? [{id:project.id}]);
-        catalogFailure.current = null;
-      }
-    } catch (e) {
-      if (mounted.current) {
-        const message = e instanceof Error ? e.message : String(e);
-        if (catalogFailure.current !== message && (!hosted||peer.snapshot()!=='failed'))
-          notify("内容目录加载失败：" + message, "error");
-        catalogFailure.current = message;
-        if (hosted) setConnected(false);
-        setCatalogError(true);
-      }
-    }
-  }, [notify]);
+      },
+    });
+  }, [notify, statusRead]);
+  const refreshCatalog = useCallback(() => catalogRead.start(workspaceTask(directory), {
+    success({catalog, project, projects}) {
+      if (hosted) setConnected(true);
+      setCatalog(catalog);
+      setCatalogError(false);
+      setWorkspace(project);
+      setProjects(projects);
+      catalogFailure.current = null;
+    },
+    failure({message}) {
+      if (catalogFailure.current !== message && (!hosted || peer.snapshot() !== 'failed'))
+        notify('内容目录加载失败：' + message, 'error');
+      catalogFailure.current = message;
+      if (hosted) setConnected(false);
+      setCatalogError(true);
+    },
+  }, 'latest'), [catalogRead, notify]);
   useEffect(() => {
-    mounted.current = true;
-    if(computers){
-      return ()=>{mounted.current=false;};
-    }
-    void refresh();
+    if (computers) return;
     void refreshCatalog();
-    const reconnected=hosted?peer.subscribe(()=>{
-      if(peer.snapshot()==='connected' && (connectionState.current===false||catalogFailure.current)){
-        void refresh();void refreshCatalog();
-      }
-    }):undefined;
-    const timer = setInterval(() => {
-      if (!document.hidden && !operationLock.current && (!hosted||peer.snapshot()!=='failed')) void refresh();
-    }, 2000);
+    const unsubscribe = hosted ? peer.subscribe(() => {
+      if (peer.snapshot() === 'connected' && catalogFailure.current) void refreshCatalog();
+    }) : undefined;
+    const stop = hosted ? undefined : Effect.runCallback(poll(Effect.sync(() => {
+      if ((!document.hidden || connectionState.current === null) && !command.busy) void refresh();
+    }), 2000));
     return () => {
-      mounted.current = false;
-      reconnected?.();
-      clearInterval(timer);
+      unsubscribe?.();
+      stop?.();
+      statusRead.cancel();
+      catalogRead.cancel();
     };
-  }, [refresh, refreshCatalog,computers]);
-  const actionSequence = useRef(0);
+  }, [refresh, refreshCatalog, computers, statusRead, catalogRead, command]);
+
   const webots = status?.capabilities?.includes('webots_physics') ?? false;
   const cancelling = useRef(false);
   async function operate(path: string, label: string) {
-    const stopDuringStart = webots && path === 'scene/stop' && status?.scene.phase === 'starting' && !cancelling.current;
-    if (hosted || (operationLock.current && !stopDuringStart) || !connected) return;
-    const sequence = ++actionSequence.current;
-    cancelling.current = stopDuringStart;
-    operationLock.current = true;
+    const stopping = webots && path === 'scene/stop' && status?.scene.phase === 'starting' && !cancelling.current;
+    if (hosted || (command.busy && !stopping) || !connected) return;
+    cancelling.current = stopping;
     setBusy(true);
-
-    try {
-      let op = await request<Operation>(path, "POST");
-      while (op.state === "queued" || op.state === "running") {
-        if (!mounted.current || sequence !== actionSequence.current) return;
-        if (webots && path === 'scene/start') void refresh();
-        await new Promise((r) => setTimeout(r, 500));
-        if (!mounted.current || sequence !== actionSequence.current) return;
-        op = await request<Operation>(
-          "operations/" + encodeURIComponent(op.id),
-        );
-      }
-      if (sequence !== actionSequence.current) return;
-      if (op.state !== "completed") throw Error(op.message || "操作失败");
-      notify(label + "：完成", "success");
-    } catch (e) {
-      if (mounted.current && sequence === actionSequence.current)
-        notify(
-          label + "：" + (e instanceof Error ? e.message : String(e)),
-          "error",
-        );
-    } finally {
-      if (sequence === actionSequence.current) {
-        operationLock.current = false;
+    const progress = () => { if (webots && path === 'scene/start') void refresh(); };
+    await command.start(workspaceTask(operation(path, progress)), {
+      success: () => notify(label + '：完成', 'success'),
+      failure: error => notify(label + '：' + error.message, 'error'),
+      settled() {
         cancelling.current = false;
-        if (mounted.current) {
-          setBusy(false);
-          void refresh();
-        }
-      }
-    }
+        setBusy(false);
+        void refresh();
+      },
+    }, stopping ? 'latest' : 'exclusive');
   }
   const scene = hosted && workspace ? {
       id:workspace.loaded_scene, phase:'configured', physics_running:false, competition_enabled:false, robots:[],
