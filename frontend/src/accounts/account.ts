@@ -25,3 +25,10 @@ export type Account = {
 };
 export const AccountContext = createContext<Account | null>(null);
 export const useAccount = () => useContext(AccountContext);
+
+// A hosted draft may only be restored by the same account. Unattributed
+// legacy keys stay on disk for the local editor, never auto-claimed at login.
+export function useStorageKey(key: string) {
+  const account = useAccount();
+  return account ? 'arena.account.' + account.user.id + '.' + key : key;
+}

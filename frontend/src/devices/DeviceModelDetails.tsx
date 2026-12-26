@@ -4,28 +4,25 @@ import {Alert,Box,Chip,Link,LinearProgress,List,ListItemButton,Menu,MenuItem,Sta
 import type {DeviceModel} from '../api';
 import {details as modelDetails} from './catalog';
 import {workspaceTask} from '../application/workspace';
-import {observe} from '../core/tasks';
+import {lifetime, listen} from '../core/lifetime';
+import {useQuery} from '../ui/useQuery';
 import DeviceParameterForm from './DeviceParameterForm';
 import {useDeviceModelEditor} from './useDeviceModelEditor';
 import {productFor} from './device-products';
 import PropertySection from '../ui/PropertySection';
 import DeviceProductSpecifications from './DeviceProductSpecifications';
-import {sameModel,type DeviceModelEntry,type ModelDetails,type ModelHistory,type ProtocolSchema} from './device-models';
+import {sameModel,type DeviceModelEntry,type ModelHistory,type ProtocolSchema} from './device-models';
 export interface DeviceEditorHandle {dirty:boolean;saving:boolean;blocked:boolean;discard:(latest:DeviceModelEntry)=>void;retry:(latest:DeviceModelEntry)=>void}
 interface Props {tab:number;entry:DeviceModelEntry;schemas:ProtocolSchema[];onSaved:(entry:DeviceModelEntry)=>void}
 export default forwardRef<DeviceEditorHandle,Props>(function DeviceModelDetails({entry,schemas,onSaved,tab},ref){
- const editor=useDeviceModelEditor(entry,schemas,onSaved),[details,setDetails]=useState<ModelDetails|null>(null),[error,setError]=useState('');
- const [reloadToken,setReloadToken]=useState(0);
- useEffect(()=>{const refresh=()=>setReloadToken(value=>value+1);window.addEventListener('arena-device-details-refresh',refresh);return()=>window.removeEventListener('arena-device-details-refresh',refresh);},[]);
+ const editor = useDeviceModelEditor(entry, schemas, onSaved);
+ const query = useQuery(JSON.stringify([entry.definition.name, entry.revision]),
+  () => workspaceTask(modelDetails(entry.definition.name)));
+ const {data: details, reload} = query;
+ const error = query.error?.message;
+ useEffect(() => lifetime(listen(window, 'arena-device-details-refresh', reload)), [reload]);
  const [chosen,setChosen]=useState<ModelHistory|null>(null),[menu,setMenu]=useState<{revision:ModelHistory;left:number;top:number}|null>(null);
  useImperativeHandle(ref,()=>({dirty:editor.dirty,saving:editor.saving,blocked:editor.blocked,discard:editor.discard,retry:editor.retry}));
- useEffect(() => {
-  setError('');
-  return observe(workspaceTask(modelDetails(entry.definition.name)), {
-   success: setDetails,
-   failure(error) { setDetails(null); setError(String(error)); },
-  });
- }, [entry.definition.name, entry.revision, reloadToken]);
  const product=productFor(editor.draft);
  return <Box sx={{height:'100%',display:'flex',flexDirection:'column',minHeight:0,backgroundColor:'background.paper',containerType:'inline-size',borderLeft:'1px solid',borderColor:'divider'}} aria-label="型号信息面板">
   <Box sx={{px:2.5,py:2,overflow:'auto',flex:1,minHeight:0,'@container (max-width: 320px)':{px:1.5}}}>

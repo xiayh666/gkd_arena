@@ -10,6 +10,7 @@ import {loadDeviceLayout,saveDeviceLayout,resetDeviceLayout} from './device-layo
 import type * as Effect from 'effect/Effect';
 import type {DeviceModel} from '../api';
 import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
 import {workspaceTask} from '../application/workspace';
 import type {WorkspaceTransport} from '../core/http';
 import {models, restoreBuiltins, protocols, saveModel, deleteModel, details} from './catalog';
@@ -31,7 +32,7 @@ export default function DeviceLibrary(props:Props){
  const [detailTab,setDetailTab]=useState(0);
  const notify=useNotifications(),[document,setDocument]=useState<Document|null>(null),[schemas,setSchemas]=useState<ProtocolSchema[]>([]),[loadError,setLoadError]=useState('');
  const [query,setQuery]=useState(''),[sourceFilter,setSourceFilter]=useState('all'),[protocolFilter,setProtocolFilter]=useState('all');
- const [menu,setMenu]=useState<{left:number;top:number;name:string|null}|null>(null),[creating,setCreating]=useState(false),[name,setName]=useState(''),[source,setSource]=useState(''),[busy,setBusy]=useState(false);
+ const [menu,setMenu]=useState<{left:number;top:number;name:string|null}|null>(null),[creating,setCreating]=useState(false),[name,setName]=useState(''),[source,setSource]=useState('');
  const [newDefinition,setNewDefinition]=useState<DeviceModel|null>(null),[newParameters,setNewParameters]=useState('{}');
  const newErrors=newDefinition?modelErrors(newDefinition,schemas.find(s=>s.id===newDefinition.protocol),newParameters):{};
  const patchNew=(patch:Partial<DeviceModel>)=>{setNewDefinition(d=>d?{...d,...patch}:d);if(patch.parameters)setNewParameters(JSON.stringify(patch.parameters,null,2));};
@@ -42,7 +43,7 @@ export default function DeviceLibrary(props:Props){
  const sources=[...entries.map(e=>e.definition),...schemas.map(s=>s.example).filter(e=>!entries.some(v=>v.definition.name===e.name))];
  const entriesRef=useRef(entries);entriesRef.current=entries;
  const update=useCallback((entries:DeviceModelEntry[])=>{if(!mounted.current)return;setDocument({models:entries});current.current.onModelsChanged(entries.map(e=>({...e.definition,read_only:e.read_only})));},[]);
- const listing = useTaskSlot(), schema = useTaskSlot(), edit = useTaskSlot();
+ const listing = useTaskSlot(), schema = useTaskSlot(), {busy, submit:runCommand} = useCommand();
  const received = useCallback((entries:DeviceModelEntry[]) => {
   update(entries);
   setLoadError('');
@@ -90,10 +91,8 @@ export default function DeviceLibrary(props:Props){
  const context=(event:React.MouseEvent,name:string|null)=>{event.preventDefault();event.stopPropagation();setMenu({left:event.clientX,top:event.clientY,name});};
  const target=entries.find(e=>e.definition.name===menu?.name),blockedEdit=!!editor.current?.dirty||!!editor.current?.saving;
  function submit<A>(task: Effect.Effect<A, Error, WorkspaceTransport>, success: (value:A) => void, label: string) {
-  if (edit.busy) return;
-  setBusy(true);
-  return edit.start(workspaceTask(task), {
-   success, failure: error => notify(label + '：' + error, 'error'), settled: () => setBusy(false),
+  return runCommand(workspaceTask(task), {
+   success, failure: error => notify(label + '：' + error, 'error'),
   });
  }
  const create = () => {

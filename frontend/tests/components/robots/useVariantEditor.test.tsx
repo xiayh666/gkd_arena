@@ -102,6 +102,21 @@ test('retains local edits after conflict and stops writes',async()=>{
  expect(fetcher.mock.calls.filter(([,o])=>o?.method==='PUT')).toHaveLength(1);
 });
 // 非冲突校验错误可以直接更正并重试；不要求用户丢弃整个PROTO草稿。
+test('an outdated cached PROTO keeps its original revision after another edit', async () => {
+ const key = 'definitions/fixture%3A1/variants/custom';
+ localStorage.setItem(key, JSON.stringify({revision:'older', spec:{...custom.spec, colors:{chassis:'#010203'}}}));
+ const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([base, custom]));
+ const view = render(<Notifications><Harness/></Notifications>);
+ await selectCustom();
+ expect(screen.getByLabelText('颜色测试')).toHaveValue('#010203');
+ fireEvent.change(screen.getByLabelText('颜色测试'), {target:{value:'#112233'}});
+ view.unmount();
+ expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+  revision:'older', spec:{colors:{chassis:'#112233'}},
+ });
+ expect(fetcher.mock.calls.filter(([,options]) => options?.method === 'PUT')).toHaveLength(0);
+});
+
 test('saves corrected input after a validation rejection',async()=>{
  const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>{if(options?.method==='PUT'){const body=JSON.parse(String(options.body));if(body.spec.colors.chassis==='#badbad')return new Response(JSON.stringify({message:'invalid configuration'}),{status:400});return new Response(JSON.stringify({...custom,revision:'r2',spec:body.spec}));}return new Response(JSON.stringify([base,custom]));});
  render(<Notifications><Harness/></Notifications>);await selectCustom();

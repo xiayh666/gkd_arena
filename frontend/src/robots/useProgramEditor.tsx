@@ -1,124 +1,62 @@
 import {robotKey} from './robot-definition';
 import ModuleTree from "./ModuleTree";
 import {programValidation} from "./program-validation";
-import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Box,ListItemIcon,Menu,MenuItem,TextField,Typography} from '@mui/material';
 import {Plus,RefreshCw,Pencil,Trash2,Terminal,Code} from 'lucide-react';
-import {DraftWriter} from '../core/DraftWriter';
-import {isConflict} from '../core/http';
+import {useStorageKey} from '../accounts/account';
+import {useRevision} from '../ui/useRevision';
 import {programRepository, isProgramDraft} from './repository';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useQuery} from '../ui/useQuery';
 import {workspaceTask} from '../application/workspace';
 import {type Definition,type ProgramDocument,type ProgramSpec} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProgramProperties from './ProgramProperties';
 export function useProgramEditor(definition:Definition,active:boolean,selected:string|null,onSelect:(id:string|null)=>void,onSaved?:()=>void,variantId?:string){
- const notify=useNotifications(),[saved,setSaved]=useState<ProgramDocument|null>(null),[draft,setDraft]=useState<ProgramSpec[]>([]),[busy,setBusy]=useState(false),[adding,setAdding]=useState(false),[name,setName]=useState(''),[error,setError]=useState('');
- const [syncing,setSyncing]=useState(false),[syncError,setSyncError]=useState('');
+ const notify = useNotifications();
+ const [adding, setAdding] = useState(false), [name, setName] = useState('');
  const [menu,setMenu]=useState<{left:number;top:number;id:string|null}|null>(null),[renaming,setRenaming]=useState<string|null>(null);
  const cancelEdit = useRef(false), pendingEdit = useRef<(() => void) | null>(null);
  const key = robotKey(definition);
  const repository = useMemo(() => programRepository(key, variantId), [key, variantId]);
- const cacheKey = repository.draftKey;
- const listing = useTaskSlot();
- // Write completions and deferred flushes retain their original variant's
- // state. Switching endpoints never gives an old request the new draft.
- const edit = useMemo(() => ({
-  writer: new DraftWriter(), mounted: false, blocked: false, conflict: false,
-  base: null as ProgramDocument | null, latest: [] as ProgramSpec[],
-  failedSnapshot: '', flush: () => {},
- }), [repository]);
+ const cacheKey = useStorageKey(repository.draftKey);
+ const [requested, setRequested] = useState('');
+ const discard = useRef<string>();
  useLayoutEffect(() => {
-  edit.mounted = true;
-  setSaved(null); setDraft([]); setError(''); setBusy(false);
-  setSyncing(false); setSyncError('');
-  return () => {
-   listing.cancel();
-   edit.mounted = false;
-   edit.writer.leave(() => edit.flush());
-  };
- }, [edit, listing]);
- const reload = useCallback((discard = false) => {
-  setBusy(true);
-  setError('');
-  return listing.start(workspaceTask(repository.read), {
-   success(doc) {
-    let pending: {revision:string; programs:ProgramSpec[]} | null = null;
-    try {
-     if (discard) window.localStorage.removeItem(cacheKey);
-     else pending = JSON.parse(window.localStorage.getItem(cacheKey) || 'null');
-    } catch { /* Optional storage. */ }
-    if (pending && !isProgramDraft(pending)) pending = null;
-    const differs = pending && JSON.stringify(pending.programs) !== JSON.stringify(doc.programs);
-    edit.blocked = edit.conflict = !!differs && pending!.revision !== doc.revision;
-    edit.base = edit.blocked ? {...doc, revision:pending!.revision} : doc;
-    edit.latest = differs ? pending!.programs : doc.programs;
-    setSaved(edit.base);
-    setDraft(edit.latest);
-    setSyncError(edit.blocked ? '配置已被其他页面修改，本地内容已保留。' : '');
-   },
-   failure(error) {
-    setError(error.message);
-    notify('程序配置加载失败：' + error.message, 'error');
-   },
-   settled: () => setBusy(false),
-  }, 'latest');
- }, [repository, notify, cacheKey, edit, listing]);
+  if (active) setRequested(cacheKey);
+ }, [cacheKey, active]);
+ const query = useQuery(cacheKey, () => workspaceTask(repository.read), requested === cacheKey);
+ const {loading: busy, error} = query;
  useEffect(() => {
-  if (active && !saved && !busy && !error) void reload();
- }, [active, saved, busy, error, reload]);
+  if (error) notify('程序配置加载失败：' + error.message, 'error');
+ }, [error, notify]);
 
- const dirty = !!saved && JSON.stringify(saved.programs) !== JSON.stringify(draft);
- if (edit.base === saved) edit.latest = draft;
- const validation = programValidation(draft, definition);
- edit.flush = () => {
-  const base = edit.base, snapshot = edit.latest;
-  if (edit.writer.busy || edit.blocked || !base || programValidation(snapshot, definition) ||
-      JSON.stringify(base.programs) === JSON.stringify(snapshot)) return;
-  if (edit.mounted) { setSyncing(true); setSyncError(''); }
-  edit.writer.save({
-   task: workspaceTask(repository.save(base.revision, snapshot)),
-   success(doc) {
-    edit.base = doc;
-    try {
-     if (JSON.stringify(edit.latest) === JSON.stringify(doc.programs)) window.localStorage.removeItem(cacheKey);
-     else window.localStorage.setItem(cacheKey, JSON.stringify({revision:doc.revision, programs:edit.latest}));
-    } catch { /* Optional storage. */ }
-    if (edit.mounted) { setSaved(doc); onSaved?.(); }
-   },
-   failure(error) {
-    const message = error.message;
-    edit.blocked = true;
-    edit.conflict = isConflict(error);
-    edit.failedSnapshot = JSON.stringify(snapshot);
-    if (edit.mounted) {
-     setSyncError('自动保存失败：' + message);
-     notify('自动保存失败：' + message + '。本地内容已保留。', 'error');
-    }
-   },
-   settled() { if (edit.mounted) setSyncing(false); },
-  });
- };
- useEffect(() => {
-  if (!saved || edit.base !== saved) return;
-  if (!dirty) {
-   if (!edit.writer.busy) try { window.localStorage.removeItem(cacheKey); } catch { /* Optional storage. */ }
-   return;
-  }
-  try { window.localStorage.setItem(cacheKey, JSON.stringify({revision:saved.revision, programs:draft})); }
-  catch { /* Optional storage. */ }
-  if (edit.blocked && !edit.conflict && edit.failedSnapshot !== JSON.stringify(draft)) {
-   edit.blocked = false;
-   setSyncError('');
-  }
-  if (validation || adding || renaming || edit.blocked || syncing) return;
-  return edit.writer.schedule(500, () => edit.flush());
- }, [edit, saved, draft, dirty, validation, adding, renaming, syncing, cacheKey]);
- useEffect(() => {
-  const retry = () => { if (!edit.conflict) { edit.blocked = false; edit.flush(); } };
-  window.addEventListener('online', retry);
-  return () => window.removeEventListener('online', retry);
- }, [edit]);
+ const edit = useRevision<ProgramDocument, ProgramSpec[]>(cacheKey, query.data, {
+  value: doc => doc.programs,
+  decode: raw => isProgramDraft(raw) ? {revision:raw.revision, value:raw.programs} : undefined,
+  encode: programs => ({programs}),
+  valid: programs => !programValidation(programs, definition),
+  paused: adding || !!renaming || busy,
+  delay: 500,
+  save: (revision, programs) => workspaceTask(repository.save(revision, programs)),
+  committed: onSaved,
+  rejected: error => notify('自动保存失败：' + error.message + '。本地内容已保留。', 'error'),
+ });
+ useLayoutEffect(() => {
+  if (discard.current !== cacheKey || query.status === 'pending') return;
+  discard.current = undefined;
+  if (query.status === 'success') edit.discard(query.data);
+ }, [cacheKey, query.status, query.data]);
+ useLayoutEffect(() => {
+  pendingEdit.current = null;
+  setMenu(null);
+  setAdding(false);
+  setRenaming(null);
+  setName('');
+  discard.current = undefined;
+ }, [cacheKey]);
+ const {saved, dirty, saving:syncing, blocked:syncError, change:setDraft} = edit;
+ const draft = edit.draft ?? [];
  const program=draft.find(p=>'program:'+p.id===selected);
  const invalidName=!/^[a-zA-Z0-9_-]{1,64}$/.test(name)||draft.some(p=>p.id===name&&p.id!==renaming);
  const finishEdit=()=>{
@@ -157,8 +95,8 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
    {target&&!saved?.programs.some(p=>p.id===target.id)&&<MenuItem disabled={busy} onClick={editAction(()=>{cancelEdit.current=false;setName(target.id);setRenaming(target.id);})}><ListItemIcon><Pencil size={20}/></ListItemIcon>重命名</MenuItem>}
    {target?.command===null&&!target.native_launch&&<MenuItem disabled={busy} onClick={action(()=>{setDraft(draft.map(p=>p.id===target.id?{...p,command:['']}:p));onSelect('program:'+target.id);})}><ListItemIcon><Terminal size={20}/></ListItemIcon>修改启动入口</MenuItem>}
    {target&&<MenuItem disabled={busy} onClick={action(()=>{setDraft(draft.filter(p=>p.id!==target.id));if(selected==='program:'+target.id)onSelect(null);})} sx={{color:'error.main'}}><ListItemIcon sx={{color:'inherit'}}><Trash2 size={20}/></ListItemIcon>删除程序</MenuItem>}
-   {(syncError||error)&&<MenuItem onClick={action(()=>{edit.blocked=false;setSyncError('');if(!edit.base)void reload();else edit.flush();})}><ListItemIcon><RefreshCw size={20}/></ListItemIcon>重试同步</MenuItem>}
-   {(syncError||error)&&<MenuItem onClick={action(()=>{setAdding(false);setRenaming(null);void reload(true);})}>放弃本地更改并重新加载</MenuItem>}
+   {(syncError||error)&&<MenuItem onClick={action(()=>{if(error) query.reload(); else edit.retry();})}><ListItemIcon><RefreshCw size={20}/></ListItemIcon>重试同步</MenuItem>}
+   {(syncError||error)&&<MenuItem onClick={action(()=>{setAdding(false);setRenaming(null);discard.current=cacheKey;query.reload();})}>放弃本地更改并重新加载</MenuItem>}
   </Menu>
  </Box>;
  const properties=program?<ProgramProperties program={program} programs={draft} definition={definition} disabled={busy} onChange={p=>setDraft(draft.map(old=>old.id===p.id?p:old))} onVisit={id=>onSelect('program:'+id)}/>:null;

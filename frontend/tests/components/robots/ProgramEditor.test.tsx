@@ -46,6 +46,26 @@ test('preserves local edits and pauses automatic writes on conflict',async()=>{
  expect(fetcher.mock.calls.filter(([,options])=>options?.method==='PUT')).toHaveLength(1);
 });
 
+test('an online event and reopening do not resubmit an ambiguous program save', async () => {
+ const fetcher = vi.spyOn(globalThis,'fetch').mockImplementation(async (_url, options) => {
+  if (options?.method === 'PUT') throw Error('offline');
+  return Response.json(initial);
+ });
+ const view = render(<Notifications><Harness/></Notifications>);
+ fireEvent.click(await screen.findByRole('treeitem',{name:'程序 control'}));
+ fireEvent.click(screen.getByLabelText('关键程序'));
+ await screen.findByText('自动保存失败：offline。本地内容已保留。');
+ fireEvent(window, new Event('online'));
+ view.unmount();
+ render(<Notifications><Harness/></Notifications>);
+ fireEvent.click(await screen.findByRole('treeitem',{name:'程序 control'}));
+ expect(screen.getByLabelText('关键程序')).not.toBeChecked();
+ fireEvent(window, new Event('online'));
+ fireEvent.contextMenu(screen.getByRole('treeitem',{name:'程序 control'}));
+ await screen.findByRole('menuitem',{name:'重试同步'});
+ expect(fetcher.mock.calls.filter(([, options]) => options?.method === 'PUT')).toHaveLength(1);
+});
+
 // 行内命名拒绝重名；Esc取消不改草稿，失焦确认和双击改名不需要弹窗。
 test('validates inline names and supports cancel blur rename and context delete',async()=>{
  vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify(initial),{status:200}));

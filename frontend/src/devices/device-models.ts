@@ -5,7 +5,7 @@ export interface ProtocolSchema {id:string;name:string;command_mode:string;comma
 export interface ModelUsage {library:string;robot:string;version:string;proto_id:string;proto_name:string;proto_revision:string;is_current_proto:boolean;model_revision:string;component:string;component_name:string;scenes:{project:string;scene:string;instance:string}[]}
 export interface ModelHistory {definition:DeviceModel;revision:string;is_current:boolean}
 export interface ModelDetails {history:ModelHistory[];usage:ModelUsage[];history_available:boolean;usage_available:boolean;deleted?:boolean}
-export const sameModel=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
+export {equals as sameModel} from 'effect/Equal';
 export function modelErrors(model:DeviceModel,schema:ProtocolSchema|undefined,raw:string):Record<string,string>{
  const errors:Record<string,string>={};
  for(const key of ['command_limit','reduction'] as const)if(!Number.isFinite(model[key])||model[key]<=0)errors[key]='请输入大于 0 的数值';

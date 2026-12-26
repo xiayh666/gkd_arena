@@ -1,17 +1,17 @@
 import {robotKey} from './robot-definition';
 import {resolveInterfaceDefinition} from "./robot-interfaces";
-import {useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useLayoutEffect,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Box,Button,Chip,Menu,MenuItem,ListItemIcon,TextField,Popover,Typography,IconButton,List,ListItem,ListItemButton,ListItemText,Divider,InputAdornment} from '@mui/material';
 import {Copy,Pencil,RefreshCw,Trash2,ChevronDown,Layers,Check,MoreHorizontal,Plus,Search} from 'lucide-react';
-import {DraftWriter} from '../core/DraftWriter';
-import {isConflict} from '../core/http';
+import {useStorageKey} from '../accounts/account';
+import {useRevision} from '../ui/useRevision';
+import {useQuery} from '../ui/useQuery';
 import {variantRepository, isVariantDraft} from './repository';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
 import {workspaceTask} from '../application/workspace';
 import {type Definition,type RobotVariant,type RobotVariantSpec,type DeviceModel} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProtoCreateDialog from './ProtoCreateDialog';
-const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const protoRowStyle={borderRadius:'8px',pr:6,gap:1.5,minHeight:52};
 function ProtoRowContent({icon,label,selected=false}:{icon:ReactNode;label:string;selected?:boolean}){
  return <>
@@ -23,141 +23,121 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  const notify=useNotifications();
  const key = robotKey(definition);
  const repository = useMemo(() => variantRepository(key), [key]);
- const [variants,setVariants]=useState<RobotVariant[]>([]),[id,setId]=useState(()=>{if(assembling)return 'assembly';try{return localStorage.getItem(repository.selectionKey)||'default';}catch{return 'default';}}),[draft,setDraft]=useState<RobotVariantSpec|null>(null),[syncing,setSyncing]=useState(false),[error,setError]=useState('');
+ const selectionKey = useStorageKey(repository.selectionKey);
+ const listing = useQuery(selectionKey, () => workspaceTask(repository.read));
+ const mutation = useCommand(selectionKey);
+ const variants = listing.data ?? [];
+ const [choice, select] = useState<{key:string; id:string}>();
+ const initial = useMemo(() => {
+  if (assembling) return 'assembly';
+  try { return localStorage.getItem(selectionKey) || 'default'; } catch { return 'default'; }
+ }, [selectionKey, assembling]);
+ const requested = choice?.key === selectionKey ? choice.id : initial;
+ const id = listing.data && !variants.some(v => v.id === requested) ? 'default' : requested;
+ const selected = variants.find(v => v.id === id), base = variants.find(v => v.id === 'default');
+ const cacheKey = useStorageKey(repository.draftKey(id));
+ const discard = useRef<string>();
  const [menu,setMenu]=useState<{left:number;top:number}|null>(null),[naming,setNaming]=useState<'copy'|'rename'|null>(null),[name,setName]=useState(''),[creating,setCreating]=useState(false);
  const pendingName=useRef<'copy'|'rename'|null>(null),trigger=useRef<HTMLButtonElement|null>(null),cancelName=useRef(false);
  const [anchor,setAnchor]=useState<HTMLElement|null>(null),[search,setSearch]=useState('');
- const records=useRef(variants),currentId=useRef(id),pending=useRef(draft),mounted=useRef(true),blocked=useRef(false),conflict=useRef(false),failed=useRef<string|null>(null),flush=useRef(() => {});
- const [writer] = useState(() => new DraftWriter());
- const listing = useTaskSlot(), mutation = useTaskSlot();
- records.current=variants;currentId.current=id;pending.current=draft;
- useEffect(()=>{
-  if(assembling&&id==='assembly')try{localStorage.setItem(repository.selectionKey,id);}catch{/* Optional storage. */}
- },[assembling,id,repository]);
- const cacheKey=repository.draftKey(id);
- const selected=variants.find(v=>v.id===id),base=variants.find(v=>v.id==='default'),dirty=!!selected&&!!draft&&!same(selected.spec,draft);
- const trimmedName=name.trim(),nameTooLong=[...trimmedName].length>64;
- const load = useCallback(async (discard = false) => {
-  await listing.start(workspaceTask(repository.read), {
-   success(values) {
-    setVariants(values);
-    if (!values.some(v => v.id === currentId.current)) { setId('default'); setDraft(null); }
-    if (discard) setDraft(values.find(v => v.id === currentId.current)?.spec || null);
-    setError('');
-   },
-   failure(error) {
-    setError(String(error));
-    notify('PROTO 加载失败：' + error, 'error');
-   },
-  }, 'latest');
- }, [repository, notify, listing]);
+ const trimmedName = name.trim(), nameTooLong = [...trimmedName].length > 64;
  useEffect(() => {
-  mounted.current = true;
-  void load();
-  return () => {
-   mounted.current = false;
-   writer.leave(() => flush.current());
-  };
- }, [load, writer]);
- useEffect(()=>{
-  if(!selected||draft)return;
-  let cached:{revision:string;spec:RobotVariantSpec}|null=null;
-  try{cached=JSON.parse(localStorage.getItem(cacheKey)||'null');}catch{/* Optional storage. */}
-  if (id === 'default' || !isVariantDraft(cached)) cached = null;
-  blocked.current=!!cached&&cached.revision!==selected.revision;conflict.current=blocked.current;
-  setDraft(cached?.spec||selected.spec);
-  if(blocked.current)setError('配置已更新，本地修改已保留。右键重新载入可放弃本地修改。');
- },[selected,draft,cacheKey]);
- flush.current = () => {
-  const variant = records.current.find(v => v.id === currentId.current), snapshot = pending.current;
-  if (writer.busy || mutation.busy || blocked.current || !variant || !snapshot ||
-      variant.id === 'default' || same(variant.spec, snapshot) || !snapshot.name.trim()) return;
-  if (mounted.current) setSyncing(true);
-  writer.save({
-   task: workspaceTask(repository.save(variant.id, variant.revision, snapshot)),
-   success(saved) {
-    records.current = records.current.map(v => v.id === saved.id ? saved : v);
-    const latest = pending.current;
-    if (same(latest, snapshot)) pending.current = saved.spec;
-    try {
-     if (same(latest, snapshot)) localStorage.removeItem(repository.draftKey(saved.id));
-     else localStorage.setItem(repository.draftKey(saved.id), JSON.stringify({revision:saved.revision, spec:latest}));
-    } catch { /* Optional storage. */ }
-    if (mounted.current) {
-     setVariants(records.current);
-     setDraft(current => same(current, snapshot) ? saved.spec : current);
-     setError('');
-     onSaved?.();
-    }
-   },
-   failure(error) {
-    blocked.current = true;
-    conflict.current = isConflict(error);
-    failed.current = JSON.stringify(snapshot);
-    if (mounted.current) {
-     setError(String(error));
-     notify('自动保存失败：' + error + '，本地修改已保留', 'error');
-    }
-   },
-   settled() { if (mounted.current) setSyncing(false); },
-  });
- };
- useEffect(()=>{
-  if(!dirty||!draft||!selected)return;
-  try{localStorage.setItem(cacheKey,JSON.stringify({revision:selected.revision,spec:draft}));}catch{/* Optional storage. */}
-  if(blocked.current&&!conflict.current&&failed.current!==JSON.stringify(draft)){blocked.current=false;}
-  if(blocked.current||syncing||naming)return;
-  return writer.schedule(650, () => flush.current());
- },[dirty,draft,selected,syncing,naming,cacheKey]);
+  if (selected) try { localStorage.setItem(selectionKey, id); } catch { /* Optional. */ }
+ }, [selectionKey, id, selected]);
+ useEffect(() => {
+  if (listing.error) notify('PROTO 加载失败：' + listing.error, 'error');
+ }, [listing.error, notify]);
+
+ const edit = useRevision<RobotVariant, RobotVariantSpec>(cacheKey, selected, {
+  value: variant => variant.spec,
+  decode: raw => isVariantDraft(raw) ? {revision:raw.revision, value:raw.spec} : undefined,
+  encode: spec => ({spec}),
+  valid: spec => !!spec.name.trim(),
+  readOnly: id === 'default',
+  paused: !!naming || mutation.busy || listing.loading,
+  save: (revision, spec) => workspaceTask(repository.save(id, revision, spec)),
+  committed(saved) {
+   listing.update(values => values.map(v => v.id === saved.id ? saved : v));
+   onSaved?.();
+  },
+  rejected(error) { notify('自动保存失败：' + error + '，本地修改已保留', 'error'); },
+ });
+ useLayoutEffect(() => {
+  if (discard.current !== cacheKey || listing.status === 'pending') return;
+  discard.current = undefined;
+  if (listing.status === 'success' && selected) edit.discard(selected);
+ }, [cacheKey, listing.status, selected]);
+ const draft = edit.draft ?? null, dirty = edit.dirty, syncing = edit.saving || mutation.busy;
+ const error = listing.error?.message || edit.failure?.message ||
+  (edit.blocked ? '配置已更新或尚未确认，本地修改已保留。右键重新载入可放弃本地修改。' : '');
  useEffect(()=>{
   const leave=(e:BeforeUnloadEvent)=>{if(dirty){e.preventDefault();e.returnValue='';}};
   window.addEventListener('beforeunload',leave);return()=>window.removeEventListener('beforeunload',leave);
  },[dirty]);
-  const patch=(value:Partial<RobotVariantSpec>)=>{if(id==='default'){notify('打开 PROTO 管理面板，添加或复制 PROTO 后即可编辑','info');return;}setDraft(d=>{if(!d)return d;const next={...d,...value};if(value.motors||value.entries){const names=new Set([...Object.values(next.motors),...Object.values(next.entries||{}).flatMap(e=>e.motor?[e.motor.model]:[])]);const frozen=[...(next.device_models||[])];for(const name of names){const model=models.find(m=>m.name===name&&m.read_only===false);if(model&&!frozen.some(m=>m.name===name)){const {read_only:_,...definition}=model;frozen.push(definition);}}if(frozen.length)next.device_models=frozen;}return next;});};
- const choose=(next:string)=>{
-  if(dirty||syncing){notify('当前 PROTO 有待保存的修改','warning');return;}
-  blocked.current=false;conflict.current=false;setId(next);try{localStorage.setItem(repository.selectionKey,next);}catch{/* Optional storage. */}setDraft(null);setError('');
- };
- const createVariant=async(spec:RobotVariantSpec)=>{
-  if(writer.busy||mutation.busy||dirty)throw new Error('当前 PROTO 有待保存的修改');
-  setSyncing(true);
-  const next='variant-'+crypto.randomUUID();
-  const create=repository.save(next, null, spec);
-  await mutation.start(workspaceTask(create), {
-   success(saved) {
-    setVariants(v=>[...v,saved]); setId(saved.id);
-    try{localStorage.setItem(repository.selectionKey,saved.id);}catch{/* Optional storage. */}
-    setDraft(saved.spec);setError('');setSearch('');onSaved?.();
-   },
-   failure(error) { throw error; }, // The dialog keeps the name and source on failure.
-   settled: () => setSyncing(false),
+ function patch(value: Partial<RobotVariantSpec>) {
+  if (id === 'default') {
+   notify('打开 PROTO 管理面板，添加或复制 PROTO 后即可编辑', 'info');
+   return;
+  }
+  edit.modify(previous => {
+   const next = {...previous, ...value};
+   if (value.motors || value.entries) {
+    const names = new Set([...Object.values(next.motors),
+     ...Object.values(next.entries ?? {}).flatMap(e => e.motor ? [e.motor.model] : [])]);
+    const frozen = [...(next.device_models ?? [])];
+    for (const name of names) {
+     const model = models.find(m => m.name === name && m.read_only === false);
+     if (model && !frozen.some(m => m.name === name)) {
+      const {read_only: _, ...definition} = model;
+      frozen.push(definition);
+     }
+    }
+    if (frozen.length) next.device_models = frozen;
+   }
+   return next;
   });
- };
+ }
+ function choose(next: string) {
+  if (dirty || syncing) return notify('当前 PROTO 有待保存的修改', 'warning');
+  select({key:selectionKey, id:next});
+ }
+ async function createVariant(spec: RobotVariantSpec) {
+  if (syncing || dirty) throw new Error('当前 PROTO 有待保存的修改');
+  const create = repository.save('variant-' + crypto.randomUUID(), null, spec);
+  await mutation.submit(workspaceTask(create), {
+   success(saved) {
+    listing.update(values => [...values, saved]);
+    select({key:selectionKey, id:saved.id});
+    setSearch('');
+    onSaved?.();
+   },
+   failure(error) { throw error; },
+  });
+ }
  const finishName=async()=>{
   if(cancelName.current){cancelName.current=false;return;}
-  if(!naming||!trimmedName||nameTooLong||writer.busy||mutation.busy)return;
+  if(!naming||!trimmedName||nameTooLong||syncing)return;
   if(naming==='rename'){patch({name:trimmedName});setSearch('');setNaming(null);return;}
   if(!draft||dirty)return;
   setNaming(null);
   try{await createVariant({...draft,name:trimmedName});}catch(e){notify('创建 PROTO 失败：'+String(e),'error');}
  };
- const remove=async()=>{
-  const target=selected;
+ async function remove() {
   setMenu(null);
-  if(!target||target.id==='default'||writer.busy||mutation.busy||dirty)return;
-  setSyncing(true);
-  const remove=repository.remove(target);
-  await mutation.start(workspaceTask(remove), {
+  if (!selected || id === 'default' || syncing || dirty) return;
+  await mutation.submit(workspaceTask(repository.remove(selected)), {
    success() {
-    const remaining=records.current.filter(v=>v.id!==target.id);
-    records.current=remaining;setVariants(remaining);setId('default');setDraft(null);setNaming(null);setSearch('');setError('');blocked.current=false;conflict.current=false;
-    try{localStorage.removeItem(repository.draftKey(target.id));localStorage.setItem(repository.selectionKey,'default');}catch{/* Optional storage. */}
-    onSaved?.();notify('PROTO 已删除','success');
+    listing.update(values => values.filter(v => v.id !== id));
+    select({key:selectionKey, id:'default'});
+    setNaming(null);
+    setSearch('');
+    try { localStorage.removeItem(cacheKey); } catch { /* Optional. */ }
+    onSaved?.();
+    notify('PROTO 已删除', 'success');
    },
-   failure(error) { notify('删除 PROTO 失败：'+String(error),'error'); },
-   settled: () => setSyncing(false),
+   failure(error) { notify('删除 PROTO 失败：' + error, 'error'); },
   });
- };
+ }
  const removed=draft?.removed_components||[];
  const effective:Definition=resolveInterfaceDefinition({...definition,programs:draft?.programs||definition.programs,visual:selected?.visual?{...definition.visual,...selected.visual}:definition.visual,motors:definition.motors.filter(m=>!removed.includes('motor:'+m.name)).map(m=>({...m,model:draft?.motors[m.name]||m.model})),imus:definition.imus.filter(m=>!removed.includes('imu:'+m.name)),remotes:definition.remotes.filter(m=>!removed.includes('remote:'+m.name))},draft);
  const startName=(mode:'copy'|'rename')=>{cancelName.current=false;setName(mode==='copy'?(draft?.name||'配置')+' 副本':draft?.name||'');setNaming(mode);};
@@ -194,13 +174,15 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
       </ListItemButton>
     </Box>
    </Popover>
-   {creating&&<ProtoCreateDialog variants={variants} busy={syncing} blocked={dirty} onClose={()=>{if(mounted.current)setCreating(false);}} onCreate={createVariant}/>}
+   {creating&&<ProtoCreateDialog variants={variants} busy={syncing} blocked={dirty} onClose={()=>setCreating(false)} onCreate={createVariant}/>}
   <Menu disableRestoreFocus slotProps={{transition:{onExited:()=>{const next=pendingName.current;pendingName.current=null;if(next){setAnchor(trigger.current);startName(next);}}}}} open={!!menu} onClose={()=>setMenu(null)} anchorReference="anchorPosition" anchorPosition={menu?{left:menu.left,top:menu.top}:undefined}>
    <MenuItem disabled={!selected||dirty||syncing} onClick={()=>{setMenu(null);pendingName.current='copy';}}><ListItemIcon><Copy size={18}/></ListItemIcon>复制为新 PROTO</MenuItem>
    <MenuItem disabled={id==='default'||syncing} onClick={()=>{setMenu(null);pendingName.current='rename';}}><ListItemIcon><Pencil size={18}/></ListItemIcon>重命名</MenuItem>
    <MenuItem disabled={!selected||id==='default'||dirty||syncing} onClick={()=>void remove()} sx={{color:'error.main'}}><ListItemIcon sx={{color:'inherit'}}><Trash2 size={18}/></ListItemIcon>删除 PROTO</MenuItem>
-   <MenuItem disabled={syncing} onClick={()=>{setMenu(null);try{localStorage.removeItem(cacheKey);}catch{/* Optional storage. */}blocked.current=false;conflict.current=false;void load(true);}}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>放弃本地修改并重新载入</MenuItem>
+   {edit.blocked && edit.blocked !== 'conflict' && <MenuItem disabled={syncing || listing.loading}
+     onClick={() => { setMenu(null); edit.retry(); }}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>重试同步</MenuItem>}
+   <MenuItem disabled={syncing} onClick={()=>{setMenu(null);discard.current = cacheKey; listing.reload();}}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>放弃本地修改并重新载入</MenuItem>
   </Menu>
  </Box>;
- return {id,reload:()=>load(true),toolbar,definition:effective,spec:draft,patch,ready:!!selected&&!!draft,modelKey:robotKey(definition)+':'+id+':'+(definition.visual?.source_sha256||definition.visual?.url||''),readOnly:id==='default'||!selected,error,dirty};
+ return {id,reload:listing.reload,toolbar,definition:effective,spec:draft,patch,ready:!!selected&&!!draft,modelKey:robotKey(definition)+':'+id+':'+(definition.visual?.source_sha256||definition.visual?.url||''),readOnly:id==='default'||!selected,error,dirty};
 }
