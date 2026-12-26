@@ -1,3 +1,5 @@
+import {downloads} from './downloads/library';
+import {lifetime, subscribe} from './core/lifetime';
 import {hosted,offlineMessage} from './downloads/peer';
 import {PeerDownloads, PeerStatus} from './downloads/PeerTransfer';
 import {AccountMenu} from './accounts/AccountMenu';
@@ -233,7 +235,8 @@ function WorkspaceNavigation({
   );
 }
 const WorkspaceLoading = createContext<ReactNode>(null);
-export default function App({loading}:{loading?:ReactNode}={}) {
+const CatalogError = createContext<string | undefined>(undefined);
+export default function App({loading, libraryError}:{loading?:ReactNode; libraryError?:string}={}) {
   const [router,setRouter] = useState<ReturnType<typeof createBrowserRouter>>();
   useLayoutEffect(()=>{
     const routes = createBrowserRouter([{path:"*",element:<AppRoutes/>}]);
@@ -241,9 +244,25 @@ export default function App({loading}:{loading?:ReactNode}={}) {
     return ()=>routes.dispose();
   },[]);
   return <WorkspaceLoading.Provider value={loading}>
-    {router && <RouterProvider router={router} useTransitions={false}/>}
+    <CatalogError.Provider value={libraryError}>
+      {router && <RouterProvider router={router} useTransitions={false}/>}
+    </CatalogError.Provider>
   </WorkspaceLoading.Provider>;
 }
+function CatalogLifetime() {
+  const {pathname} = useLocation();
+  const editing = /^\/(?:projects|robots|devices)\/[^/]+/.test(pathname) || pathname === '/experiments/obstacles';
+  const error = useContext(CatalogError);
+  const notify = useNotifications();
+  useLayoutEffect(() => {
+    if (editing && hosted) return lifetime(subscribe(downloads.pin));
+  }, [editing]);
+  useEffect(() => {
+    if (error) notify('资源清单更新失败，继续使用上次的版本。' + error, 'warning');
+  }, [notify, error]);
+  return null;
+}
+
 function AppRoutes() {
   const loading = useContext(WorkspaceLoading);
   const account=useAccount();
@@ -251,6 +270,7 @@ function AppRoutes() {
   const pending=(page:Page)=>loading&&<DirectoryPage page={page} loading={loading}/>;
   return (
       <Notifications>
+        <CatalogLifetime/>
         <PeerDownloads>
         <Routes>
           {workspace&&<Route path="/experiments/obstacles" element={pending("projects")||<Suspense fallback={<LaunchProgress done={5} label="正在加载避障实验"/>}><ObstacleExperiment/></Suspense>} />}

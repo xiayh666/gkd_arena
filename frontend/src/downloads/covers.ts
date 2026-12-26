@@ -1,6 +1,5 @@
 import * as Effect from 'effect/Effect';
 import {attempt, fromPromise, run} from '../core/tasks';
-import { useSyncExternalStore } from 'react';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { hosted, peer, type PeerConfig } from './peer';
@@ -20,9 +19,7 @@ let identity = '',
   controller: AbortController | undefined;
 let retry: (() => Promise<void>) | undefined;
 
-export function useCovers() {
-  return useSyncExternalStore(subscribe, () => current);
-}
+export const covers = {subscribe, snapshot: () => current};
 export function coverName(url?: string) {
   if (!url) return undefined;
   return url

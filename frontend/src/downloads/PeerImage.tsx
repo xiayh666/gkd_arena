@@ -12,7 +12,8 @@ import {
   LinearProgress,
   Alert,
 } from '@mui/material';
-import { posterURL, useCovers } from './covers';
+import { posterURL } from './covers';
+import {useCovers} from './useCovers';
 import { hosted, peer } from './peer';
 
 function Image({ url, name, compact = false }: { url: string; name: string; compact?: boolean }) {

@@ -40,7 +40,8 @@ function loadEdges(url: string) {
   const manifest = Effect.flatMap(resourceTask(base + ".json"), response =>
     response.ok ? fromPromise<Edges['manifest']>(() => response.json()) : Effect.fail(Error("edges")));
   // Missing optional outlines should not prevent the model from appearing.
-  return edgeCache.read(url, Effect.all({data, manifest}, {concurrency: 'unbounded'}))
+  const key = downloads.cacheKey(base + ".bin") + downloads.cacheKey(base + ".json");
+  return edgeCache.read(key, Effect.all({data, manifest}, {concurrency: 'unbounded'}))
     .pipe(Effect.catch(() => Effect.succeed(null)));
 }
 

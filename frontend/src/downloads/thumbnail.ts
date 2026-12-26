@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import type { VisualModel } from '../api';
-import { coverName, useCovers } from './covers';
+import { coverName } from './covers';
+import {useCovers} from './useCovers';
 import { hosted } from './peer';
 import { localThumbnails } from './local-thumbnails';
 

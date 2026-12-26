@@ -54,6 +54,40 @@ test('looking up assets, reopening the app or removing a file never initiates a 
   expect(transfer).toHaveBeenCalledTimes(1);
 });
 
+test('verified updates wait for all editors and never reuse a previous model at the same URL', async () => {
+  const transfer = vi.fn(async () => data());
+  const lib = new DownloadLibrary([], memory(), transfer);
+  lib.accept(8, 'one', catalog);
+  await lib.start();
+  expect(lib.readyFor(8)).toBe(true);
+  expect(lib.readyFor(9)).toBe(false);
+  const before = lib.cacheKey(model.url);
+  const leave = lib.pin(), second = lib.pin();
+  const next = [{...catalog[0], files:[{...other, url:model.url}]}];
+  lib.accept(8, 'two', next);
+  leave();
+  leave();
+  expect(lib.cacheKey(model.url)).toBe(before);
+  expect(lib.asset(model.url)).toBe(model);
+  expect(() => lib.accept(9, 'other user', catalog)).toThrow('账号已变化');
+  second();
+  expect(lib.cacheKey(model.url)).not.toBe(before);
+  expect(lib.asset(model.url)?.sha256).toBe(other.sha256);
+  expect(lib.packs).toBe(next);
+  expect(transfer).not.toHaveBeenCalled();
+});
+
+test('a later manifest can cancel a staged update without replacing an active index', async () => {
+  const lib = new DownloadLibrary([], memory());
+  lib.accept(8, 'one', catalog);
+  await lib.start();
+  const release = lib.pin();
+  lib.accept(8, 'two', []);
+  lib.accept(8, 'one', catalog);
+  release();
+  expect(lib.asset(model.url)).toBe(model);
+});
+
 test('a bad file does not poison the local copy or block other downloads, retry skips completed files',async()=>{
   const store=memory();
   const transfer=vi.fn(async(file:Asset)=>file===model?data():new ArrayBuffer(0));

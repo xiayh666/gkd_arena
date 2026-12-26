@@ -10,8 +10,8 @@ export const openLibrary = Effect.fn('Downloads.openLibrary')(function*(user: Me
   if (!canDownload(user)) return;
   if (!index) return yield* Effect.fail(Error('资源清单暂不可用，请刷新页面'));
   const packs = yield* fromPromise(() => loadIndex(user.id, index));
+  yield* attempt(() => downloads.accept(user.id, index, packs));
   if (!downloads.enabled) {
-    yield* attempt(() => downloads.configure(packs));
     // Installation state must also be available to the first download gate.
     yield* fromPromise(() => downloads.start(true, user.owner ? undefined : user.id));
   } else if (downloads.checking) {

@@ -10,6 +10,7 @@ import {useEffect} from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import { RefreshCw, Unplug } from 'lucide-react';
 import App from '../App';
+import {downloads} from '../downloads/library';
 import {offlineMessage} from '../downloads/peer';
 import {useAccount} from './account';
 
@@ -18,7 +19,7 @@ export default function Workspace({ index }: { index?: string }) {
   const {status, error: failure, reload} = useQuery(
     JSON.stringify([user.id, user.access, index]), () => openLibrary(user, index),
   );
-  const ready = status === 'success';
+  const ready = status === 'success' || downloads.readyFor(user.id);
   const error = failure && (failure.name === 'Error' ? failure.message : offlineMessage);
   function reconnect() {
     restartIndex();
@@ -55,5 +56,5 @@ export default function Workspace({ index }: { index?: string }) {
       <Button variant="outlined" sx={{borderRadius: '8px'}} onClick={reconnect} startIcon={<RefreshCw size={16} />}>重试</Button>
     } />
   ));
-  return <App loading={loading} />;
+  return <App loading={loading} libraryError={ready && error ? error : undefined} />;
 }

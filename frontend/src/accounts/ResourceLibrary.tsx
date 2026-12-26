@@ -41,7 +41,7 @@ import {
   X,
 } from 'lucide-react';
 import { downloads, formatSize } from '../downloads/library';
-import { useCovers } from '../downloads/covers';
+import { useCovers } from '../downloads/useCovers';
 import { useSaveResource } from '../downloads/PeerTransfer';
 import { canDownload, useAccount } from './account';
 import { LaunchProgress } from './LaunchProgress';

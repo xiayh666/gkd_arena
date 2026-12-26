@@ -92,19 +92,52 @@ export class DownloadLibrary {
   installed = new Set<string>();
   jobs = new Map<string, Job>();
 
-  constructor(readonly packs: Pack[], private files: FileStore, private download: Transfer = transfer) {
-    this.configure(packs);
-  }
+  private manifest?: {user: number; digest: string};
+  private staged?: {digest: string; packs: Pack[]};
+  private pins = 0;
 
-  // Resolve the complete trusted manifest before the first download gate.
-  configure(packs:Pack[]) {
-    if(this.enabled)throw Error('资源清单已加载');
-    if(packs!==this.packs)this.packs.splice(0,this.packs.length,...packs);
-    this.index.clear();
-    for(const pack of packs){
-      for(const file of pack.files)this.index.set(file.url,file);
-    }
+  constructor(private catalog: Pack[], private files: FileStore, private download: Transfer = transfer) {
+    this.replace(catalog);
   }
+  get packs() { return this.catalog; }
+
+  private replace(packs: Pack[]) {
+    this.catalog = packs;
+    this.index = new Map(packs.flatMap(pack => pack.files.map(file => [file.url, file] as const)));
+  }
+  readyFor(user: number) {
+    return this.enabled && !this.checking && this.manifest?.user === user;
+  }
+  // One account per document. A verified update can be staged while an
+  // editor owns the previous manifest. No file transfer is started here.
+  accept(user: number, digest: string, packs: Pack[]) {
+    if (!this.manifest) {
+      this.manifest = {user, digest};
+      this.replace(packs);
+      return;
+    }
+    if (this.manifest.user !== user) throw Error('账号已变化，请重新进入工作空间。');
+    this.staged = this.manifest.digest === digest ? undefined : {digest, packs};
+    this.applyStaged();
+  }
+  private applyStaged() {
+    if (this.pins || !this.staged || !this.manifest) return;
+    const {digest, packs} = this.staged;
+    this.staged = undefined;
+    this.replace(packs);
+    this.manifest.digest = digest;
+    this.notify();
+  }
+  pin = () => {
+    this.pins++;
+    let active = true;
+    return () => {
+      if (!active) return;
+      active = false;
+      this.pins--;
+      this.applyStaged();
+    };
+  };
 
   snapshot = () => this.revision;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
@@ -155,6 +188,10 @@ export class DownloadLibrary {
 
   asset(url: string) {
     return this.enabled ? this.index.get(localPath(url)) : undefined;
+  }
+
+  cacheKey(url: string) {
+    return JSON.stringify([url, this.asset(url)?.sha256 ?? this.manifest?.digest]);
   }
 
   resolve(urls: (string | null | undefined)[]) {
