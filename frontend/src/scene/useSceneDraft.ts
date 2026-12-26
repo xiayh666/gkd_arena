@@ -76,7 +76,7 @@ export function useSceneDraft(initial: SceneSource, onLoaded?: () => void) {
 
   return {
     workspace, saved, draft, setDraft, undo, redo, canUndo, canRedo, dirty, applied, working: command.busy,
-    retry: () => submit(editor.refresh),
+    retry: (read?: Parameters<typeof editor.refreshFrom>[0]) => submit(read ? editor.refreshFrom(read) : editor.refresh),
     open: (key: string) => submit(editor.open(key)),
     save: () => submit(editor.save, offlineEditor ? '场景已保存在此浏览器。' : scoped ? '场景已保存。' : '场景已保存，加载后可启动。'),
     validate: () => submit(editor.validate, '场景校验通过。'),

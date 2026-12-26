@@ -35,6 +35,26 @@ test('a failed refresh does not roll back a committed revision or submit it twic
   expect(JSON.parse(writes[0]).revision).toBe('r1');
 });
 
+test('refresh shares the current project while a scoped editor reads its own scene selection', async () => {
+  const {model, events, workspace} = fixture();
+  const send = vi.fn(async (_path: string) => Response.json(workspace));
+  const transport = {send};
+  const refresh = async (read: Parameters<typeof model.refreshFrom>[0]) =>
+    run(Effect.provideService(model.refreshFrom(read), WorkspaceTransport, transport));
+  await refresh(async () => undefined);
+  expect(events).toEqual([]);
+  await refresh(async () => workspace);
+  expect(events).toEqual([{type:'refreshed', value:workspace}]);
+  const other = {...workspace, id:'other'};
+  await expect(refresh(async () => other)).rejects.toThrow('运行场景已变更');
+  expect(send).not.toHaveBeenCalled();
+  const scoped = sceneEditor({...infantryScene().editor, scoped:true}, event => events.push(event));
+  await run(Effect.provideService(scoped.refreshFrom(async () => ({...workspace, loaded_scene:'another'})), WorkspaceTransport, transport));
+  expect(send).toHaveBeenCalledOnce();
+  expect(send.mock.calls[0][0]).toBe('/api/v1/projects/' + workspace.id);
+  expect(events).toEqual(Array(2).fill({type:'refreshed', value:workspace}));
+});
+
 test('an unexpected document identity fails before a draft reaches the editor', async () => {
   const {model, events, saved, workspace} = fixture();
   await expect(run(Effect.provideService(model.open('another'), WorkspaceTransport, {

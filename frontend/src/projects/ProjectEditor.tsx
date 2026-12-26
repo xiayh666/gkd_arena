@@ -77,7 +77,7 @@ import {
   FilePlus2,
   Copy, ClipboardPaste, Trash2, Pencil, RotateCcw, Move3D, Crosshair, Plus, Scissors, Redo2, Settings2, ChevronDown, ChevronRight,
 } from "lucide-react";
-import type { Catalog, Status } from "../api";
+import type { Catalog, Status, Workspace } from "../api";
 const SceneViewport = lazy(() => import("../scene/SceneViewport"));
 export interface ProjectEditorProps {
   browserSimulation?:boolean;
@@ -91,7 +91,7 @@ export interface ProjectEditorProps {
   disabled: boolean;
   operate: Operate;
   onExit?: () => void;
-  onRefresh?: () => void;
+  onRefresh?: () => Promise<Workspace | undefined>;
   connected?: boolean;
 }
 export default function ProjectEditor({
@@ -681,7 +681,7 @@ export default function ProjectEditor({
           ]:[]),
           {id:'load',label:'加载场景',icon:<FolderInput size={20}/>,
             disabled:disabled||editor.working||editor.dirty||editor.applied||!['configured','stopped'].includes(liveScene.phase),action:()=>void editor.load()},
-          {id:'refresh',label:'刷新',disabled:simulation.locked,dividerBefore:true,icon:<RefreshCw size={20}/>,action:()=>{onRefresh?.();void editor.retry();}},
+          {id:'refresh',label:'刷新',disabled:simulation.locked||editor.working,dividerBefore:true,icon:<RefreshCw size={20}/>,action:()=>void editor.retry(onRefresh)},
           {id:'reset',label:'重置布局',icon:<PanelsTopLeft size={20}/>,action:()=>{
             const model=Model.fromJson(defaultLayout());setLayout(model);saveLayout(layoutKey,model);
           }},

@@ -12,7 +12,7 @@ export class InvalidResponse extends Data.TaggedError('InvalidResponse')<{
 // nor put the original payload into errors that may be shown or logged.
 export function contract<A>(schema: Schema.Schema<A>, message: string) {
   const accepts = Schema.is(schema);
-  return (value: unknown) => accepts(value)
+  return (value: unknown): Effect.Effect<A, InvalidResponse> => accepts(value)
     ? Effect.succeed(value)
     : Effect.fail(new InvalidResponse({message}));
 }

@@ -36,6 +36,15 @@ export function sceneEditor(state: EditorState, publish: (change: SceneChange) =
   const select = (value: SceneDocument) => publish({type: 'selected', value});
   const refresh = (loaded = false) => Effect.map(api.project, value =>
     publish({type: loaded ? 'loaded' : 'refreshed', value}));
+  // The directory already reads the active project. A scoped editor has
+  // its own scene selection, even when both endpoints name the same project.
+  const refreshFrom = (read: () => Promise<Workspace | undefined>) => Effect.gen(function*() {
+    const active = yield* fromPromise(read);
+    if (!active) return;
+    if (scoped) return yield* refresh();
+    if (active.id === workspace.id) return publish({type:'refreshed', value:active});
+    return yield* changed();
+  });
   const verify = Effect.gen(function*() {
     const current = yield* api.project;
     if (current.loaded_scene !== workspace.loaded_scene || current.loaded_revision !== workspace.loaded_revision) {
@@ -120,6 +129,6 @@ export function sceneEditor(state: EditorState, publish: (change: SceneChange) =
     yield* refresh();
   });
 
-  return {dirty, applied, refresh: refresh(), verify, open, save, validate, load,
+  return {dirty, applied, refresh: refresh(), refreshFrom, verify, open, save, validate, load,
     prepare, start, runOperation, create, importFile, discard};
 }

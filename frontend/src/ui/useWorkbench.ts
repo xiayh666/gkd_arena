@@ -24,9 +24,10 @@ export function useWorkbench(active: boolean) {
   }, [active, notify]);
   const {state: snapshot, dispatch, execute} = useService(layer, changes, initialSnapshot);
 
-  const refresh = useCallback(() => {
-    dispatch(Effect.flatMap(Workbench, app => app.refresh));
-  }, [dispatch]);
+  const refresh = useCallback(async () => {
+    const result = await execute(Effect.flatMap(Workbench, app => app.refresh));
+    return result?._tag === 'Success' ? result.value : undefined;
+  }, [execute]);
   const retry = useCallback(() => {
     dispatch(Effect.flatMap(Workbench, app => app.retry));
   }, [dispatch]);

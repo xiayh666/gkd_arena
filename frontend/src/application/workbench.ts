@@ -42,18 +42,23 @@ const makeWorkbench = Effect.gen(function*() {
   const runCommand = yield* FiberHandle.makeRuntime<WorkspaceTransport, never, boolean>();
   const hosted = host.mode === 'hosted';
 
-  const syncDirectory = Effect.matchEffect(directory, {
-    onSuccess: value => patch({
+  const syncDirectory = (checking?: Fiber.Fiber<void>) => Effect.matchEffect(directory, {
+    onSuccess: value => Effect.as(patch({
       directory: value, directoryError: undefined, ...(hosted && {connection: 'online' as const}),
-    }),
+    }), value.project),
     onFailure: ({message}) => Effect.gen(function*() {
       const previous = current();
       yield* patch({directoryError: message, ...(hosted && {connection: 'offline' as const})});
-      if (previous.directoryError !== message && (!hosted || host.link.snapshot() !== 'failed'))
+      // A local refresh checks the service and the directory concurrently.
+      // If both fail the connection owns the error, independent of reply order.
+      if (checking) yield* Fiber.await(checking);
+      const disconnected = hosted ? host.link.snapshot() === 'failed' : current().connection === 'offline';
+      if (!disconnected && previous.directoryError !== message)
         host.notify('内容目录加载失败：' + message, 'error');
+      return undefined;
     }),
   });
-  const reload = () => { readDirectory(syncDirectory); };
+  const reload = () => { readDirectory(syncDirectory()); };
   const syncStatus = Effect.matchEffect(runtimeStatus, {
     onSuccess: status => Effect.gen(function*() {
       const previous = current().connection;
@@ -121,7 +126,13 @@ const makeWorkbench = Effect.gen(function*() {
   return {
     changes: SubscriptionRef.changes(state),
     snapshot: SubscriptionRef.get(state),
-    refresh: Effect.sync(() => { reload(); refreshStatus(); }),
+    // Publish the same confirmed project to the editor. A superseded or
+    // failed refresh must never hand a cached project to a waiting caller.
+    refresh: Effect.gen(function*() {
+      const checking = hosted ? undefined : readStatus(syncStatus);
+      const result = yield* Fiber.await(readDirectory(syncDirectory(checking)));
+      return result._tag === 'Success' ? result.value : undefined;
+    }),
     retry: Effect.andThen(patch({directoryError: undefined}), Effect.sync(reload)),
     replaceModels: (device_models: DeviceModel[]) => SubscriptionRef.update(state, value => {
       const dir = value.directory;

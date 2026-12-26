@@ -1,3 +1,4 @@
+import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
@@ -18,7 +19,7 @@ function open(host: Host, send: (path: string, init: RequestInit) => Promise<Res
   disposers.add(runtime.dispose);
   return {
     snapshot: () => runtime.runPromise(Effect.flatMap(Workbench, app => app.snapshot)),
-    refresh: () => runtime.runPromise(Effect.flatMap(Workbench, app => app.refresh)),
+    refresh: () => runtime.runPromiseExit(Effect.flatMap(Workbench, app => app.refresh)),
     operate: (path = 'scene/start') => runtime.runPromise(Effect.flatMap(Workbench, app => app.operate(path, '启动'))),
     async close() { disposers.delete(runtime.dispose); await runtime.dispose(); },
   };
@@ -61,12 +62,64 @@ test('supersession and disposal abort owned reads and never report a disconnecti
   });
   await session.snapshot();
   expect(pending).toHaveLength(1);
-  await session.refresh();
+  const refreshing = session.refresh();
+  await vi.waitFor(() => expect(pending).toHaveLength(2));
   expect(pending[0].aborted).toBe(true);
   expect(pending[1].aborted).toBe(false);
   await session.close();
   expect(pending[1].aborted).toBe(true);
+  const outcome = await refreshing;
+  expect(outcome._tag === 'Failure' ? Cause.hasInterruptsOnly(outcome.cause) : outcome.value === undefined).toBe(true);
   expect(notify).not.toHaveBeenCalled();
+});
+
+test.each(['status', 'catalog'])('one disconnection is reported even when %s fails first', async first => {
+  const notify = vi.fn();
+  let online = true;
+  const failures = new Map<string, () => void>();
+  const session = open({mode:'local', hidden: () => true, notify}, async path => {
+    if (online || !(path.endsWith('/status') || path.endsWith('/catalog'))) return answer(path);
+    return new Promise<Response>((_, reject) => {
+      failures.set(path.split('/').at(-1)!, () => reject(Error('offline')));
+    });
+  });
+  await vi.waitFor(async () => {
+    const before = await session.snapshot();
+    expect(before.directory?.project).toEqual(workspace);
+    expect(before.connection).toBe('online');
+  });
+  online = false;
+  const request = session.refresh();
+  await vi.waitFor(() => expect(failures.size).toBe(2));
+  failures.get(first)!();
+  await vi.waitFor(async () => {
+    const current = await session.snapshot();
+    if (first === 'status') expect(current.connection).toBe('offline');
+    else expect(current.directoryError).toBe('offline');
+  });
+  failures.get(first === 'status' ? 'catalog' : 'status')!();
+  expect(await request).toMatchObject({_tag:'Success', value:undefined});
+  expect(notify).toHaveBeenCalledExactlyOnceWith('连接已中断，请检查运行服务。', 'warning');
+  expect((await session.snapshot()).directory?.project).toEqual(workspace);
+  expect(await session.operate()).toBe(false);
+  online = true;
+  expect(await session.refresh()).toMatchObject({_tag:'Success', value:workspace});
+  await vi.waitFor(() => expect(notify).toHaveBeenLastCalledWith('运行服务已重新连接', 'success'));
+  expect((await session.snapshot()).directoryError).toBeUndefined();
+});
+
+test('a directory error is reported when the local service is still online', async () => {
+  const notify = vi.fn();
+  let failed = false;
+  const session = open({mode:'local', hidden:() => true, notify}, async path => {
+    if (failed && path.endsWith('/catalog')) throw Error('invalid catalog');
+    return answer(path);
+  });
+  await vi.waitFor(async () => expect((await session.snapshot()).directory).toBeDefined());
+  failed = true;
+  await session.refresh();
+  expect(notify).toHaveBeenCalledExactlyOnceWith('内容目录加载失败：invalid catalog', 'error');
+  expect((await session.snapshot()).connection).toBe('online');
 });
 
 test('a pending command excludes another submission and releases the slot after rejection', async () => {

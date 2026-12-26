@@ -7,6 +7,7 @@ src 顶层保留应用入口、API 类型、主题和全局样式。按功能定
 | 要找的功能 | frontend/src 下的目录 |
 | --- | --- |
 | Effect 任务、依赖、作用域、互斥提交、自动保存和共享读取 | core |
+| 工作台服务、传输装配、目录、作业和跨业务契约 | application |
 | 项目工作空间、编辑器和布局 | projects |
 | 场景对象、视口、历史和草稿 | scene |
 | 浏览器物理引擎、会话与资源预热 | simulation |
@@ -15,7 +16,8 @@ src 顶层保留应用入口、API 类型、主题和全局样式。按功能定
 | 遥控器、末端示教和导航 | control、teaching、navigation |
 | 车载 NUC、Agent 更新和 CAN 调试 | vehicle |
 | 账号、资源下载和缓存 | accounts、downloads |
-| 共享模型工具和界面控件 | models、ui |
+| 共享模型与渲染工具 | models |
+| 服务、查询、命令、草稿和准备计划的 React 绑定及共用控件 | ui |
 | 旧桌面环境兼容 | desktop |
 
 测试分为 tests/unit、tests/components、tests/integration 和 tests/browser。前三组由 GitHub Actions 分别执行。浏览器检查按场景选用，生成资源和报告的脚本在 scripts。
