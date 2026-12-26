@@ -5,19 +5,24 @@ import {fromPromise} from '../core/tasks';
 import {sceneModel} from '../downloads/loadModel';
 
 // The CAD meshes can have several million triangles. Keep the PROTO tree,
-// names and joint origins intact, and simplify each solid once per URL.
+// names and joint origins intact, and simplify each immutable source once per mode.
 // Authoring, collision data and the downloaded asset are never rewritten.
-const cache = new SharedReads<string, Group>('success');
+const cache = new WeakMap<Group, SharedReads<boolean, Group>>();
 export function softwareGraphics(renderer:WebGLRenderer) {
   const gl=renderer.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
   return !!debug && /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
 }
 export function motionModel(url:string,software=false) {
-  const key=(software?'cpu:':'gpu:')+url;
-  return cache.read(key, Effect.gen(function*() {
-    const [originalScene, {MeshoptSimplifier:opt}] = yield* Effect.all([
-      sceneModel(url), fromPromise(() => import('meshoptimizer/simplifier')),
-    ], {concurrency: 'unbounded'});
+  return Effect.flatMap(sceneModel(url), original => {
+    let versions = cache.get(original);
+    if (!versions) cache.set(original, versions = new SharedReads<boolean, Group>('success'));
+    return versions.read(software, simplify(original, software));
+  });
+}
+
+function simplify(originalScene: Group, software: boolean) {
+  return Effect.gen(function*() {
+    const {MeshoptSimplifier:opt} = yield* fromPromise(() => import('meshoptimizer/simplifier'));
     if(!opt.supported)return originalScene;
     yield* fromPromise(() => opt.ready);
     // Replacing geometry must never change the authoring scene or the other GPU mode.
@@ -66,7 +71,7 @@ export function motionModel(url:string,software=false) {
       }
     }
     return scene;
-  }));
+  });
 }
 
 const graphite=new Color('#737483');

@@ -1,4 +1,5 @@
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
+import {lifetime} from '@/core/lifetime';
 import {bytes, DownloadLibrary, downloads, type Asset} from '@/downloads/library';
 import type {FileStore} from '@/downloads/storage';
 
@@ -62,7 +63,7 @@ test('verified updates wait for all editors and never reuse a previous model at 
   expect(lib.readyFor(8)).toBe(true);
   expect(lib.readyFor(9)).toBe(false);
   const before = lib.cacheKey(model.url);
-  const leave = lib.pin(), second = lib.pin();
+  const leave = lifetime(lib.hold), second = lifetime(lib.hold);
   const next = [{...catalog[0], files:[{...other, url:model.url}]}];
   lib.accept(8, 'two', next);
   leave();
@@ -71,7 +72,7 @@ test('verified updates wait for all editors and never reuse a previous model at 
   expect(lib.asset(model.url)).toBe(model);
   expect(() => lib.accept(9, 'other user', catalog)).toThrow('账号已变化');
   second();
-  expect(lib.cacheKey(model.url)).not.toBe(before);
+  await vi.waitFor(() => expect(lib.cacheKey(model.url)).not.toBe(before));
   expect(lib.asset(model.url)?.sha256).toBe(other.sha256);
   expect(lib.packs).toBe(next);
   expect(transfer).not.toHaveBeenCalled();
@@ -81,7 +82,7 @@ test('a later manifest can cancel a staged update without replacing an active in
   const lib = new DownloadLibrary([], memory());
   lib.accept(8, 'one', catalog);
   await lib.start();
-  const release = lib.pin();
+  const release = lifetime(lib.hold);
   lib.accept(8, 'two', []);
   lib.accept(8, 'one', catalog);
   release();

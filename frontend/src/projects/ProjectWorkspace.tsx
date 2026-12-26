@@ -8,6 +8,7 @@ import * as Effect from 'effect/Effect';
 import {fromPromise} from '../core/tasks';
 import {afterTask, task} from '../core/preparation';
 import {useNotifications} from '../ui/notifications';
+import {downloads} from '../downloads/library';
 import {sceneSource, type SceneSource} from '../scene/scene-source';
 import {offlineEditor} from '../simulation/engine';
 import type {ProjectEditorProps} from './ProjectEditor';
@@ -28,6 +29,7 @@ type ProjectContent = {
   initial: SceneSource;
   browser: boolean;
 };
+const catalogVersion = task(downloads.hold);
 const editorModule = task(fromPromise(() => import('./ProjectEditor')));
 
 export default function ProjectWorkspace(props: Props) {
@@ -41,7 +43,7 @@ export default function ProjectWorkspace(props: Props) {
       const browser = !!editor.browserSimulation || id !== activeProjectId;
       const scene = sceneSource(id, browser && !offlineEditor, prefix);
       return {
-        content: afterTask([editorModule, scene], (module, initial) => Effect.succeed({
+        content: afterTask([catalogVersion, editorModule, scene], (_, module, initial) => Effect.succeed({
           Editor: module.default, initial, browser,
         })),
         ready: firstFrame,

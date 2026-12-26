@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {useEffect, useState} from 'react';
+import {downloads} from '@/downloads/library';
 import ProjectWorkspace from '@/projects/ProjectWorkspace';
 import type {ProjectEditorProps} from '@/projects/ProjectEditor';
 import {Notifications} from '@/ui/notifications';
@@ -51,6 +52,23 @@ test.each(['configured','running','stopped','failed'])('cards omit phase %s and 
   expect(card).toHaveTextContent(/^demo$/);
   expect(card.querySelector('.MuiChip-root')).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+test('a card holds the model index before navigation, until the editor exits', async () => {
+  const initial = downloads.packs;
+  const next = initial.slice();
+  downloads.accept(1, 'initial', initial);
+  const page = render(<Harness/>);
+  fireEvent.click(screen.getByRole('button',{name:'demo'}));
+  await screen.findByTestId('canvas-demo');
+  expect(open).not.toHaveBeenCalled();
+  downloads.accept(1, 'next', next);
+  expect(downloads.packs).toBe(initial);
+  await act(async () => { state.editor!.preparation!.onReady(); });
+  expect(open).toHaveBeenCalledOnce();
+  expect(downloads.packs).toBe(initial);
+  page.unmount();
+  await vi.waitFor(() => expect(downloads.packs).toBe(next));
 });
 
 test('waits for the first frame and reveals the same editor exactly once', async () => {

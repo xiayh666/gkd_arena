@@ -1,5 +1,3 @@
-import {downloads} from './downloads/library';
-import {lifetime, subscribe} from './core/lifetime';
 import {hosted,offlineMessage} from './downloads/peer';
 import {PeerDownloads, PeerStatus} from './downloads/PeerTransfer';
 import {AccountMenu} from './accounts/AccountMenu';
@@ -249,14 +247,9 @@ export default function App({loading, libraryError}:{loading?:ReactNode; library
     </CatalogError.Provider>
   </WorkspaceLoading.Provider>;
 }
-function CatalogLifetime() {
-  const {pathname} = useLocation();
-  const editing = /^\/(?:projects|robots|devices)\/[^/]+/.test(pathname) || pathname === '/experiments/obstacles';
+function CatalogNotice() {
   const error = useContext(CatalogError);
   const notify = useNotifications();
-  useLayoutEffect(() => {
-    if (editing && hosted) return lifetime(subscribe(downloads.pin));
-  }, [editing]);
   useEffect(() => {
     if (error) notify('资源清单更新失败，继续使用上次的版本。' + error, 'warning');
   }, [notify, error]);
@@ -270,7 +263,7 @@ function AppRoutes() {
   const pending=(page:Page)=>loading&&<DirectoryPage page={page} loading={loading}/>;
   return (
       <Notifications>
-        <CatalogLifetime/>
+        <CatalogNotice/>
         <PeerDownloads>
         <Routes>
           {workspace&&<Route path="/experiments/obstacles" element={pending("projects")||<Suspense fallback={<LaunchProgress done={5} label="正在加载避障实验"/>}><ObstacleExperiment/></Suspense>} />}

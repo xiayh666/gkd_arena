@@ -1,4 +1,6 @@
 import {binaries, initialExperiment, simulateExperiment} from './experiment';
+import {downloads} from '../downloads/library';
+import {useScoped} from '../ui/useScoped';
 import {observe} from '../core/tasks';
 import {useCommand} from '../ui/useCommand';
 import {DownloadGate} from '../downloads/DownloadGate';
@@ -64,6 +66,7 @@ function Evidence({loaded,cell,mode,focus}:{loaded:Loaded;cell:Cell|undefined;mo
  return <div ref={host} aria-label="候选三维证据" style={{width:'100%',height:'100%',minHeight:240}}/>;
 }
 export default function ObstacleExperiment(){
+ useScoped(() => downloads.hold, []);
  return <DownloadGate urls={binaries} subject="避障实验"><LocalExperiment/></DownloadGate>;
 }
 function LocalExperiment(){

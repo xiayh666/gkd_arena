@@ -1,6 +1,7 @@
 import * as Semaphore from 'effect/Semaphore';
 import * as Effect from 'effect/Effect';
 import {fromPromise, run, withDeadline} from '../core/tasks';
+import {subscribe} from '../core/lifetime';
 import {TaskSlot} from '../core/TaskSlot';
 import {withFileLock} from '../core/files';
 import {hosted,peer} from './peer';
@@ -128,16 +129,15 @@ export class DownloadLibrary {
     this.manifest.digest = digest;
     this.notify();
   }
-  pin = () => {
+  // One lease spans the preparation, first frame and mounted editor.
+  // Activation can start from a card before the address bar changes.
+  readonly hold = subscribe(() => {
     this.pins++;
-    let active = true;
     return () => {
-      if (!active) return;
-      active = false;
       this.pins--;
       this.applyStaged();
     };
-  };
+  });
 
   snapshot = () => this.revision;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
