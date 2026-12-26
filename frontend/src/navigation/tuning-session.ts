@@ -1,3 +1,4 @@
+import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as FiberHandle from 'effect/FiberHandle';
 import {latestWrites} from '../core/latestWrites';
@@ -33,7 +34,10 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
   let stored = load(options);
   let draft = tuningDraft(stored ?? mppiDefaults);
   let phase: Phase = '下次导航使用';
-  let edited = false, busy = false;
+  // A draft stays visible after a conflict. Each edit authorizes one commit,
+  // shared by the debounce and blur handlers, only for its original mission.
+  let edited = false, pending = false, busy = false;
+  let retired = yield* Deferred.make<void>();
   let sample: NavigationResult | null = null, token = '';
   let revision: MissionReceipt | undefined;
   let accepted: (MissionReceipt & {config: MppiConfig}) | undefined;
@@ -53,44 +57,56 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     }
   };
   const apply = yield* latestWrites(
-    ({config, identity}: {config: MppiConfig; identity: string}) => Effect.gen(function*() {
+    ({config, owner}: {config: MppiConfig; owner: Deferred.Deferred<void>}) => Effect.gen(function*() {
       const plan = sample?.available ? sample.snapshot?.planning : null;
-      if (identity !== token || !plan?.mission_id || !activeNavigationStates.has(plan.state)) return;
-      if (plan.config && same(plan.config, config)) return publish('已生效');
-      if (accepted && accepted.id === plan.mission_id &&
-          (plan.config_revision ?? 0) < accepted.config_revision && same(accepted.config, config))
-        return publish('等待规划器确认');
+      if (owner !== retired || !plan?.mission_id || !activeNavigationStates.has(plan.state)) return;
+      // A queued undo can match the old snapshot while the intervening write
+      // has already advanced the planner's revision.
+      if (accepted && accepted.id === plan.mission_id && (plan.config_revision ?? 0) < accepted.config_revision) {
+        if (same(accepted.config, config)) return publish('等待规划器确认');
+      } else if (plan.config && same(plan.config, config)) return publish('已生效');
       busy = true;
       publish('应用中');
-      const result = yield* options.submit(sample, {
+      const request = options.submit(sample, {
         enabled:true, route:plan.route, config, expected_mission_id:plan.mission_id,
         expected_config_revision: revision?.id === plan.mission_id
           ? revision.config_revision : plan.config_revision ?? 0,
       });
-      if (identity !== token) return;
+      const result = yield* Effect.raceFirst(request, Deferred.await(owner));
+      if (!result || owner !== retired) return;
       revision = result;
       accepted = {...result, config};
       busy = false;
-      publish(same(config, parseTuning(draft).config) ? '等待规划器确认' : '编辑中');
+      const echo = sample?.snapshot?.planning;
+      if (!same(config, parseTuning(draft).config)) return publish('编辑中');
+      publish(echo?.config && echo.config_revision === result.config_revision && same(echo.config, config)
+        ? '已生效' : '等待规划器确认');
     }),
     (error, request) => {
-      if (request.identity !== token) return;
+      if (request.owner !== retired) return;
       busy = false;
+      pending = false;
       delay(Effect.void);
       publish('应用失败');
       options.error(error.message || '参数更新失败');
     },
   );
 
+  function retireWrites() {
+    const previous = retired;
+    retired = Deferred.makeUnsafe<void>();
+    Deferred.doneUnsafe(previous, Effect.void);
+    delay(Effect.void);
+    pending = busy = false;
+    revision = accepted = undefined;
+  }
   function observe(value: NavigationResult | null) {
     sample = value;
     const plan = value?.available ? value.snapshot?.planning : null;
     const next = missionIdentity(value) + ':' + (plan?.mission_id ?? '');
     if (token !== next) {
       token = next;
-      delay(Effect.void);
-      busy = false;
-      revision = accepted = undefined;
+      retireWrites();
       publish(edited ? '编辑中' : '下次导航使用');
     }
     if (plan?.mission_id && (!edited || revision?.id !== plan.mission_id))
@@ -119,16 +135,17 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
   }
   function commit() {
     delay(Effect.void);
-    if (!edited) return;
+    if (!pending) return;
+    pending = false;
     const {config, errors} = parseTuning(draft);
     if (Object.keys(errors).length) return publish('参数有误');
     if (!save(config)) return;
     const plan = sample?.available ? sample.snapshot?.planning : null;
     if (!plan?.mission_id || !activeNavigationStates.has(plan.state)) return publish('下次导航使用');
-    apply({config, identity:token});
+    apply({config, owner:retired});
   }
   function change(key: MppiKey, value: string) {
-    edited = true;
+    edited = pending = true;
     draft = {...draft, [key]:value};
     const parsed = parseTuning(draft);
     delay(Effect.void);
@@ -142,13 +159,19 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     const plan = sample?.snapshot?.planning;
     if (!plan?.config || !plan.mission_id || !save(plan.config)) return;
     delay(Effect.void);
-    edited = false;
+    edited = pending = false;
     revision = {id:plan.mission_id, config_revision:plan.config_revision ?? 0};
     draft = tuningDraft(plan.config);
     publish('已生效');
   }
-  const reset = () => { edited = true; draft = tuningDraft(mppiDefaults); commit(); };
-  const markStarted = (reply: MissionReceipt) => { revision = reply; publish('等待规划器确认'); };
+  const reset = () => { edited = pending = true; draft = tuningDraft(mppiDefaults); commit(); };
+  const markStarted = (reply: MissionReceipt) => {
+    // A start receipt can arrive before polling has observed the new task.
+    retireWrites();
+    edited = false;
+    revision = reply;
+    publish('等待规划器确认');
+  };
   return {observe, change, commit, readRunning, reset, markStarted};
 });
 export type TuningSession = Effect.Success<ReturnType<typeof openTuning>>;
