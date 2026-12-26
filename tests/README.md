@@ -4,6 +4,7 @@
 
 | 自动检查 | 源码 | 用例位置 | GitHub Actions 作业 |
 | --- | --- | --- | --- |
+| 测试发现和结果汇总 | tests/python/run.py | tests/python/ci | frontend |
 | 前端规则、数据转换、传输和缓存 | frontend/src/业务目录 | frontend/tests/unit/同名目录 | frontend |
 | React 组件与 Hook | frontend/src/业务目录 | frontend/tests/components/同名目录 | frontend |
 | 多面板流程、路由和仿真会话 | frontend/src | frontend/tests/integration | frontend |
@@ -20,7 +21,7 @@
 - 前端使用 模块名.test.ts 或 组件名.test.tsx。源码导入以 @/ 开头，测试数据放在 frontend/tests/fixtures，DOM 公共配置放在 frontend/tests/setup。每个测试单独创建可变数据，结束时释放渲染树、定时器和全局替身。
 - Python 使用 test_模块名.py，放在 tests/python/套件名 的直接下级。每个工具套件独占一个 Python 进程，自动导入对应的 tools/套件名。CI 中空套件和缺少依赖导致的跳过都会报错。
 - Go 保留同包测试。会启动 Linux 子进程的 Agent 升级回退用例使用 integration 构建标签和临时目录。Rust 持久化用例连接 Actions 临时提供的 PostgreSQL。机器人运行时使用内存报文、匿名套接字、伪终端和临时网格测试，不接触实际设备。
-- tests/check_layout.py 在 CI 检查受版本控制的测试路径，避免文件放错目录后仍显示成功。
+- tests/python/ci 检查已提交的用例路径和汇总计数，避免文件放错目录后仍显示成功。
 
 ## 按范围定位失败
 
@@ -35,16 +36,19 @@
 | 工作空间集成 | npm --prefix frontend run test:integration |
 | Rust 运行时单元测试 | cargo test --locked -p arena-runtime -p arena-robot-runtime --lib |
 | Python 工具 | python3 tests/python/run.py tools |
+| Agent 安装器 | python3 tests/python/run.py agent |
+| 站点打包和部署 | python3 tests/python/run.py site |
+| 资源清单与下载器 | python3 tests/python/run.py resources |
 | 单独运行一个 Python 套件 | python3 tests/python/run.py robots |
 
-前端依赖由 frontend/package-lock.json 锁定。Python 工具依赖见 tools/preview/requirements.txt 和 tools/preview/requirements-cad.txt。安装、发布、资源套件分别用 agent、site、resources。资源作业把刚构建的 Resource Store 可执行文件路径传给 RESOURCE_STORE_BIN。
+前端依赖由 frontend/package-lock.json 锁定。Python 工具依赖见 tools/preview/requirements.txt 和 tools/preview/requirements-cad.txt。资源作业把刚构建的 Resource Store 可执行文件路径传给 RESOURCE_STORE_BIN。独立构建方法见 deploy/resources/README.md。Python 按测试方法统计通过数，一个方法内的不同子用例可以分别产生失败记录。
 
 ## 需要专用环境的检查
 
 frontend/tests/browser 按业务保存浏览器脚本。它们可能要求独立运行服务、场景数据或浏览器，有些会修改项目和启动场景。沿用原调用方的工作目录和隔离条件，不由 Vitest 扫描。截图、报告和资源生成工具放在 frontend/scripts。
 
-tests/private 保留与实测姿态和原始场地 STL 对照的两项检查。它们只读取已安装的数据，不随公开 CI 执行。对应算法在 tests/python/robots 和 tests/python/stage3 中使用合成输入验证。
+tests/private 保留与实测姿态和原始场地 STL 对照的两项检查。它们只读取已安装的数据，不随公开 CI 执行。对应算法在 tests/python/robots 和 tests/python/stage3 中使用合成输入验证。配齐两份资源后，可用 PYTHONPATH=tools/robots:tools/stage3 python3 -m unittest discover -s tests/private 单独比对。
 
-crates/arena-robot-runtime/src/visual_batches/tests.rs 中两项完整网格比对带有 ignore 标记，需要另行安装旧版 Heavy 或 Infantry 的网格。装好对应资源后，可用 cargo test --locked -p arena-robot-runtime --lib visual_batches -- --ignored 运行。arena-webots 的编译依赖 Webots SDK，未纳入无 SDK 的作业。
+crates/arena-robot-runtime/src/visual_batches/tests.rs 中两项完整网格比对带有 ignore 标记，需要另行安装旧版 Heavy 或 Infantry 的网格。装好对应资源后，可用 cargo test --locked -p arena-robot-runtime --lib visual_batches -- --ignored 运行。arena-runtime 的 installed_model_snapshots 还需要完整的前端模型资源。arena-webots 的编译依赖 Webots SDK，未纳入无 SDK 的作业。
 
 自动检查通过不能证明真实控制器已上电或机构已运动。

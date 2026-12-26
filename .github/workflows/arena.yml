@@ -36,9 +36,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Check test discovery paths
+      - name: Check test discovery and reporting
         working-directory: .
-        run: python3 tests/check_layout.py
+        run: python3 tests/python/run.py ci
       - run: npm ci --no-audit --no-fund
         id: dependencies
       - name: Unit tests

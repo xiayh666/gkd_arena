@@ -120,7 +120,7 @@ docker compose run --rm admin verify -all
 ```bash
 (cd services/resource-store/web && npm ci --no-audit --no-fund && npm run build)
 (cd services/resource-store && go test -race ./... && go build -o /tmp/resource-store .)
-RESOURCE_STORE_BIN=/tmp/resource-store python3 -B -m unittest discover -s deploy/resources
+RESOURCE_STORE_BIN=/tmp/resource-store python3 -B tests/python/run.py resources
 ```
 
 集成测试仅使用临时目录与回环地址，核对两份清单的文件覆盖、分类、模型名称和断点续传。独立前端的 Playwright 用法见 [Resource Store](../../services/resource-store/README.md)。
