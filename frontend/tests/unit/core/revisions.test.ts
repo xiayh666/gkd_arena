@@ -49,10 +49,13 @@ test('editing an older cached draft retains its base until an explicit rebase', 
   expect(m.storage.get()).toBeNull();
 });
 
-test('a late commit cannot erase another editor’s cache', async () => {
+test('a late commit cannot erase another editor’s cache or flush superseded edits', async () => {
   let finish!: (saved:Doc) => void;
-  const m = open(null, () => fromPromise(() => new Promise<Doc>(resolve => {finish=resolve;})));
+  const save = vi.fn(() => fromPromise(() => new Promise<Doc>(resolve => {finish=resolve;})));
+  const m = open(null, save, 1);
   m.editor.change({name:'leaving', weight:2});
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  m.editor.change({name:'queued', weight:3});
   m.close();
   expect(JSON.parse(m.storage.get()!)).toMatchObject({revision:'a', pause:'pending'});
   const other = JSON.stringify({revision:'a', value:{name:'other', weight:9}});
@@ -60,6 +63,7 @@ test('a late commit cannot erase another editor’s cache', async () => {
   finish({revision:'b', value:{name:'leaving', weight:2}});
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(m.storage.get()).toBe(other);
+  expect(save).toHaveBeenCalledOnce();
 });
 
 test('leaving preserves edits entered after submit and uses the confirmed revision exactly once', async () => {

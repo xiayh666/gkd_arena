@@ -25,3 +25,35 @@ test('same-key refresh keeps data but a change of identity hides it and aborts t
   unmount();
   expect(pending[2].signal.aborted).toBe(true);
 });
+
+test('a confirmed mutation wins over a pending refresh and over late replies', async () => {
+  const waiting: {signal: AbortSignal; resolve: (value: string[]) => void}[] = [];
+  const {result} = renderHook(() => useQuery('variants', () => fromPromise(signal =>
+    new Promise<string[]>(resolve => waiting.push({signal, resolve})))));
+  await act(async () => { waiting[0].resolve(['a']); });
+  await waitFor(() => expect(result.current.data).toEqual(['a']));
+  const update = result.current.update;
+  act(() => result.current.reload());
+  expect(result.current.status).toBe('pending');
+  act(() => update(values => [...values, 'b']));
+  expect(waiting[1].signal.aborted).toBe(true);
+  await act(async () => { waiting[1].resolve(['a']); });
+  expect(result.current).toMatchObject({status:'success', data:['a','b']});
+});
+
+test('an old mutation cannot affect a new reader even when returning to the same key', () => {
+  const reads: string[] = [];
+  const {result, rerender} = renderHook(({key}) => useQuery(key, () => {
+    reads.push(key);
+    return Effect.succeed([key]);
+  }), {initialProps:{key:'one'}});
+  const old = result.current;
+  rerender({key:'two'});
+  rerender({key:'one'});
+  act(() => {
+    old.update(values => [...values, 'unexpected']);
+    old.reload();
+  });
+  expect(result.current.data).toEqual(['one']);
+  expect(reads).toEqual(['one','two','one']);
+});

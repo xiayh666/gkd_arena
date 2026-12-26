@@ -9,27 +9,72 @@ import {resourceTask} from '../downloads/resources';
 
 const id = S.NonEmptyString;
 const names = list(S.String);
-const program = S.Struct({
+const programFields = {
+  native_launch: S.optional(S.Struct({
+    executable: S.String, configuration: S.NullOr(S.String), arguments: names,
+  })),
+  files: S.optional(S.NullOr(list(S.Struct({source:S.String, target:S.String})))),
   id, purpose: S.Literals(['control', 'vision', 'navigation', 'other']),
   execution: S.Union([
     S.Struct({kind: S.Literal('native')}),
     S.Struct({kind: S.Literal('docker_image'), image: S.String}),
   ]),
   command: S.NullOr(names), interfaces: names, depends_on: names, critical: S.Boolean,
+  ready_file: S.NullOr(S.String),
+};
+const programSchema = (number: typeof S.Finite | typeof S.Int) => S.Struct({
+  ...programFields, startup_timeout_ms:number,
   restart: S.Union([
     S.Struct({mode: S.Literal('never')}),
-    S.Struct({mode: S.Literal('on_failure'), max_retries: S.Int, backoff_ms: S.Int}),
+    S.Struct({mode: S.Literal('on_failure'), max_retries:number, backoff_ms:number}),
   ]),
-  ready_file: S.NullOr(S.String), startup_timeout_ms: S.Int,
 }) satisfies S.Schema<ProgramSpec>;
+const program = programSchema(S.Int);
 const programDocument = S.Struct({revision: id, programs: list(program)});
 const programsResponse = contract<ProgramDocument>(programDocument, '程序配置响应无效');
-export const isProgramDraft = S.is(programDocument);
+// Intermediate numeric input may still need correction. Keep it in the
+// draft until programValidation permits a complete integer-valued write.
+export const isProgramDraft = S.is(S.Struct({revision:id, programs:list(programSchema(S.Finite))}));
 
 const labels = S.Record(S.String, S.String);
+const interfaces = S.Struct({
+  can: list(S.Struct({name:S.String, bitrate:S.Finite})),
+  serial: list(S.Struct({
+    name:S.String, baud_rate:S.Finite, data_bits:S.Finite, stop_bits:S.Finite,
+    parity:S.Literals(['none','even','odd']),
+  })),
+  network: list(S.Struct({
+    name:S.String, protocol:S.Literals(['tcp','udp']), address:S.Literals(['127.0.0.1','::1']), port:S.Finite,
+  })),
+  components:S.Record(S.String, S.Struct({interface:S.String, address:S.optional(S.Finite)})),
+  programs:S.Record(S.String, names),
+});
+const mount = S.Struct({
+  parent:S.String, translation_m:S.mutable(S.Tuple([S.Finite,S.Finite,S.Finite])),
+  rotation:S.mutable(S.Tuple([S.Finite,S.Finite,S.Finite,S.Finite])),
+});
+const component = S.Struct({
+  name:S.String, kind:S.Literals(['component','appearance']),
+  component_type:S.optional(S.Literals(['custom','camera','lidar','video','motor'])),
+  description:S.optional(S.String), model:S.optional(S.String),
+  motor:S.optional(S.NullOr(S.Struct({
+    name:S.String, model:S.String, bus:S.String, id:S.Finite, joint:S.String,
+    ratio:S.Finite, direction:S.Finite, encoder_offset_rad:S.Finite,
+  }))),
+  camera:S.optional(S.Struct({
+    enabled:S.optional(S.Boolean), mount:S.optional(mount), width:S.Finite, height:S.Finite, fps:S.Finite, fov_deg:S.Finite,
+  })),
+  video:S.optional(S.Struct({codec:S.Literals(['h264','h265']), bitrate_mbps:S.Finite})),
+  lidar:S.optional(S.Struct({
+    enabled:S.Boolean, housing:S.optional(S.Boolean), bracket:S.optional(S.Boolean), mount,
+    horizontal_resolution:S.Finite, vertical_resolution:S.Finite, max_range_m:S.Finite,
+  })),
+});
 const variantSpec = S.Struct({
   name: S.String, colors: labels, motors: labels, parts: S.optional(S.Record(S.String, names)),
   programs: S.optional(list(program)), device_models: S.optional(list(deviceModel)),
+  interfaces: S.optional(interfaces), component_names:S.optional(labels), removed_components:S.optional(names),
+  mesh_colors:S.optional(labels), entries:S.optional(S.Record(S.String, component)),
 }) satisfies S.Schema<RobotVariantSpec>;
 export const isVariantDraft = S.is(S.Struct({revision: id, spec: variantSpec}));
 const visual = S.Struct({

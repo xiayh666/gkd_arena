@@ -1,0 +1,48 @@
+import * as Effect from 'effect/Effect';
+import {expect, test} from 'vitest';
+import {WorkspaceTransport} from '@/core/http';
+import {run} from '@/core/tasks';
+import {isProgramDraft, isVariantDraft, programRepository, variantRepository} from '@/robots/repository';
+
+const program = {
+  id:'control', purpose:'control', execution:{kind:'native'}, command:null, interfaces:[], depends_on:[],
+  critical:true, restart:{mode:'never'}, ready_file:null, startup_timeout_ms:3000,
+  native_launch:{executable:'/opt/control', configuration:null, arguments:['--example']},
+};
+const doc = (changes: object) => ({revision:'a', programs:[{...program, ...changes}]});
+const read = (body: unknown) => run(Effect.provideService(programRepository('x').read,
+  WorkspaceTransport, {send:async () => Response.json(body)}));
+
+test('a restored program has complete launch options and valid file mappings', async () => {
+  const valid = doc({files:[{source:'/data/x', target:'/work/x'}]});
+  expect(isProgramDraft(valid)).toBe(true);
+  await expect(read(valid)).resolves.toEqual(valid);
+  for (const invalid of [doc({native_launch:{executable:'/opt/control', configuration:null}}),
+    doc({files:[{source:'/data/x', target:null}]})]) {
+    expect(isProgramDraft(invalid)).toBe(false);
+    await expect(read(invalid)).rejects.toMatchObject({_tag:'InvalidResponse'});
+  }
+});
+
+test('unfinished numeric input may be recovered locally but cannot be accepted as a server revision', async () => {
+  const unfinished = doc({startup_timeout_ms:1.5});
+  expect(isProgramDraft(unfinished)).toBe(true);
+  await expect(read(unfinished)).rejects.toMatchObject({_tag:'InvalidResponse'});
+});
+
+test('assembly reads retain extensions and reject unsafe nested interface and component records', async () => {
+  const spec = {name:'custom', colors:{}, motors:{},
+    entries:{bracket:{name:'bracket', kind:'component', extension:42}},
+    interfaces:{can:[], serial:[], network:[], programs:{}, components:{}}};
+  const variant = {id:'custom', prototype:'custom.proto', visual:null, revision:'a', spec};
+  const load = (value: unknown) => run(Effect.provideService(variantRepository('x').read,
+    WorkspaceTransport, {send:async () => Response.json([value])}));
+  expect(isVariantDraft(variant)).toBe(true);
+  await expect(load(variant)).resolves.toEqual([variant]);
+  for (const malformed of [{entries:{bad:null}}, {interfaces:{...spec.interfaces, can:null}},
+    {entries:{camera:{name:'camera',kind:'component',camera:{mount:null}}}}]) {
+    const invalid = {...variant, spec:{...spec, ...malformed}};
+    expect(isVariantDraft(invalid)).toBe(false);
+    await expect(load(invalid)).rejects.toMatchObject({_tag:'InvalidResponse'});
+  }
+});

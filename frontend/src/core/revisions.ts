@@ -183,7 +183,14 @@ export function openRevision<D extends Versioned, A>(
 
     yield* Effect.addFinalizer(() => Effect.sync(() => {
       live = false;
-      writer.leave(() => { if (edited) flush(); });
+      writer.leave(() => {
+        if (!edited) return;
+        // A different editor can take over this draft while a write is in
+        // flight. The receipt must not authorize our queued edits over it.
+        try { if (storage.get() !== stored) return; }
+        catch { /* Saving still works without a browser store. */ }
+        flush();
+      });
     }));
     report();
     schedule();
