@@ -1,3 +1,5 @@
+import {fromPromise, observe} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import {useEffect, useState, type ReactNode} from 'react';
 import {
   Alert, Box, Button, Chip, Collapse, Dialog, DialogActions, DialogContent, DialogTitle,
@@ -83,21 +85,25 @@ export function DownloadCenter({navigation, openServer, switcher}: {navigation: 
   const [persistent, setPersistent] = useState(false);
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState('');
-  useEffect(()=>{
-    void navigator.storage?.persisted?.().then(setPersistent).catch(()=>{});
+  const persistence = useTaskSlot();
+  const removal = useTaskSlot();
+  useEffect(() => {
+    if (navigator.storage?.persisted) return observe(fromPromise(() => navigator.storage.persisted()), {
+      success: setPersistent, failure: () => {},
+    });
   }, []);
-  const keep = async () => {
-    try {
-      const granted = await navigator.storage.persist();
+  const keep = () => persistence.start(fromPromise(() => navigator.storage.persist()), {
+    success(granted) {
       setPersistent(granted);
       if (!granted) setNotice('浏览器未授予持久存储权限，磁盘空间不足时可能清理本机资源。');
-    } catch { setNotice('当前浏览器无法申请持久存储。'); }
-  };
-  const remove = async () => {
-    try { await library.remove(removing); setProblem(''); }
-    catch { setProblem('移除失败，请检查浏览器存储设置。'); }
-    setRemoving([]);
-  };
+    },
+    failure: () => setNotice('当前浏览器无法申请持久存储。'),
+  });
+  const remove = () => removal.start(fromPromise(() => library.remove(removing)), {
+    success: () => setProblem(''),
+    failure: () => setProblem('移除失败，请检查浏览器存储设置。'),
+    settled: () => setRemoving([]),
+  });
   const all = unique(library.packs.flatMap(pack=>pack.files));
   const present = all.filter(file=>itemStatus(file).installed);
   const active = all.filter(file=>itemStatus(file).running);

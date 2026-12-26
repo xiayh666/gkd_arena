@@ -1,0 +1,33 @@
+import * as Effect from 'effect/Effect';
+import {expect, test, vi} from 'vitest';
+import {SharedReads} from '@/core/files';
+import {transaction} from '@/core/indexeddb';
+import {fromPromise, run} from '@/core/tasks';
+
+test('the last departing reader cancels a shared source and the next read starts fresh', async () => {
+  const shared = new SharedReads<string, number>();
+  const aborted = vi.fn();
+  const read = vi.fn((signal: AbortSignal) => new Promise<number>(() => {
+    signal.addEventListener('abort', aborted);
+  }));
+  const a = new AbortController(), b = new AbortController();
+  const first = run(shared.read('a', fromPromise(read)), a.signal);
+  const second = run(shared.read('a', fromPromise(read)), b.signal);
+  expect(read).toHaveBeenCalledOnce();
+  a.abort();
+  await expect(first).rejects.toMatchObject({name:'AbortError'});
+  expect(aborted).not.toHaveBeenCalled();
+  b.abort();
+  await expect(second).rejects.toMatchObject({name:'AbortError'});
+  expect(aborted).toHaveBeenCalledOnce();
+  await expect(run(shared.read('a', Effect.succeed(42)))).resolves.toBe(42);
+});
+
+test('a transaction that rolls back after a successful request is still a failure', async () => {
+  const tx = {objectStore: vi.fn(), onabort: () => {}, error: new DOMException('full', 'QuotaExceededError')};
+  const db = {transaction: () => tx} as unknown as IDBDatabase;
+  const action = () => ({result: 'ok'} as IDBRequest<string>);
+  const result = run(transaction(db, 'files', 'readwrite', action, error => error!));
+  tx.onabort();
+  await expect(result).rejects.toMatchObject({name:'QuotaExceededError'});
+});

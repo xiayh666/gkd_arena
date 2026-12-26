@@ -1,3 +1,8 @@
+import * as Semaphore from 'effect/Semaphore';
+import * as Effect from 'effect/Effect';
+import {fromPromise, run} from '../core/tasks';
+import {TaskSlot} from '../core/TaskSlot';
+import {withFileLock} from '../core/files';
 import {hosted,peer} from './peer';
 import { BrowserFiles, type FileStore } from './storage';
 
@@ -74,11 +79,11 @@ async function digest(data: ArrayBuffer) {
 export class DownloadLibrary {
   private index = new Map<string, Asset>();
   private listeners = new Set<() => void>();
-  private queue = new Map<string, Asset>();
-  private current?: {hash: string; controller: AbortController};
+  private readonly queue = Semaphore.makeUnsafe(1);
+  private readonly transfers = new Map<string, AbortController>();
   private channel?: BroadcastChannel;
   private revision = 0;
-  private refreshId = 0;
+  private readonly inventory = new TaskSlot();
   previewCache: FileStore = new BrowserFiles('arena-card-models');
   enabled = false;
   checking = true;
@@ -128,17 +133,14 @@ export class DownloadLibrary {
   }
 
   async refresh() {
-    const id = ++this.refreshId;
-    try {
-      const hashes = await this.files.keys();
-      if (id !== this.refreshId) return;
-      this.installed = new Set(hashes);
-      this.error = '';
-    } catch {
-      if (id === this.refreshId) this.error = '无法打开本机资源库，请允许网站存储数据后重试';
-    } finally {
-      if (id === this.refreshId) { this.checking = false; this.notify(); }
-    }
+    await this.inventory.start(fromPromise(() => this.files.keys()), {
+      success: hashes => {
+        this.installed = new Set(hashes);
+        this.error = '';
+      },
+      failure: () => { this.error = '无法打开本机资源库，请允许网站存储数据后重试'; },
+      settled: () => { this.checking = false; this.notify(); },
+    }, 'latest');
   }
 
   asset(url: string) {
@@ -157,98 +159,109 @@ export class DownloadLibrary {
   enqueue(items: Asset[]) {
     for (const file of this.missing(items)) {
       const hash = file.sha256;
-      if ((this.current?.hash === hash && !this.current.controller.signal.aborted) || this.queue.has(hash)) continue;
-      this.queue.set(hash, file);
+      if (this.transfers.has(hash)) continue;
+      const controller = new AbortController();
+      this.transfers.set(hash, controller);
       this.jobs.set(hash, {state: 'queued', done: 0});
+      const work = this.queue.withPermits(1)(this.install(file, controller.signal));
+      void run(work, controller.signal).then(() => {
+        if (controller.signal.aborted) return;
+        this.installed.add(hash);
+        this.jobs.delete(hash);
+        this.channel?.postMessage('changed');
+      }, error => {
+        if (!controller.signal.aborted)
+          this.jobs.set(hash, {state:'failed', done:0, error: failure(error)});
+      }).finally(() => {
+        if (this.transfers.get(hash) === controller) this.transfers.delete(hash);
+        this.notify();
+      });
     }
     this.notify();
-    void this.next();
   }
 
   cancel(items: Asset[]) {
+    // Remove waiters first so interrupting the holder cannot start the next
+    // canceled download while the batch is still being processed.
+    const controllers: AbortController[] = [];
     for (const {sha256} of items) {
-      this.queue.delete(sha256);
-      if (this.current?.hash === sha256) this.current.controller.abort();
+      const active = this.transfers.get(sha256);
+      if (active) controllers.push(active);
+      this.transfers.delete(sha256);
       this.jobs.delete(sha256);
     }
+    controllers.reverse().forEach(controller => controller.abort());
     this.notify();
   }
 
-  private async next() {
-    if (this.current || !this.queue.size) return;
-    const file = this.queue.values().next().value!;
+  private install(file: Asset, signal: AbortSignal) {
     const hash = file.sha256;
-    this.queue.delete(hash);
-    const controller = new AbortController();
-    this.current = {hash, controller};
-    const signal = controller.signal;
-    const run = async () => {
-      signal.throwIfAborted();
-      const existing = await this.files.get(hash);
+    const {files, download, jobs} = this;
+    const notify = () => this.notify();
+    return withFileLock('arena-preview-' + hash, Effect.gen(function*() {
+      const existing = yield* fromPromise(() => files.get(hash));
       if (existing?.size === file.size) return;
-      signal.throwIfAborted();
-      let last = 0, sample = performance.now(), previous=0,speed=0;
+      let last = 0, sample = performance.now(), previous = 0, speed = 0;
       const progress = (done: number) => {
-        signal.throwIfAborted();
-        if (done && done < file.size && performance.now() - last < 80) return;
+        if (signal.aborted || (done && done < file.size && performance.now() - last < 80)) return;
         last = performance.now();
-        if(done && last-sample>=350){
-          speed=Math.round((done-previous)*1000/(last-sample));
-          sample=last;
-          previous=done;
+        if (done && last - sample >= 350) {
+          speed = Math.round((done - previous) * 1000 / (last - sample));
+          sample = last;
+          previous = done;
         }
-        this.jobs.set(hash, {state: 'downloading', done, speed});
-        this.notify();
+        jobs.set(hash, {state: 'downloading', done, speed});
+        notify();
       };
       progress(0);
-      const data = await this.download(file, signal, progress);
-      signal.throwIfAborted();
-      this.jobs.set(hash, {state: 'verifying', done: file.size});
-      this.notify();
-      if (data.byteLength !== file.size || (!hosted && await digest(data) !== hash))
-        throw Error('文件校验失败，请核对资源版本后重试');
-      signal.throwIfAborted();
-      await this.files.put(hash, new Blob([data]));
-    };
-    try {
-      if (navigator.locks) await navigator.locks.request('arena-preview-' + hash, {signal}, run);
-      else await run();
-      this.installed.add(hash);
-      this.jobs.delete(hash);
-      this.channel?.postMessage('changed');
-    } catch (error) {
-      if (!signal.aborted) this.jobs.set(hash, {state: 'failed', done: 0, error: failure(error)});
-    } finally {
-      this.current = undefined;
-      this.notify();
-      void this.next();
-    }
+      const data = yield* fromPromise(abort => download(file, abort, progress));
+      jobs.set(hash, {state: 'verifying', done: file.size});
+      notify();
+      if (data.byteLength !== file.size || (!hosted && (yield* fromPromise(() => digest(data))) !== hash))
+        return yield* Effect.fail(Error('文件校验失败，请核对资源版本后重试'));
+      // Once a transaction starts, wait for commit or rollback before unlocking.
+      yield* Effect.uninterruptible(fromPromise(() => files.put(hash, new Blob([data]))));
+    }));
   }
 
-  async remove(items: Asset[]) {
+  remove(items: Asset[]) {
     const hashes = unique(items).map(item => item.sha256);
-    await this.files.remove(hashes);
-    hashes.forEach(hash => this.installed.delete(hash));
-    this.channel?.postMessage('changed');
-    this.notify();
+    return run(Effect.map(fromPromise(() => this.files.remove(hashes)), () => {
+      hashes.forEach(hash => this.installed.delete(hash));
+      this.channel?.postMessage('changed');
+      this.notify();
+    }));
   }
 
-  async read(file: Asset) {
-    const data = await this.files.get(file.sha256);
-    if (data?.size === file.size) return data.arrayBuffer();
-    this.installed.delete(file.sha256);
-    this.notify();
-    throw Error('本机缺少该资源，请从下载中心补齐');
+  read(file: Asset) {
+    return run(Effect.flatMap(fromPromise(() => this.files.get(file.sha256)), data => {
+      if (data?.size === file.size) return fromPromise(() => data.arrayBuffer());
+      this.installed.delete(file.sha256);
+      this.notify();
+      return Effect.fail(Error('本机缺少该资源，请从下载中心补齐'));
+    }));
   }
 }
 
 export const downloads = new DownloadLibrary(__ARENA_FILE_CATALOG__, new BrowserFiles());
 
 // Never bypass consent by falling back to the network for a managed binary.
-export async function loadBinary<T>(
-  url: string, read: (data: ArrayBuffer) => Promise<T> | T, direct: () => Promise<T>,
+export function binaryTask<T>(
+  url: string, read: (data: ArrayBuffer) => Promise<T> | T, direct: (signal: AbortSignal) => Promise<T>,
+) {
+  return Effect.suspend(() => {
+    const item = downloads.asset(url);
+    if (!item && !hosted) return fromPromise(direct);
+    const data = item
+      ? fromPromise(() => downloads.read(item))
+      : fromPromise(signal => peer.buffer(localPath(url), {signal}));
+    return Effect.flatMap(data, bytes => fromPromise(() => Promise.resolve(read(bytes))));
+  });
+}
+
+export function loadBinary<T>(
+  url: string, read: (data: ArrayBuffer) => Promise<T> | T, direct: (signal: AbortSignal) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
-  const item = downloads.asset(url);
-  if (item) return read(await downloads.read(item));
-  return hosted ? read(await peer.buffer(localPath(url))) : direct();
+  return run(binaryTask(url, read, direct), signal);
 }

@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {fromPromise, observe} from '../core/tasks';
 import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import {
   Alert,
@@ -89,30 +91,25 @@ function useCatalog<T>(url: string) {
     [loading, setLoading] = useState(true),
     [round, setRound] = useState(0);
   useEffect(() => {
-    const controller = new AbortController();
     setLoading(true);
-    const timer = setTimeout(
-      async () => {
-        try {
-          const result = await peer.json<Page<T>>(url, { signal: controller.signal });
-          if (!Array.isArray(result.items) || !result.facets) throw Error('资源目录格式不正确');
-          if (!controller.signal.aborted) {
-            setData(result);
-            setError('');
-          }
-        } catch (e) {
-          if (!controller.signal.aborted)
-            setError(e instanceof Error && e.name === 'Error' ? e.message : '资源库连接失败，请检查网络');
-        } finally {
-          if (!controller.signal.aborted) setLoading(false);
-        }
+    const read = Effect.gen(function*() {
+      if (url.includes('q=')) yield* Effect.sleep(240);
+      const result = yield* fromPromise(signal => peer.json<Page<T>>(url, {signal}));
+      if (!Array.isArray(result.items) || !result.facets)
+        return yield* Effect.fail(Error('资源目录格式不正确'));
+      return result;
+    });
+    return observe(read, {
+      success(result) {
+        setData(result);
+        setError('');
+        setLoading(false);
       },
-      url.includes('q=') ? 240 : 0,
-    );
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
+      failure(error) {
+        setError(error.name === 'Error' ? error.message : '资源库连接失败，请检查网络');
+        setLoading(false);
+      },
+    });
   }, [url, round]);
   return { data, loading, error, reload: () => setRound((n) => n + 1) };
 }

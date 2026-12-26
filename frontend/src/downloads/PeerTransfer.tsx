@@ -1,9 +1,10 @@
+import * as Effect from 'effect/Effect';
+import {fromPromise} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -41,20 +42,20 @@ export function PeerStatus() {
     failed: '连接中断，点击重试',
   }[state];
   const Icon = state === 'connected' ? Cable : state === 'failed' ? Unplug : PlugZap;
-  async function connect() {
-    if(checking)return;
+  const connection = useTaskSlot();
+  function connect() {
+    if (connection.busy) return;
     setChecking(true);
-    try {
-      if (site) await peer.retryDirect();
-      else await peer.connect();
-      if (peer.viaSite()) await peer.json('/previews', { limit: 2 * 1024 * 1024 });
-      await retryCovers();
-      notify(peer.viaSite() ? '已通过网站连接' : peer.viaTailscale() ? '已连接一体机 · Tailscale' : '已直连一体机', 'success');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : offlineMessage, 'warning');
-    } finally {
-      setChecking(false);
-    }
+    const test = Effect.gen(function*() {
+      yield* fromPromise(() => site ? peer.retryDirect() : peer.connect());
+      if (peer.viaSite()) yield* fromPromise(signal => peer.json('/previews', {limit: 2 * 1024 * 1024, signal}));
+      yield* fromPromise(retryCovers);
+    });
+    return connection.start(test, {
+      success: () => notify(peer.viaSite() ? '已通过网站连接' : peer.viaTailscale() ? '已连接一体机 · Tailscale' : '已直连一体机', 'success'),
+      failure: error => notify(error.message || offlineMessage, 'warning'),
+      settled: () => setChecking(false),
+    });
   }
   return (
     <Tooltip title={text} placement="right">
@@ -133,44 +134,30 @@ async function save(file: SaveRequest, signal: AbortSignal, progress: (bytes: nu
 }
 
 export function PeerDownloads({ children }: { children: ReactNode }) {
-  const active = useRef<AbortController>();
+  const transfer = useTaskSlot();
   const [job, setJob] = useState<SaveJob>();
   const notify = useNotifications();
-  useEffect(() => () => active.current?.abort(), []);
-  const start = useCallback(
-    (file: SaveRequest) => {
-      active.current?.abort();
-      const controller = new AbortController();
-      const signal = controller.signal;
-      active.current = controller;
-      setJob({ file, done: 0, speed: 0 });
-      let at = performance.now(),
-        last = 0;
-      void save(file, signal, (done) => {
-        const now = performance.now();
-        if (signal.aborted || (last > 0 && done > 0 && now - at < 250)) return;
-        const speed = last > 0 && done >= last ? Math.round(((done - last) * 1000) / (now - at)) : 0;
-        at = now;
-        last = done;
-        setJob({ file, done, speed });
-      })
-        .then(() => {
-          if (signal.aborted) return;
-          setJob(undefined);
-          notify(file.name + ' 已校验，正在保存', 'success');
-        })
-        .catch((e) => {
-          if (!signal.aborted)
-            setJob({ file, done: 0, speed: 0, error: e instanceof Error ? e.message : '下载失败，请重试' });
-        })
-        .finally(() => {
-          if (active.current === controller) active.current = undefined;
-        });
-    },
-    [notify],
-  );
+  const start = useCallback((file: SaveRequest) => {
+    setJob({file, done: 0, speed: 0});
+    let at = performance.now(), last = 0;
+    const download = fromPromise(signal => save(file, signal, done => {
+      const now = performance.now();
+      if (signal.aborted || (last > 0 && done > 0 && now - at < 250)) return;
+      const speed = last > 0 && done >= last ? Math.round(((done - last) * 1000) / (now - at)) : 0;
+      at = now;
+      last = done;
+      setJob({file, done, speed});
+    }));
+    void transfer.start(download, {
+      success() {
+        setJob(undefined);
+        notify(file.name + ' 已校验，正在保存', 'success');
+      },
+      failure: error => setJob({file, done: 0, speed: 0, error: error.message}),
+    }, 'latest');
+  }, [notify, transfer]);
   const cancel = () => {
-    active.current?.abort();
+    transfer.cancel();
     setJob(undefined);
   };
   const percent = job ? Math.min(99, Math.floor((100 * job.done) / Math.max(1, job.file.size))) : 0;

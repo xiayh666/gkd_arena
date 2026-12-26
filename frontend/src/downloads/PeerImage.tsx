@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {attempt, fromPromise, observe} from '../core/tasks';
 import { useEffect, useState } from 'react';
 import {
   Box,
@@ -20,28 +22,19 @@ function Image({ url, name, compact = false }: { url: string; name: string; comp
   const [round, setRound] = useState(0);
   useEffect(() => {
     if (!hosted) return;
-    const ctl = new AbortController();
-    let object = '';
     setError('');
     setSrc('');
-    void peer
-      .buffer(url, { signal: ctl.signal, limit: 16 * 1024 * 1024 })
-      .then((data) => {
-        if (ctl.signal.aborted) return;
-        object = URL.createObjectURL(
-          new Blob([data], {
-            type: url.endsWith('.png') ? 'image/png' : url.endsWith('.webp') ? 'image/webp' : 'image/jpeg',
-          }),
-        );
-        setSrc(object);
-      })
-      .catch((e) => {
-        if (!ctl.signal.aborted) setError(e.message);
-      });
-    return () => {
-      ctl.abort();
-      if (object) URL.revokeObjectURL(object);
-    };
+    const image = Effect.scoped(Effect.gen(function*() {
+      const data = yield* fromPromise(signal => peer.buffer(url, {signal, limit: 16 * 1024 * 1024}));
+      const type = url.endsWith('.png') ? 'image/png' : url.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+      const object = yield* Effect.acquireRelease(
+        attempt(() => URL.createObjectURL(new Blob([data], {type}))),
+        href => Effect.sync(() => URL.revokeObjectURL(href)),
+      );
+      setSrc(object);
+      yield* Effect.never;
+    }));
+    return observe(image, {success: () => {}, failure: error => setError(error.message)});
   }, [url, round]);
   return (
     <>

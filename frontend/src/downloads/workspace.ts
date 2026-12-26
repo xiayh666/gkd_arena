@@ -1,6 +1,8 @@
+import * as Effect from 'effect/Effect';
+import {fromPromise, run} from '../core/tasks';
 import {isSimulationPath} from '../desktop/desktop-webots';
 import { isClosed, isOpen, SiteConnection, type Link, type OrderedChannel } from './siteChannel';
-import { hosted, peer, ConnectionLost, opened, abortable } from './peer';
+import { hosted, peer, ConnectionLost, opened } from './peer';
 
 type Receiver = {
   status?: number;
@@ -141,24 +143,21 @@ export async function workspaceResponse(path: string, options: RequestInit = {})
   // Local control is never forwarded to the appliance, including on failure.
   const apiPath = path.slice('/api/v1/'.length);
   if (isSimulationPath(apiPath)) throw Error('当前场景没有绑定浏览器仿真。');
-  const signal = options.signal ?? AbortSignal.timeout(20000);
-  signal.throwIfAborted();
-  const run = async (pc: Link) => {
-    signal.throwIfAborted();
+  const connect = fromPromise(() => peer.connect());
+  const send = (pc: Link) => Effect.gen(function*() {
     if (!current || current.pc !== pc || current.closed) current = new WorkspaceChannel(pc);
     const api = current;
-    await abortable(api.ready, signal);
-    const done=method!=='GET'&&pc instanceof SiteConnection ? pc.hold() : undefined;
-    try {return await api.send(path, method, data, signal);} finally {done?.();}
-  };
-  const pc = await abortable(peer.connect(), signal);
-  try {
-    return await run(pc);
-  } catch (error) {
-    signal.throwIfAborted();
-    if (!(error instanceof ConnectionLost) || method !== 'GET' || pc.connectionState==='connected'&&!peer.viaSite()) throw error;
-    const next = await abortable(peer.connect(), signal);
-    if (next === pc) throw error;
-    return run(next);
-  }
+    yield* fromPromise(() => api.ready);
+    const request = fromPromise(signal => api.send(path, method, data, signal));
+    if (method === 'GET' || !(pc instanceof SiteConnection)) return yield* request;
+    return yield* Effect.acquireUseRelease(
+      Effect.sync(() => pc.hold()), () => request, release => Effect.sync(release),
+    );
+  });
+  const program = Effect.flatMap(connect, pc => Effect.catch(send(pc), error => {
+    if (!(error instanceof ConnectionLost) || method !== 'GET' ||
+        (pc.connectionState === 'connected' && !peer.viaSite())) return Effect.fail(error);
+    return Effect.flatMap(connect, next => next === pc ? Effect.fail(error) : send(next));
+  }));
+  return run(program, options.signal ?? AbortSignal.timeout(20000));
 }

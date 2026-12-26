@@ -1,3 +1,6 @@
+import * as Effect from 'effect/Effect';
+import {fromPromise, observe} from '../core/tasks';
+import {useTaskSlot} from '../ui/useTaskSlot';
 import {canDownload,useAccount} from "../accounts/account";
 import {ResourceLibrary} from "../accounts/ResourceLibrary";
 import {Tab,Tabs} from "@mui/material";
@@ -55,34 +58,43 @@ function ServerResources({navigation,back}:{navigation:ReactNode;back:()=>void})
   const [query,setQuery]=useState("");
   const [refresh,setRefresh]=useState(0);
   const [posting,setPosting]=useState(false);
-  useEffect(()=>{
-    const controller=new AbortController();
-    let timer:number;
-    async function load(){
-      try{
-        const response=await fetch(endpoint,{signal:controller.signal});
-        if(!response.ok) throw new Error();
-        const data:Catalog=await response.json();
-        if(!Array.isArray(data.packages)) throw new Error();
+  const installation = useTaskSlot();
+  useEffect(() => {
+    const status = Effect.gen(function*() {
+      while (true) {
+        const data = yield* fromPromise(async signal => {
+          const response = await fetch(endpoint, {signal});
+          if (!response.ok) throw Error('资源服务不可用');
+          const catalog: Catalog = await response.json();
+          if (!Array.isArray(catalog.packages)) throw Error('资源清单格式无效');
+          return catalog;
+        });
         setCatalog(data);
-        setError("");
-        if(data.packages.some(busy))timer=window.setTimeout(load,900);
-      }catch{
-        if(!controller.signal.aborted)setError("无法连接仿真主机的资源服务，请检查 resources 服务后刷新。");
+        setError('');
+        if (!data.packages.some(busy)) return;
+        yield* Effect.sleep(900);
       }
-    }
-    void load();
-    return ()=>{controller.abort();window.clearTimeout(timer);};
-  },[refresh]);
+    });
+    return observe(status, {
+      success: () => {},
+      failure: () => setError('无法连接仿真主机的资源服务，请检查 resources 服务后刷新。'),
+    });
+  }, [refresh]);
 
-  async function install(ids:string[]){
+  async function install(ids: string[]) {
+    if (installation.busy) return;
     setPosting(true);
-    try{
-      const res=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json","X-Arena-Action":"install"},body:JSON.stringify(ids)});
-      if(!res.ok) throw new Error((await res.json()).error);
-      setRefresh(n=>n+1);
-    }catch(e){setError(e instanceof Error ? e.message : "下载请求失败");}
-    finally{setPosting(false);}
+    await installation.start(fromPromise(async signal => {
+      const res = await fetch(endpoint, {
+        method:'POST', headers:{'Content-Type':'application/json', 'X-Arena-Action':'install'},
+        body:JSON.stringify(ids), signal,
+      });
+      if (!res.ok) throw Error((await res.json()).error);
+    }), {
+      success: () => setRefresh(n => n + 1),
+      failure: error => setError(error.message),
+      settled: () => setPosting(false),
+    });
   }
   const packs=catalog?.packages??[];
   const pending=packs.filter(needed);

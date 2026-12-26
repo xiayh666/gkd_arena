@@ -1,3 +1,7 @@
+import * as Deferred from 'effect/Deferred';
+import {listen} from '../core/lifetime';
+import * as Effect from 'effect/Effect';
+import {attempt, fromPromise, run, withDeadline} from '../core/tasks';
 import { isClosed, isOpen, SiteConnection, type Link, type OrderedChannel } from './siteChannel';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -34,43 +38,33 @@ function checkCode(code: number) {
 // Stop gathering as soon as a public route has been discovered. The
 // browser itself initiates LAN checks, without giving its LAN IP to HTTPS.
 function waitForIce(pc: RTCPeerConnection) {
-  return new Promise<void>((resolve) => {
-    const finish = () => {
-      clearTimeout(timer);
-      pc.removeEventListener('icegatheringstatechange', changed);
-      pc.removeEventListener('icecandidate', candidate);
-      resolve();
-    };
-    const changed = () => {
-      if (pc.iceGatheringState === 'complete') finish();
-    };
-    const candidate = (event: RTCPeerConnectionIceEvent) => {
-      if (event.candidate?.type === 'srflx' || !event.candidate) finish();
-    };
-    const timer = setTimeout(finish, 1600);
-    pc.addEventListener('icecandidate', candidate);
-    pc.addEventListener('icegatheringstatechange', changed);
+  return Effect.timeoutOrElse(Effect.scoped(Effect.gen(function*() {
+    const ready = yield* Deferred.make<void>();
+    const complete = () => { Deferred.doneUnsafe(ready, Effect.void); };
+    const changed = () => { if (pc.iceGatheringState === 'complete') complete(); };
+    yield* listen(pc, 'icegatheringstatechange', changed);
+    yield* listen(pc, 'icecandidate', event => {
+      const {candidate} = event as RTCPeerConnectionIceEvent;
+      if (!candidate || candidate.type === 'srflx') complete();
+    });
     changed();
+    yield* Deferred.await(ready);
+  })), {duration: 1600, orElse: () => Effect.void});
+}
+
+function channelReady(dc: OrderedChannel): Effect.Effect<void, ConnectionLost> {
+  return Effect.suspend(() => {
+    if (isOpen(dc)) return Effect.void;
+    if (isClosed(dc)) return Effect.fail(new ConnectionLost());
+    return Effect.callback<void, ConnectionLost>(resume => {
+      dc.onopen = () => resume(Effect.void);
+      dc.onerror = dc.onclose = () => resume(Effect.fail(new ConnectionLost()));
+    }).pipe(Effect.ensuring(Effect.sync(() => { dc.onopen = dc.onerror = dc.onclose = null; })));
   });
 }
-export function abortable<T>(pending: Promise<T>, signal: AbortSignal) {
-  signal.throwIfAborted();
-  return new Promise<T>((resolve, reject) => {
-    const stop = () => reject(signal.reason);
-    signal.addEventListener('abort', stop, { once: true });
-    pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
-  });
-}
-export async function opened(dc: OrderedChannel, signal: AbortSignal) {
-  if (isOpen(dc)) return;
-  if (isClosed(dc)) throw new ConnectionLost();
-  await abortable(
-    new Promise<void>((resolve, reject) => {
-      dc.onopen = () => resolve();
-      dc.onerror = dc.onclose = () => reject(new ConnectionLost());
-    }),
-    signal,
-  );
+
+export function opened(dc: OrderedChannel, signal: AbortSignal) {
+  return run(channelReady(dc), signal);
 }
 
 export class ResourcePeer {
@@ -141,8 +135,8 @@ export class ResourcePeer {
         pc.close();
       }
     };
-    this.controller = new AbortController();
-    const signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(this.config.fallback === 'wss' ? 4500 : 20000)]);
+    const controller = this.controller = new AbortController();
+    const deadline = this.config.fallback === 'wss' ? 4500 : 20000;
     const ready = pc.createDataChannel('arena-ready');
     // The appliance checks the actual selected local ICE endpoint. A hint
     // is optional and never delays startup on a LAN or an older appliance.
@@ -152,10 +146,12 @@ export class ResourcePeer {
         this.listeners.forEach((fn) => fn());
       }
     };
-    try {
-      await abortable(pc.setLocalDescription(await abortable(pc.createOffer(), signal)), signal);
-      await abortable(waitForIce(pc), signal);
-      if (this.pc !== pc) throw Error(offlineMessage);
+    const owner = this;
+    const negotiate = Effect.gen(function*() {
+      const offer = yield* fromPromise(() => pc.createOffer());
+      yield* fromPromise(() => pc.setLocalDescription(offer));
+      yield* waitForIce(pc);
+      if (owner.pc !== pc) return yield* Effect.fail(Error(offlineMessage));
       // Host candidates can initiate the direct connection themselves. Their
       // private addresses stay in the browser, outside the signaling exchange.
       const sdp = pc
@@ -167,29 +163,30 @@ export class ResourcePeer {
             : line,
         )
         .join('\r\n');
-      const response = await fetch('/api/account/peer', {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        redirect: 'error',
-        signal,
-        headers: { 'X-Arena-Account': '1', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sdp }),
+      const answer = yield* fromPromise(async signal => {
+        const response = await fetch('/api/account/peer', {
+          method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
+          headers: {'X-Arena-Account': '1', 'Content-Type': 'application/json'},
+          body: JSON.stringify({sdp}),
+        });
+        if (!response.ok) throw checkCode(response.status);
+        return await response.json() as RTCSessionDescriptionInit;
       });
-      if (!response.ok) throw checkCode(response.status);
-      const answer: RTCSessionDescriptionInit = await response.json();
       if (answer.type !== 'answer' || !answer.sdp || / typ relay\b/.test(answer.sdp))
-        throw Error(offlineMessage);
-      await abortable(pc.setRemoteDescription(answer), signal);
-      if (this.pc !== pc) throw Error(offlineMessage);
-      this.answered = true;
-      this.listeners.forEach((fn) => fn());
-      await opened(ready, signal);
-      if (this.pc !== pc) throw Error(offlineMessage);
-      ready.send('ok');
-      this.controller = undefined;
-      this.set('connected');
+        return yield* Effect.fail(Error(offlineMessage));
+      yield* fromPromise(() => pc.setRemoteDescription(answer));
+      if (owner.pc !== pc) return yield* Effect.fail(Error(offlineMessage));
+      owner.answered = true;
+      owner.listeners.forEach(fn => fn());
+      yield* channelReady(ready);
+      if (owner.pc !== pc) return yield* Effect.fail(Error(offlineMessage));
+      yield* attempt(() => ready.send('ok'));
+      owner.controller = undefined;
+      owner.set('connected');
       return pc;
+    });
+    try {
+      return await run(withDeadline(negotiate, deadline), controller.signal);
     } catch (e) {
       if (this.pc === pc) {
         this.pc = undefined;
@@ -283,59 +280,49 @@ export class ResourcePeer {
     });
     return start;
   }
-  async receive(
-    path: string,
-    write: (chunk: Uint8Array<ArrayBuffer>) => void,
-    options: TransferOptions = {},
-  ) {
-    const signal = options.signal ?? new AbortController().signal;
-    signal.throwIfAborted();
+  receive(path: string, write: (chunk: Uint8Array<ArrayBuffer>) => void, options: TransferOptions = {}) {
     const generation = this.generation;
-    const link = await abortable(this.connect(), signal);
-    signal.throwIfAborted();
-    try {
-      return await this.transfer(link, path, write, options, signal);
-    } catch (error) {
-      signal.throwIfAborted();
-      if (generation !== this.generation || !(error instanceof ConnectionLost)) throw error;
-      this.lost(link);
-      if (!this.site || this.site === link || options.upload || options.simulation || !options.restart) throw error;
-      // Discard partial bytes first. A fresh checksum covers one complete
-      // response, including generated archives without a known initial hash.
-      options.restart();
-      options.progress?.(0);
-      const retry = this.site;
-      try {
-        return await this.transfer(retry, path, write, options, signal);
-      } catch (e) {
-        if (!signal.aborted && e instanceof ConnectionLost) this.lost(retry);
-        throw e;
-      }
-    }
+    const transfer = (link: Link) => this.transfer(link, path, write, options);
+    const program = Effect.flatMap(fromPromise(() => this.connect()), link =>
+      Effect.catch(transfer(link), error => {
+        if (generation !== this.generation || !(error instanceof ConnectionLost)) return Effect.fail(error);
+        this.lost(link);
+        const retry = this.site;
+        // Only readers with an explicit reset operation may restart once.
+        if (!retry || retry === link || options.upload || options.simulation || !options.restart)
+          return Effect.fail(error);
+        options.restart();
+        options.progress?.(0);
+        return Effect.tapError(transfer(retry), reason => Effect.sync(() => {
+          if (reason instanceof ConnectionLost) this.lost(retry);
+        }));
+      }),
+    );
+    return run(program, options.signal);
   }
 
-  private async transfer(
+  private transfer(
     link: Link, path: string, write: (chunk: Uint8Array<ArrayBuffer>) => void,
-    options: TransferOptions, signal: AbortSignal,
+    options: TransferOptions,
   ) {
-    let dc: OrderedChannel | undefined;
-    try {
-      dc = link.createDataChannel('arena-file', { ordered: true });
+    const open = attempt(() => link.createDataChannel('arena-file', {ordered:true})).pipe(
+      Effect.mapError(error => error instanceof DOMException ? new ConnectionLost() : error),
+    );
+    return Effect.acquireUseRelease(open, dc => {
       dc.binaryType = 'arraybuffer';
-      await opened(dc, AbortSignal.any([signal, AbortSignal.timeout(8500)]));
-      signal.throwIfAborted();
-      this.online(link);
-      return await exchange(dc, path, write, options, signal);
-    } catch (e) {
-      if (signal.aborted) throw signal.reason;
-      if (e instanceof DOMException && (!dc || !isOpen(dc))) throw new ConnectionLost();
-      throw e;
-    } finally {
-      if (dc) {
-        dc.onmessage = dc.onclose = dc.onerror = dc.onopen = null;
-        dc.close();
-      }
-    }
+      const ready = withDeadline(channelReady(dc), 8500).pipe(
+        Effect.mapError(error => error instanceof DOMException && !isOpen(dc) ? new ConnectionLost() : error),
+      );
+      return Effect.andThen(ready, fromPromise(signal => {
+        this.online(link);
+        // Preserve synchronous cancellation inside a chunk consumer.
+        const abort = options.signal ? AbortSignal.any([signal, options.signal]) : signal;
+        return exchange(dc, path, write, options, abort);
+      }));
+    }, dc => Effect.sync(() => {
+      dc.onmessage = dc.onclose = dc.onerror = dc.onopen = null;
+      dc.close();
+    }));
   }
   async buffer(path: string, options: TransferOptions = {}) {
     if (options.expected !== undefined) {

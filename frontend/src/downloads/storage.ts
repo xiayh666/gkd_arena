@@ -1,3 +1,7 @@
+import * as Effect from 'effect/Effect';
+import {fromPromise, run} from '../core/tasks';
+import {transaction} from '../core/indexeddb';
+
 // Only verified browser assets belong here. The simulation host has its own store.
 export interface FileStore {
   keys(): Promise<string[]>;
@@ -14,10 +18,16 @@ export class BrowserFiles implements FileStore {
     if (!this.db) {
       this.db = new Promise<IDBDatabase>((resolve, reject) => {
         const request = indexedDB.open(this.name, 1);
+        let blocked = false;
+        request.onblocked = () => {
+          blocked = true;
+          reject(Error('请关闭其他 Arena 窗口后重试'));
+        };
         request.onupgradeneeded = () => request.result.createObjectStore('files');
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
           const db = request.result;
+          if (blocked) { db.close(); return; }
           db.onversionchange = () => { db.close(); this.db = undefined; };
           db.onclose = () => { this.db = undefined; };
           resolve(db);
@@ -27,18 +37,13 @@ export class BrowserFiles implements FileStore {
     return this.db;
   }
 
-  private async transaction<T>(
+  private transaction<T>(
     mode: IDBTransactionMode,
-    run: (store: IDBObjectStore) => IDBRequest<T> | undefined,
-  ): Promise<T> {
-    const db = await this.open();
-    return new Promise<T>((resolve, reject) => {
-      const tx = db.transaction('files', mode);
-      const request = run(tx.objectStore('files'));
-      // A successful put request can still be rolled back by quota enforcement.
-      tx.oncomplete = () => resolve(request?.result as T);
-      tx.onabort = () => reject(tx.error ?? new Error('本机存储操作中断'));
-    });
+    action: (store: IDBObjectStore) => IDBRequest<T> | undefined,
+  ) {
+    return run(Effect.flatMap(fromPromise(() => this.open()), db =>
+      transaction(db, 'files', mode, action, error => error ?? Error('本机存储操作中断')),
+    ));
   }
 
   async keys() {
