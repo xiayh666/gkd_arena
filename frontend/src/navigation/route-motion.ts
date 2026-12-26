@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {PreviewFrames} from '../models/previews';
 import {captureRobotPreview,croppedFrameBounds} from '../robots/robot-preview-frame';
 interface Surface {element:HTMLElement;rect:DOMRect;poster:string}
 function surface(id:string):Surface|null{
@@ -25,16 +27,23 @@ function captionCopy(element:HTMLElement){
 }
 const closing=new WeakSet<HTMLCanvasElement>();
 // One Material timeline drives the camera, crop, shared surface and destination.
-export function robotRouteMotion(update:()=>void,id:string){
- const source=surface(id);if(!source||typeof HTMLElement.prototype.animate!=='function'){update();return;}
+export function robotRouteMotion(update: () => void, id: string) {
+  return Effect.flatMap(PreviewFrames, frames => Effect.callback<void>(resume => {
+    const cancel = startMotion(update, id, frames, () => resume(Effect.void));
+    return cancel ? Effect.sync(cancel) : undefined;
+  }));
+}
+
+function startMotion(update: () => void, id: string, frames: PreviewFrames['Service'], done: () => void) {
+ const source=surface(id);if(!source||typeof HTMLElement.prototype.animate!=='function'){update();done();return;}
  const prepared=document.querySelector<HTMLCanvasElement>('[data-robot-preparing] canvas[data-ready="true"]');
  const live=prepared||source.element.querySelector<HTMLCanvasElement>('canvas[data-ready="true"]');
- if(live&&closing.has(live))return;
- if(!live&&id.startsWith("device:")){update();return;}
+ if(live&&closing.has(live)){done();return;}
+ if(!live&&id.startsWith("device:")){update();done();return;}
  const forward=!!prepared;
  if(!forward){document.dispatchEvent(new Event('robot-clear-selection'));live?.dispatchEvent(new Event('robot-clear-selection'));}
- let frame=live?captureRobotPreview(id,live):null;
- const flight:{forward:boolean;prepare:()=>void;update?:(progress:number)=>void;finish?:()=>void}={forward,prepare:()=>{if(live)frame=captureRobotPreview(id,live);}};
+ let frame=live?captureRobotPreview(frames,id,live):null;
+ const flight:{forward:boolean;prepare:()=>void;update?:(progress:number)=>void;finish?:()=>void}={forward,prepare:()=>{if(live)frame=captureRobotPreview(frames,id,live);}};
  if(live){closing.add(live);live.dispatchEvent(new CustomEvent('robot-camera-flight',{cancelable:true,detail:flight}));}
  if(!forward&&live){
   document.dispatchEvent(new CustomEvent('robot-motion-retain',{detail:{id,active:true}}));
@@ -58,13 +67,33 @@ export function robotRouteMotion(update:()=>void,id:string){
  overlay.setAttribute('aria-hidden','true');
  document.documentElement.dataset.robotMotionActive='true';
  const conceal=document.createElement('style');conceal.textContent=`[data-robot-surface="${CSS.escape(id)}"]{visibility:hidden!important}`;document.head.appendChild(conceal);
- document.body.appendChild(overlay);update();
- const cleanup=()=>{flight.finish?.();if(live)closing.delete(live);overlay.remove();conceal.remove();delete document.documentElement.dataset.robotMotionActive;document.dispatchEvent(new CustomEvent('robot-motion-retain',{detail:{id,active:false}}));};
+ let closed = false, tick = 0;
+ let retry: ReturnType<typeof setTimeout> | undefined;
+ let animation: Animation | undefined;
+ let restore = () => {};
+ const cleanup = () => {
+   if (closed) return;
+   closed = true;
+   clearTimeout(retry);
+   if (tick) cancelAnimationFrame(tick);
+   animation?.cancel();
+   restore();
+   if (live) closing.delete(live);
+   overlay.remove();
+   conceal.remove();
+   delete document.documentElement.dataset.robotMotionActive;
+   document.dispatchEvent(new CustomEvent('robot-motion-retain',{detail:{id,active:false}}));
+   try { flight.finish?.(); } finally { done(); }
+ };
+ document.body.appendChild(overlay);
+ try { update(); } catch (error) { cleanup(); throw error; }
  let attempts=0;
  const finish=()=>{
   const destination=surface(id)?.element;
-  if((!destination||destination===source.element)&&attempts++<30){setTimeout(finish,16);return;}
+  if((!destination||destination===source.element)&&attempts++<30){retry=setTimeout(finish,16);return;}
   if(!destination||destination===source.element){cleanup();return;}
+  const opacity = destination.style.opacity;
+  restore = () => { destination.style.opacity = opacity; };
   destination.style.opacity='0';
   const targetCaption=destination.querySelector<HTMLElement>('[data-robot-caption]');
   const incoming=targetCaption?captionCopy(targetCaption):null;
@@ -84,18 +113,19 @@ export function robotRouteMotion(update:()=>void,id:string){
   const options={duration:500,easing:'cubic-bezier(.2,0,0,1)',fill:'forwards' as const};
   const finalImage=endpoint();
   const origin={clipPath:clip(source.rect,forward?16:0)};
-  const animation=overlay.animate([origin,target()],options);
+  animation=overlay.animate([origin,target()],options);
   overlay.dataset.robotMotionCamera='perspective';
   overlay.dataset.robotMotionPhases='single-path';
-  let tick=0;
   const follow=()=>{
-   const progress=animation.effect?.getComputedTiming().progress;
+   const progress=animation?.effect?.getComputedTiming().progress;
    if(typeof progress==='number'){
     for(const property of ['left','top','width','height'] as const){const from=parseFloat(initial[property]),to=parseFloat(finalImage[property]);image.style[property]=from+(to-from)*progress+'px';}
     flight.update?.(progress);captions(progress);
    }
    draw();tick=requestAnimationFrame(follow);
   };tick=requestAnimationFrame(follow);
-  animation.finished.catch(()=>{}).finally(()=>{cancelAnimationFrame(tick);flight.finish?.();Object.assign(image.style,finalImage);captions(1);draw();destination.style.opacity='';cleanup();});
- };finish();
+  void animation.finished.then(cleanup, cleanup);
+ };
+ finish();
+ return cleanup;
 }

@@ -3,8 +3,8 @@ import {bindPose} from '../simulation/pose';
 import {motionMaterial, motionModel, softwareGraphics} from '../simulation/display';
 import type {SimulationFrame} from '../simulation/runtime';
 import {ViewResources} from '../core/ViewResources';
-import {binaryTask} from '../downloads/library';
-import {sceneModel} from '../downloads/loadModel';
+import type {Application} from '../core/application';
+import {sceneModel, worldMesh, type ModelAssets} from '../downloads/loadModel';
 import {displayMaterial} from "../robots/robot-materials";
 import * as T from "three";
 import {primitiveGeometry} from "./scene-primitives";
@@ -21,10 +21,8 @@ export class SceneView {
   readonly transform: TransformControls;
   private environment: T.Mesh | null = null;
   private worldKey = "";
-  private readonly worldLoad = new ViewResources<'world'>();
-  private readonly modelLoads = new ViewResources<T.Group>(pending => {
-    this.renderer.domElement.dataset.modelsLoading = String(pending);
-  });
+  private readonly worldLoad: ViewResources<'world', ModelAssets>;
+  private readonly modelLoads: ViewResources<T.Group, ModelAssets>;
   private synced=false;
   private worldAssigned=false;
   private readyReported=false;
@@ -63,7 +61,12 @@ export class SceneView {
       ready?:()=>void;
       onObjectMenu?:(id:string|null,x:number,y:number,mesh?:string)=>void;
     },
+    consume: Application<ModelAssets>['consume'],
   ) {
+    this.worldLoad = new ViewResources(consume);
+    this.modelLoads = new ViewResources(consume, pending => {
+      this.renderer.domElement.dataset.modelsLoading = String(pending);
+    });
     this.renderer = new T.WebGLRenderer({ antialias: !colors.realtime });
     this.software=!!colors.realtime&&softwareGraphics(this.renderer);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.software ? .68 : colors.realtime ? 1.25 : 2));
@@ -422,11 +425,7 @@ export class SceneView {
     delete canvas.dataset.worldError;
     if(!world?.mesh_url)return;
     const url = world.mesh_url;
-    const bytes = binaryTask(url, data => data, async signal => {
-      const response = await fetch(url, {signal});
-      if (!response.ok) throw Error('场地加载失败');
-      return response.arrayBuffer();
-    });
+    const bytes = worldMesh(url);
     this.worldLoad.load('world', bytes, data => {
       // Decode only once this world still owns the result.
       const geometry = new STLLoader().parse(data);

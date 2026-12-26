@@ -1,5 +1,5 @@
 import * as Effect from 'effect/Effect';
-import {act, cleanup, renderHook, waitFor} from '@testing-library/react';
+import {act, cleanup, renderHook, waitFor} from '../../fixtures/render';
 import {afterEach, expect, test} from 'vitest';
 import {fromPromise} from '@/core/tasks';
 import {useQuery} from '@/ui/useQuery';
@@ -56,4 +56,19 @@ test('an old mutation cannot affect a new reader even when returning to the same
   });
   expect(result.current.data).toEqual(['one']);
   expect(reads).toEqual(['one','two','one']);
+});
+
+test('a callback retained before disabling the same key cannot restart a read', () => {
+  const reads: number[] = [];
+  const {result, rerender} = renderHook(({enabled, value}) =>
+    useQuery('same', () => { reads.push(value); return Effect.succeed(value); }, enabled),
+    {initialProps:{enabled:true, value:1}});
+  const prior = result.current;
+  rerender({enabled:false, value:2});
+  act(() => { prior.reload(); prior.update(() => -1); });
+  expect(reads).toEqual([1]);
+  expect(result.current.data).toBe(1);
+  rerender({enabled:true, value:3});
+  expect(reads).toEqual([1,3]);
+  expect(result.current.data).toBe(3);
 });

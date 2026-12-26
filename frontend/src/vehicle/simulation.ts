@@ -1,10 +1,14 @@
+import * as Clock from 'effect/Clock';
 import * as Effect from 'effect/Effect';
-import {TaskSlot} from '../core/TaskSlot';
+import * as FiberHandle from 'effect/FiberHandle';
+import type * as Scope from 'effect/Scope';
+import {WorkspaceTransport} from '../core/http';
 import {fromPromise, withDeadline} from '../core/tasks';
-import {workspaceResponse} from '../downloads/workspace';
+import type {SimResponse} from '../simulation/runtime';
 import type {AgentEvent,AgentLink} from './agent';
 import {validFrame,type Frame} from './can';
 
+export type CaptureSource = Effect.Effect<CaptureLink, never, WorkspaceTransport | Scope.Scope>;
 export type CaptureLink=Pick<AgentLink,'listen'|'send'>;
 export interface SimTarget {instance:string;generation:string;buses:string[]}
 
@@ -18,41 +22,26 @@ export function validBatch(data:Batch,previous:number){
 
 // Pull from the selected robot worker's private vcan observer. Generation and
 // cursor are part of every request; two readers never steal frames from each other.
-export class SimulationLink implements CaptureLink {
-  private listeners=new Set<(e:AgentEvent)=>void>();
-  private readonly pending = new TaskSlot();
-  constructor(readonly target?:SimTarget,private readonly response=workspaceResponse){}
-  listen=(fn:(e:AgentEvent)=>void)=>{this.listeners.add(fn);return ()=>{this.listeners.delete(fn);};};
-  private emit(e:AgentEvent){for(const listener of this.listeners)listener(e);}
-  send:AgentLink['send']=message=>{
-    if(message instanceof Uint8Array)return false;
-    if(message.type==='can.stop'){
-      this.pending.cancel(); return true;
-    }
-    if(message.type!=='can.start'||!this.target||this.pending.busy||message.buses.some(b=>!this.target?.buses.includes(b)))return false;
-    void this.pending.start(this.capture(this.target, message.buses), {
-      failure: () => {
-        this.emit({type:'can', state:this.response === workspaceResponse ? 'simulation_failed' : 'browser_failed'});
-      },
-    });
-    return true;
-  };
-
-  private capture(target: SimTarget, buses: string[]) {
+export const openSimulationLink = Effect.fn('Vehicle.openSimulationLink')(function*(
+  target: SimTarget | undefined, response: SimResponse, browser = true,
+) {
+  const listeners = new Set<(event:AgentEvent) => void>();
+  const run = yield* FiberHandle.makeRuntime<never>();
+  let active: symbol | undefined, closed = false;
+  function capture(target: SimTarget, buses: string[], emit: (event: AgentEvent) => void) {
     const prefix = '/api/v1/robots/' + encodeURIComponent(target.instance) + '/can/' + encodeURIComponent(target.generation) + '/';
     const read = (cursor: number) => withDeadline(fromPromise<Batch>(async signal => {
-      const response = await this.response(prefix + cursor, {cache:'no-store', signal});
-      if (!response.ok) throw Error('CAN 采集请求失败');
-      return response.json();
+      const reply = await response(prefix + cursor, {cache:'no-store', signal});
+      if (!reply.ok) throw Error('CAN 采集请求失败');
+      return reply.json();
     }), 4500);
-    const emit = (e: AgentEvent) => this.emit(e);
     return Effect.gen(function*() {
       let cursor = 0, seq = 0, dropped = 0;
       while (true) {
-        const start = performance.now();
+        const start = yield* Clock.currentTimeMillis;
         const data = yield* read(cursor);
         if (!validBatch(data, cursor)) return yield* Effect.fail(Error('收到无效的 CAN 采集数据'));
-        if (!cursor) emit({type:'can', state:'connected'});
+        if (!cursor) yield* Effect.sync(() => emit({type:'can', state:'connected'}));
         cursor = data.cursor;
         dropped += data.dropped;
         const rows = data.rows.filter(frame => buses.includes(frame.bus));
@@ -60,9 +49,46 @@ export class SimulationLink implements CaptureLink {
         for (let i = 0; i < Math.max(1, rows.length); i += 192) {
           yield* Effect.sync(() => emit({type:'frames', seq:++seq, dropped, invalid:0, rows:rows.slice(i, i + 192)}));
         }
-        const delay = 100 - (performance.now() - start);
+        const delay = 100 - ((yield* Clock.currentTimeMillis) - start);
         if (data.rows.length < 4096 && delay > 0) yield* Effect.sleep(delay);
       }
     });
   }
+  const send: AgentLink['send'] = message => {
+    if (closed || message instanceof Uint8Array) return false;
+    if (message.type === 'can.stop') {
+      active = undefined;
+      run(Effect.void);
+      return true;
+    }
+    if (message.type !== 'can.start' || !target || active || !message.buses.length ||
+        message.buses.some(bus => !target.buses.includes(bus))) return false;
+    const owner = active = Symbol();
+    const emit = (event: AgentEvent) => {
+      for (const listener of listeners) if (active === owner) listener(event);
+    };
+    // Install the handle before a transport can synchronously stop or replace it.
+    const job = Effect.andThen(Effect.yieldNow, capture(target, message.buses, emit));
+    run(Effect.catch(job, () => Effect.sync(() => {
+      if (active !== owner) return;
+      active = undefined;
+      for (const listener of listeners)
+        listener({type:'can', state:browser ? 'browser_failed' : 'simulation_failed'});
+    })));
+    return true;
+  };
+  yield* Effect.addFinalizer(() => Effect.sync(() => {
+    closed = true;
+    active = undefined;
+    listeners.clear();
+  }));
+  return {
+    send,
+    listen(fn) { if (!closed) listeners.add(fn); return () => { listeners.delete(fn); }; },
+  } satisfies CaptureLink;
+});
+
+export function simulationSource(target?: SimTarget, response?: SimResponse): CaptureSource {
+  if (response) return openSimulationLink(target, response);
+  return Effect.flatMap(WorkspaceTransport, transport => openSimulationLink(target, transport.send, false));
 }

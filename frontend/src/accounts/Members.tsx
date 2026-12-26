@@ -1,7 +1,6 @@
-import {useCommand} from '../ui/useCommand';
-import {useQuery} from '../ui/useQuery';
-import {AccountError, editMember, historyOf, members, messageFor, type Filter} from './repository';
-import { useEffect, useState, type ReactNode } from 'react';
+import type {ReactNode} from 'react';
+import type {Filter} from './repository';
+import {useMembers} from './useMembers';
 import {
   Alert,
   Avatar,
@@ -50,7 +49,6 @@ import {
   type Access,
   type Member,
 } from './account';
-import { useNotifications } from '../ui/notifications';
 
 const filters = { all: '全部', pending: '待授权', active: '已开通', disabled: '已停用' };
 const options: [Access, typeof Eye][] = [
@@ -95,9 +93,10 @@ function Identity({ user }: { user: Member }) {
     </Stack>
   );
 }
-function AccessHistory({ member }: { member: Member }) {
-  const {data: items, error} = useQuery(String(member.id), () => historyOf(member.id));
-  if (error) return <Alert severity="error">{messageFor(error)}</Alert>;
+type Editor = NonNullable<ReturnType<typeof useMembers>['editor']>;
+function AccessHistory({editor}: {editor: Editor}) {
+  const {member, events:items, historyError:error} = editor;
+  if (error) return <Alert severity="error">{error}</Alert>;
   if (!items) return <LinearProgress />;
   return (
     <Stack divider={<Divider />}>
@@ -123,38 +122,9 @@ function AccessHistory({ member }: { member: Member }) {
   );
 }
 
-function EditMember({
-  member,
-  close,
-}: {
-  member: Member;
-  close: (result: 'cancel' | 'refresh' | 'saved') => void;
-}) {
-  const [tab, setTab] = useState(0);
-  const [access, setAccess] = useState<Access>(member.access);
-  const [disabled, setDisabled] = useState(member.disabled);
-  const [error, setError] = useState(''),
-    [stale, setStale] = useState(false);
-  const changed = access !== member.access || disabled !== member.disabled;
-  const notify = useNotifications();
-  const cancel = () => {
-    if (!busy) close(stale ? 'refresh' : 'cancel');
-  };
-  const {busy, submit} = useCommand();
-  const save = async () => {
-    if (busy || !changed || stale) return;
-    setError('');
-    await submit(editMember(member, access, disabled), {
-      success() {
-        notify(disabled ? '已停用 ' + member.username + '，所有会话均已退出' : member.username + ' 的权限已更新', 'success');
-        close('saved');
-      },
-      failure(error) {
-        setError(messageFor(error));
-        setStale(error instanceof AccountError && error.status === 409);
-      },
-    });
-  };
+function EditMember({editor}: {editor: Editor}) {
+  const {member, access, disabled, error, stale, busy, changed, tab,
+    setTab, setAccess, setDisabled, cancel, save} = editor;
   return (
     <Dialog
       open
@@ -189,14 +159,14 @@ function EditMember({
         </Tooltip>
       </DialogTitle>
       <Tabs
-        value={tab}
-        onChange={(_, value) => setTab(value)}
+        value={tab === 'history' ? 1 : 0}
+        onChange={(_, value) => setTab(value === 1 ? 'history' : 'access')}
         variant="fullWidth"
         aria-label="用户管理"
         sx={{ flexShrink: 0, '& .MuiTab-root': { minHeight: 52 }, '& .Mui-selected': { bgcolor: '#f3eefb' } }}
       >
-        <Tab label="权限设置" icon={<SlidersHorizontal size={18} />} iconPosition="start" />
-        <Tab label="变更记录" icon={<History size={18} />} iconPosition="start" />
+        <Tab disabled={busy} label="权限设置" icon={<SlidersHorizontal size={18} />} iconPosition="start" />
+        <Tab disabled={busy} label="变更记录" icon={<History size={18} />} iconPosition="start" />
       </Tabs>
       <DialogContent dividers sx={{ px: { xs: 2, sm: 3 }, py: 2 }}>
         {error && (
@@ -204,8 +174,8 @@ function EditMember({
             {error}
           </Alert>
         )}
-        {tab === 1 ? (
-          <AccessHistory member={member} />
+        {tab === 'history' ? (
+          <AccessHistory editor={editor} />
         ) : (
           <>
             <RadioGroup
@@ -290,7 +260,7 @@ function EditMember({
           disabled={!changed || busy || stale}
           color={disabled ? 'error' : 'primary'}
           disableElevation
-          onClick={() => void save()}
+          onClick={save}
         >
           {busy ? '保存中…' : disabled ? '确认停用' : member.disabled ? '恢复账号' : '保存权限'}
         </Button>
@@ -300,23 +270,10 @@ function EditMember({
 }
 
 export function Members({ navigation }: { navigation: ReactNode }) {
-  const { pending, refresh } = useAccount()!;
-  const [term, setTerm] = useState(''),
-    [filter, setFilter] = useState<Filter>('all'),
-    [page, setPage] = useState(1);
-  const [editing, setEditing] = useState<Member>();
-  const {data, loading, error: failure, reload: retry} = useQuery(
-    JSON.stringify([term, filter, page, pending]), () => members(term, filter, page),
-  );
-  const error = failure ? messageFor(failure) : '';
-  const reload = () => {
-    retry();
-    void refresh().catch(() => {});
-  };
+  const {user, pending, refresh} = useAccount()!;
+  const {term, filter, page, data, loading, error, editor, open,
+    setTerm, setFilter, setPage, reload} = useMembers(user, pending, refresh);
   const pages = data?.pages ?? 0;
-  useEffect(() => {
-    if (pages && page > pages) setPage(pages);
-  }, [page, pages]);
   const columns = 'minmax(145px,1fr) minmax(112px,.6fr) 155px 155px 86px';
   return (
     <Box sx={{ display: 'flex', height: '100dvh', bgcolor: 'background.default' }}>
@@ -368,10 +325,7 @@ export function Members({ navigation }: { navigation: ReactNode }) {
               {(Object.keys(filters) as Filter[]).map((key) => (
                 <Chip
                   key={key}
-                  onClick={() => {
-                    setFilter(key);
-                    setPage(1);
-                  }}
+                  onClick={() => setFilter(key)}
                   aria-pressed={filter === key}
                   label={filters[key] + (data ? '  ' + data.counts[key] : '')}
                   variant={filter === key ? 'filled' : 'outlined'}
@@ -391,10 +345,7 @@ export function Members({ navigation }: { navigation: ReactNode }) {
               type="search"
               value={term}
               sx={{ minWidth: 0, width: { lg: 280 } }}
-              onChange={(e) => {
-                setTerm(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setTerm(e.target.value)}
               slotProps={{
                 htmlInput: { 'aria-label': '搜索用户名' },
                 input: {
@@ -497,7 +448,7 @@ export function Members({ navigation }: { navigation: ReactNode }) {
                   ) : (
                     <Button
                       variant={!user.disabled && user.access === 'pending' ? 'outlined' : 'text'}
-                      onClick={() => setEditing(user)}
+                      onClick={() => open(user.id)}
                       sx={{ px: 1.5, minWidth: 64 }}
                     >
                       {!user.disabled && user.access === 'pending' ? '授权' : '管理'}
@@ -527,15 +478,7 @@ export function Members({ navigation }: { navigation: ReactNode }) {
           </Paper>
         </Box>
       </Box>
-      {editing && (
-        <EditMember
-          member={editing}
-          close={(result) => {
-            setEditing(undefined);
-            if (result !== 'cancel') reload();
-          }}
-        />
-      )}
+      {editor && <EditMember editor={editor}/>}
     </Box>
   );
 }

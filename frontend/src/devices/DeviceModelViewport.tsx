@@ -1,4 +1,4 @@
-import {consume} from '../core/tasks';
+import {useServices} from '../ui/Application';
 import {sceneModel} from '../downloads/loadModel';
 import {useEffect,useRef,useState} from 'react';
 import {Box,CircularProgress,Typography} from '@mui/material';
@@ -9,6 +9,7 @@ import {createModelDisplayGround} from '../models/model-display-ground';
 interface Props {url:string;onReady:()=>void;onError:(message:string)=>void}
 // A single live renderer supplies both directory frames and the detail/route camera flight.
 export default function DeviceModelViewport(props:Props){
+ const app=useServices();
  const host=useRef<HTMLDivElement>(null),current=useRef(props);current.current=props;
  const [state,setState]=useState<'loading'|'ready'|'error'>('loading');
  useEffect(()=>{
@@ -46,7 +47,7 @@ export default function DeviceModelViewport(props:Props){
    request.finish=()=>{if(finished)return;finished=true;apply(1);controls.enabled=true;};
   };
   canvas.addEventListener('robot-camera-flight',flight);
-  const cancel=consume(sceneModel(props.url), source=>{
+  const cancel=app.consume(sceneModel(props.url), source=>{
    root=source.clone(true);
    // Clone authored part materials; retain the CAD presentation's black shell / exposed-metal split.
    root.traverse(object=>{if(object instanceof T.Mesh){object.material=Array.isArray(object.material)?object.material.map(material=>material.clone()):object.material.clone();}});
@@ -57,7 +58,7 @@ export default function DeviceModelViewport(props:Props){
    controls.update();resize();draw();canvas.dataset.ready='true';setState('ready');current.current.onReady();
   },()=>{setState('error');current.current.onError('三维模型加载失败，请重试');});
   return()=>{disposed=true;cancel();observer.disconnect();controls.dispose();canvas.removeEventListener('robot-camera-flight',flight);root?.traverse(object=>{if(object instanceof T.Mesh){for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});ground?.dispose();environment.dispose();pmrem.dispose();renderer.dispose();canvas.remove();};
- },[props.url]);
+ },[app,props.url]);
  return <Box ref={host} onDragStartCapture={event=>event.preventDefault()} sx={{height:'100%',width:'100%',position:'relative',overflow:'hidden',bgcolor:'background.default',userSelect:'none'}}>
   {state==='loading'&&<CircularProgress aria-label="加载电机模型" size={28} sx={{position:'absolute',top:'50%',left:'50%'}}/>}
   {state==='error'&&<Typography color="text.secondary" sx={{position:'absolute',top:'50%',width:'100%',textAlign:'center'}}>模型暂不可用</Typography>}

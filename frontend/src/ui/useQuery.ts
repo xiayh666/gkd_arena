@@ -1,48 +1,34 @@
-import type * as Effect from 'effect/Effect';
-import {useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState} from 'react';
-import {observe} from '../core/tasks';
+import * as Effect from 'effect/Effect';
+import * as Stream from 'effect/Stream';
+import {useCallback, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import type {Services} from '../application/workspace';
+import {openQuery, type Query} from '../core/query';
+import {useServices} from './Application';
+import {useScoped} from './useScoped';
 
-type Query<A> =
-  | {status: 'pending'; data?: A; error?: undefined}
-  | {status: 'success'; data: A; error?: undefined}
-  | {status: 'failure'; data?: A; error: Error};
-
-// The key identifies the full query. Only a refresh of the same key keeps
-// its last value. Never paint the previous account, device or search result
-// while a different query starts. Cleanup interrupts delays and reads alike.
-export function useQuery<A, E>(key: string, load: () => Effect.Effect<A, E>, enabled = true) {
-  const [revision, reload] = useReducer(value => value + 1, 0);
-  const owner = useMemo(() => Symbol(key), [key]);
-  const reader = useRef<{owner: symbol; stop: () => void}>();
+// A different key never paints the previous account, device or search result.
+export function useQuery<A, E>(key: string, load: () => Effect.Effect<A, E, Services>, enabled = true) {
+  const app = useServices();
+  const owner = useMemo(() => Symbol(key), [app, key]);
   const [result, set] = useState<{owner: symbol; query: Query<A>}>();
-  const query: Query<A> = result?.owner === owner ? result.query : {status: 'pending'};
+  const latest = useRef({load, enabled});
+  useLayoutEffect(() => { latest.current = {load, enabled}; });
+  const session = useScoped(() => Effect.gen(function*() {
+    const query = yield* openQuery<A>();
+    yield* Effect.forkScoped(Stream.runForEach(query.changes, value =>
+      Effect.sync(() => set({owner, query:value}))), {startImmediately:true});
+    return query;
+  }), [owner]);
+  const reload = useCallback(() => {
+    if (latest.current.enabled && session.current) app.dispatch(session.current.reload(latest.current.load));
+  }, [app, session]);
   useLayoutEffect(() => {
-    if (!enabled) return;
-    set(before => ({owner, query: {status: 'pending', data: before?.owner === owner ? before.query.data : undefined}}));
-    let live = true;
-    const interrupt = observe(load(), {
-      success: data => { if (live) set({owner, query: {status: 'success', data}}); },
-      failure: error => {
-        if (live) set(before => ({owner, query: {status: 'failure', error,
-          data: before?.owner === owner ? before.query.data : undefined}}));
-      },
-    });
-    const stop = () => {
-      live = false;
-      interrupt();
-    };
-    reader.current = {owner, stop};
-    return () => { reader.current = undefined; stop(); };
-  }, [owner, revision, enabled]);
-
-  // A read started before a confirmed local mutation can return a stale
-  // collection. Retire it, even if the transport cannot interrupt the read.
+    if (enabled) reload();
+    else if (session.current) app.dispatch(session.current.pause);
+  }, [app, enabled, reload, session]);
   const update = useCallback((change: (previous: A) => A) => {
-    if (reader.current?.owner !== owner || query.data === undefined) return;
-    reader.current.stop();
-    set(before => before?.owner === owner && before.query.data !== undefined ?
-      {owner, query:{status:'success', data:change(before.query.data)}} : before);
-  }, [owner, query.data]);
-  const refresh = useCallback(() => { if (reader.current?.owner === owner) reload(); }, [owner]);
-  return {...query, loading: enabled && query.status === 'pending', update, reload: refresh};
+    if (session.current) app.dispatch(session.current.update(change));
+  }, [app, session]);
+  const query: Query<A> = result?.owner === owner ? result.query : {status:'pending'};
+  return {...query, loading: enabled && query.status === 'pending', update, reload};
 }

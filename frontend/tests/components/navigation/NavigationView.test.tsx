@@ -1,5 +1,5 @@
 import {afterEach,expect,test,vi}from 'vitest';
-import {cleanup,render,screen,waitFor,fireEvent}from '@testing-library/react';
+import {cleanup,render,screen,waitFor,fireEvent}from '../../fixtures/render';
 import NavigationView from '@/navigation/NavigationView';
 import type {Robot}from '@/api';
 vi.mock('@/navigation/NavigationMap',()=>({default:({snapshot}:any)=><output aria-label="地图输出">{snapshot?.sequence??'empty'}</output>}));

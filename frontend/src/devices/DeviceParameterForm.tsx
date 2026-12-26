@@ -7,6 +7,7 @@ import {deviceProducts,productFor} from './device-products';
 import DeviceProductSpecifications from './DeviceProductSpecifications';
 import type {DeviceModel} from '../api';
 import type {ProtocolSchema,ProtocolField} from './device-models';
+import {protocolDefaults} from './editing';
 interface Props {blankProtocol?:boolean;draft:DeviceModel;parameters:string;readOnly:boolean;schemas:ProtocolSchema[];errors:Record<string,string>;patch:(patch:Partial<DeviceModel>)=>void;raw:(value:string)=>void}
 export default function DeviceParameterForm({draft,parameters,readOnly,schemas,errors,patch,raw,blankProtocol=false}:Props){
  const schema=schemas.find(s=>s.id===draft.protocol),product=productFor(draft),input={readOnly};
@@ -21,7 +22,7 @@ export default function DeviceParameterForm({draft,parameters,readOnly,schemas,e
   </PropertySection>
   <PropertySection title="通信协议">
   <PropertyRows>
-   <PropertyRow label="协议"><TextField select size="small" variant="standard" value={draft.protocol} slotProps={{select:{inputProps:{'aria-label':'协议'},readOnly:readOnly||!schemas.length}}} onChange={event=>{const next=schemas.find(s=>s.id===event.target.value);if(next)patch({protocol:next.id,command_mode:next.command_mode,...(blankProtocol?{parameters:{}}:{parameters:next.example.parameters,command_limit:next.example.command_limit,torque_nm_at_limit:next.example.torque_nm_at_limit})});}}>{schemas.map(s=><MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}</TextField></PropertyRow>
+   <PropertyRow label="协议"><TextField select size="small" variant="standard" value={draft.protocol} slotProps={{select:{inputProps:{'aria-label':'协议'},readOnly:readOnly||!schemas.length}}} onChange={event=>{const next=schemas.find(s=>s.id===event.target.value);if(next)patch(protocolDefaults(next,blankProtocol));}}>{schemas.map(s=><MenuItem key={s.id} value={s.id}>{s.name}</MenuItem>)}</TextField></PropertyRow>
    {(schema?.fields||[]).map(field=><ProtocolValue key={draft.protocol+':'+field.key} field={field} value={draft.parameters[field.key]===undefined?field.default:draft.parameters[field.key]} readOnly={readOnly} error={errors[field.key]} onChange={value=>patch({parameters:{...draft.parameters,[field.key]:value}})}/>)}
   </PropertyRows>
   </PropertySection>

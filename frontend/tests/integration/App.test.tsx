@@ -22,7 +22,7 @@ import {
   screen,
   waitFor,
   within,
-} from "@testing-library/react";
+} from "../fixtures/render";
 vi.mock("@/devices/DeviceModelViewport",()=>({default:(props:any)=>{useEffect(()=>props.onReady(),[props.onReady]);return <canvas data-ready="true"/>;}}));
 vi.mock("@/robots/RobotModel", () => ({ default: () => <div>机器人模型预览</div> }));
 vi.mock("@/navigation/NavigationMap", () => ({ default: () => <div>导航地图</div> }));

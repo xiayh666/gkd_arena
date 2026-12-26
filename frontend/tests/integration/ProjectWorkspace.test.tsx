@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
-import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {act, cleanup, fireEvent, render, screen} from '../fixtures/render';
 import {useEffect, useState} from 'react';
-import {downloads} from '@/downloads/library';
+import {renderLibrary} from '../fixtures/downloads';
 import ProjectWorkspace from '@/projects/ProjectWorkspace';
 import type {ProjectEditorProps} from '@/projects/ProjectEditor';
 import {Notifications} from '@/ui/notifications';
@@ -29,7 +29,7 @@ function Harness({phase='configured', route=null}:{phase?:string; route?:string|
   return <Notifications>
     <ProjectWorkspace selected={selected} activeProjectId="demo" projects={[{id:'demo'},{id:'heavy'}]}
       scene={{id:'demo',phase,robots:[],physics_running:false,competition_enabled:false}}
-      catalog={null} disabled={false} operate={async()=>{}}
+      catalog={null} disabled={false}
       onOpen={id=>{open(id);select(id);}} onBack={()=>select(null)} navigation={<nav/>}
       expanded={!selected} busy={false}/>
     <output data-testid="location">{selected ?? 'directory'}</output>
@@ -55,10 +55,11 @@ test.each(['configured','running','stopped','failed'])('cards omit phase %s and 
 });
 
 test('a card holds the model index before navigation, until the editor exits', async () => {
+  const {library: downloads, mount} = renderLibrary();
   const initial = downloads.packs;
   const next = initial.slice();
   downloads.accept(1, 'initial', initial);
-  const page = render(<Harness/>);
+  mount(<Harness/>);
   fireEvent.click(screen.getByRole('button',{name:'demo'}));
   await screen.findByTestId('canvas-demo');
   expect(open).not.toHaveBeenCalled();
@@ -67,7 +68,7 @@ test('a card holds the model index before navigation, until the editor exits', a
   await act(async () => { state.editor!.preparation!.onReady(); });
   expect(open).toHaveBeenCalledOnce();
   expect(downloads.packs).toBe(initial);
-  page.unmount();
+  mount(<></>);
   await vi.waitFor(() => expect(downloads.packs).toBe(next));
 });
 

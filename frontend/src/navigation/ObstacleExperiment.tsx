@@ -1,16 +1,18 @@
-import {binaries, initialExperiment, simulateExperiment} from './experiment';
-import {downloads} from '../downloads/library';
+import * as Effect from 'effect/Effect';
+import {binaries} from './experiment';
+import {experimentLayer, initialSample, ObstacleExperiment as Experiment} from './experiment-session';
+import {DownloadService} from '../downloads/library';
 import {useScoped} from '../ui/useScoped';
-import {observe} from '../core/tasks';
-import {useCommand} from '../ui/useCommand';
+import {useServices} from '../ui/Application';
+import {useService} from '../ui/useService';
 import {DownloadGate} from '../downloads/DownloadGate';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Box,Button,Chip,CircularProgress,LinearProgress,Slider,TextField,IconButton,Stack,ToggleButton,ToggleButtonGroup,Tooltip,Typography} from '@mui/material';
 import {ArrowLeft,Focus,Minus,Plus,RotateCcw} from 'lucide-react';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {validNoiseDensity,type ExperimentCell as Cell,type ExperimentData as Data,type ExperimentLoaded as Loaded} from './obstacle-simulation';
-import {useNotifications} from '../ui/notifications';
+import {type ExperimentCell as Cell,type ExperimentData as Data,type ExperimentLoaded as Loaded} from './obstacle-simulation';
+const changes = Effect.map(Experiment, session => session.changes);
 type View={zoom:number;x:number;y:number};
 const INITIAL:View={zoom:1,x:.5,y:.5};
 const names=['干净参考','加入随机噪点','区域去噪结果'];
@@ -66,32 +68,18 @@ function Evidence({loaded,cell,mode,focus}:{loaded:Loaded;cell:Cell|undefined;mo
  return <div ref={host} aria-label="候选三维证据" style={{width:'100%',height:'100%',minHeight:240}}/>;
 }
 export default function ObstacleExperiment(){
- useScoped(() => downloads.hold, []);
+ const library = useServices().read(DownloadService);
+ useScoped(() => library.hold, [library]);
  return <DownloadGate urls={binaries} subject="避障实验"><LocalExperiment/></DownloadGate>;
 }
 function LocalExperiment(){
- const notify=useNotifications(),request=useCommand();
- const [density,setDensity]=useState(40),[requestMs,setRequestMs]=useState<number|null>(null);
- const [loaded,setLoaded]=useState<Loaded|null>(null),[error,setError]=useState(''),[selected,setSelected]=useState(-1),[view,setView]=useState(INITIAL),[mode,setMode]=useState('local'),[focus,setFocus]=useState(0);
- useEffect(() => observe(initialExperiment, {
-  success({loaded, selected}) { setLoaded(loaded); setSelected(selected); },
-  failure: error => setError(String(error)),
- }), []);
- async function simulate(nextDensity:number,newRandom=false) {
-  if (request.busy || !loaded) return;
-  if(!validNoiseDensity(nextDensity)){notify('噪点密度须在 0 至 200 点/平方米之间','error');return;}
-  const seed=newRandom?crypto.getRandomValues(new Uint32Array(1))[0]:loaded.meta.generation?.seed??9811;
-  const started = performance.now();
-  await request.submit(simulateExperiment(nextDensity, seed), {
-   success(result) {
-    setLoaded(result);
-    setDensity(nextDensity);
-    setRequestMs(performance.now() - started);
-   },
-   failure: error => notify(error.name === 'TimeoutError' ? '推演已超时，请重试' : error.message, 'error'),
-  });
- }
- const running = request.busy;
+ const {state, dispatch} = useService(experimentLayer, changes, initialSample);
+ const {loaded, selected, error, running, requestMs} = state;
+ const [density,setDensity]=useState(40),[view,setView]=useState(INITIAL),[mode,setMode]=useState('local'),[focus,setFocus]=useState(0);
+ const setSelected = (index:number) => dispatch(Effect.flatMap(Experiment, session => session.select(index)));
+ const retry = () => dispatch(Effect.flatMap(Experiment, session => session.retry));
+ const simulate = (value:number, reroll = false) =>
+  dispatch(Effect.flatMap(Experiment, session => session.simulate(value, reroll)));
  const cell=useMemo(()=>loaded?.meta.cells.find(c=>c.y*loaded.meta.width+c.x===selected),[loaded,selected]);
  const data=loaded?.meta,x=selected>=0&&data?selected%data.width:0,y=selected>=0&&data?Math.floor(selected/data.width):0;
 
@@ -104,7 +92,7 @@ function LocalExperiment(){
    <Typography variant="caption" color="text.secondary">{loaded.meta.generation?`${loaded.meta.generation.noise_count.toLocaleString()} 个噪点 · 随机种子 ${loaded.meta.generation.seed} · 处理 ${loaded.meta.generation.elapsed_ms} ms${loaded.meta.generation.timings_ms?` · 模型前向 ${loaded.meta.generation.timings_ms.network.toFixed(0)} ms · 特征 ${loaded.meta.generation.timings_ms.features.toFixed(0)} ms`:''}${requestMs!==null?` · 请求 ${requestMs.toFixed(0)} ms`:''}`:`初始样本 ${loaded.meta.report?.injected_noise_points.toLocaleString()||'4200'} 个噪点`}{running?' · 当前显示上一次结果':''}</Typography>
   </Stack>}
   <LinearProgress aria-label="推演进度" sx={{height:3,flexShrink:0,visibility:running?'visible':'hidden'}}/>
-  {!loaded?<Box sx={{flex:1,display:'grid',placeItems:'center'}}>{error?<Typography color="error">{error}</Typography>:<CircularProgress aria-label="加载实验数据"/>}</Box>:<>
+  {!loaded?<Box sx={{flex:1,display:'grid',placeItems:'center'}}>{error?<Stack spacing={1}><Typography color="error">{error}</Typography><Button onClick={retry}>重试</Button></Stack>:<CircularProgress aria-label="加载实验数据"/>}</Box>:<>
    <Stack direction="row" spacing={1} sx={{px:2,py:1,alignItems:'center'}}><Typography variant="body2" color="text.secondary" sx={{flex:1}}>点击地图查看局部证据 · 拖动平移 · 滚轮缩放 · 三幅地图同步</Typography><Tooltip title="缩小"><IconButton aria-label="缩小地图" size="small" onClick={()=>setView(v=>({...v,zoom:Math.max(.7,v.zoom/1.4)}))}><Minus size={18}/></IconButton></Tooltip><Tooltip title="放大"><IconButton aria-label="放大地图" size="small" onClick={()=>setView(v=>({...v,zoom:Math.min(12,v.zoom*1.4)}))}><Plus size={18}/></IconButton></Tooltip><Tooltip title="适应场地"><IconButton aria-label="适应场地" size="small" onClick={()=>setView(INITIAL)}><RotateCcw size={18}/></IconButton></Tooltip></Stack>
    <Box sx={{display:'grid',gridTemplateColumns:'repeat(3,minmax(0,1fr))',gap:1.5,px:2,height:'40%',minHeight:250}}>{names.map((name,index)=><Stack key={name} sx={{border:1,borderColor:'divider',borderRadius:'8px',overflow:'hidden',minWidth:0}}><Stack direction="row" sx={{px:1.5,py:1,alignItems:'center',bgcolor:'#fff',borderBottom:1,borderColor:'divider'}}><Typography variant="subtitle2" sx={{flex:1}}>{name}</Typography><Typography variant="caption" color="text.secondary">{(index===0?loaded.meta.geometry:index===1?loaded.meta.hits:loaded.meta.model).filter(v=>v===100).length} 格</Typography></Stack><Box sx={{flex:1,minHeight:0}}><Raster data={loaded.meta} index={index} selected={selected} onSelect={setSelected} view={view} onView={setView}/></Box></Stack>)}</Box>
    <Box sx={{px:2,py:1,display:'flex',gap:2,alignItems:'center'}}>{[['#6750a4','原有障碍区域'],['#d9621d','原有区域之外的候选'],['#ffffff','无绘制区域']].map(([color,label])=><Stack key={label} direction="row" spacing={.75} sx={{alignItems:"center"}}><Box sx={{width:12,height:12,bgcolor:color,border:'1px solid #bcb7c3',borderRadius:'2px'}}/><Typography variant="caption">{label}</Typography></Stack>)}<Typography variant="caption" color="text.secondary">颜色对照使用已知干净参考，仅用于实验检查</Typography></Box>

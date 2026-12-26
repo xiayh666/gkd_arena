@@ -1,6 +1,6 @@
 import {ObjectPanelFrame} from '@/scene/ObjectTools';
 import {afterEach, expect, test, vi} from 'vitest';
-import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '../../fixtures/render';
 import SceneRemotes from '@/control/SceneRemotes';
 import type {RunActions} from '@/scene/SceneRuntime';
 import type {RobotEntity} from '@/scene/scene-objects';

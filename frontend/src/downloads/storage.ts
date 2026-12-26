@@ -8,11 +8,18 @@ export interface FileStore {
   get(hash: string): Promise<Blob | undefined>;
   put(hash: string, blob: Blob): Promise<void>;
   remove(hashes: string[]): Promise<void>;
+  close?(): void;
 }
 
 export class BrowserFiles implements FileStore {
   constructor(private readonly name = "arena-preview-files") {}
   private db?: Promise<IDBDatabase>;
+
+  close() {
+    const db = this.db;
+    this.db = undefined;
+    if (db) void db.then(value => value.close(), () => {});
+  }
 
   private open() {
     if (!this.db) {

@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor} from '../../fixtures/render';
 import NavigationRouteControls from '@/navigation/NavigationRouteControls';
 import type {NavigationResult} from '@/navigation/navigation-view';
 const value={available:true,runtime_generation:'runtime-one',snapshot:{state:'tracking',generation:Array(16).fill(1),source_epoch:7,resets:0,grid:{},support_grid:{},planning:{state:'idle'}}} as NavigationResult;

@@ -40,6 +40,9 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
   let retired = yield* Deferred.make<void>();
   let sample: NavigationResult | null = null, token = '';
   let revision: MissionReceipt | undefined;
+  let suspended = false;
+  let submitted: {draft: MppiDraft; token: string} | undefined;
+  let superseded: string | undefined;
   let accepted: (MissionReceipt & {config: MppiConfig}) | undefined;
   const publish = (state: Phase) => {
     phase = state;
@@ -104,6 +107,11 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     sample = value;
     const plan = value?.available ? value.snapshot?.planning : null;
     const next = missionIdentity(value) + ':' + (plan?.mission_id ?? '');
+    if (superseded === next && plan?.mission_id && activeNavigationStates.has(plan.state)) {
+      sample = null;
+      return;
+    }
+    superseded = undefined;
     if (token !== next) {
       token = next;
       retireWrites();
@@ -111,7 +119,7 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     }
     if (plan?.mission_id && (!edited || revision?.id !== plan.mission_id))
       revision = {id:plan.mission_id, config_revision:plan.config_revision ?? 0};
-    if (!plan?.config) return;
+    if (suspended || !plan?.config) return;
     const profile = plan.config;
     if (edited) {
       const equal = same(profile, parseTuning(draft).config);
@@ -141,7 +149,8 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     if (Object.keys(errors).length) return publish('参数有误');
     if (!save(config)) return;
     const plan = sample?.available ? sample.snapshot?.planning : null;
-    if (!plan?.mission_id || !activeNavigationStates.has(plan.state)) return publish('下次导航使用');
+    if (suspended || !plan?.mission_id || !activeNavigationStates.has(plan.state))
+      return publish('下次导航使用');
     apply({config, owner:retired});
   }
   function change(key: MppiKey, value: string) {
@@ -157,7 +166,7 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
   }
   function readRunning() {
     const plan = sample?.snapshot?.planning;
-    if (!plan?.config || !plan.mission_id || !save(plan.config)) return;
+    if (busy || suspended || !plan?.config || !plan.mission_id || !save(plan.config)) return;
     delay(Effect.void);
     edited = pending = false;
     revision = {id:plan.mission_id, config_revision:plan.config_revision ?? 0};
@@ -165,13 +174,32 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     publish('已生效');
   }
   const reset = () => { edited = pending = true; draft = tuningDraft(mppiDefaults); commit(); };
-  const markStarted = (reply: MissionReceipt) => {
-    // A start receipt can arrive before polling has observed the new task.
+  // A start/stop changes mission ownership. Retire every pending write to
+  // the old task before posting the command, including a pending blur.
+  function beginCommand() {
     retireWrites();
-    edited = false;
+    submitted = {draft, token};
+    suspended = true;
+    publish(edited ? '编辑中' : '下次导航使用');
+  }
+  function endCommand(reply?: MissionReceipt, enabled = false) {
+    suspended = false;
+    const previous = submitted;
+    submitted = undefined;
+    if (!reply || !previous) return;
+    retireWrites();
+    // The planner can still be echoing a retired mission. Edits made now
+    // must never be dispatched as a configuration write to that mission.
+    if (previous.token === token && (!enabled || reply.id !== sample?.snapshot?.planning?.mission_id)) {
+      superseded = previous.token;
+      sample = null;
+    }
+    if (!enabled) return publish('下次导航使用');
     revision = reply;
-    publish('等待规划器确认');
-  };
-  return {observe, change, commit, readRunning, reset, markStarted};
+    edited = previous.draft !== draft;
+    publish(edited ? '编辑中' : '等待规划器确认');
+  }
+  return {observe, change, commit, readRunning, reset, beginCommand, endCommand,
+    current: () => parseTuning(draft)};
 });
 export type TuningSession = Effect.Success<ReturnType<typeof openTuning>>;

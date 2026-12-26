@@ -1,8 +1,9 @@
 import * as Effect from 'effect/Effect';
-import {fromPromise, run} from '../core/tasks';
-import {isSimulationPath} from '../desktop/desktop-webots';
+import {attempt, fromPromise, run} from '../core/tasks';
+import {isSimulationPath} from '../desktop/paths';
 import { isClosed, isOpen, SiteConnection, type Link, type OrderedChannel } from './siteChannel';
-import { hosted, peer, ConnectionLost, opened } from './peer';
+import { hosted, ConnectionLost, opened } from './peer';
+import {ResourceLink, type Connection} from './connection';
 
 type Receiver = {
   status?: number;
@@ -24,13 +25,15 @@ class WorkspaceChannel {
   private readonly active = new Map<number, Receiver>();
   private next = 0;
   private disposed = false;
-  constructor(readonly pc: Link) {
+  private readonly opening = new AbortController();
+  constructor(readonly pc: Link, private readonly link: Connection) {
     const dc = pc.createDataChannel('arena-api', { ordered: true });
     this.channel = dc;
     dc.binaryType = 'arraybuffer';
-    this.ready = opened(dc, AbortSignal.timeout(12000)).then(
+    this.ready = opened(dc, AbortSignal.any([this.opening.signal, AbortSignal.timeout(12000)])).then(
       () => {
-        peer.online(pc);
+        if (this.disposed) throw new ConnectionLost();
+        link.online(pc);
         dc.onclose = dc.onerror = () => this.close();
         dc.onmessage = ({ data }) => this.accept(data);
       },
@@ -43,9 +46,10 @@ class WorkspaceChannel {
   get closed() {
     return this.disposed || isClosed(this.channel);
   }
-  private close() {
-    if(this.disposed)return;
-    this.disposed=true;
+  close(lost = true) {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.opening.abort();
     for (const item of this.active.values()) {
       item.cleanup();
       item.reject(new ConnectionLost());
@@ -53,7 +57,7 @@ class WorkspaceChannel {
     this.active.clear();
     this.channel.onclose = this.channel.onmessage = this.channel.onerror = null;
     this.channel.close();
-    peer.lost(this.pc);
+    if (lost) this.link.lost(this.pc);
   }
   private accept(data: unknown) {
     if (!(data instanceof ArrayBuffer) || data.byteLength < headerBytes) return this.close();
@@ -122,42 +126,69 @@ class WorkspaceChannel {
   }
 }
 
-let current: WorkspaceChannel | undefined;
-export async function workspaceResponse(path: string, options: RequestInit = {}): Promise<Response> {
-  if (!hosted) {
-    const host = typeof location === 'undefined' ? 'localhost' : location.hostname;
-    const statusRead = path === '/api/v1/status' && (options.method ?? 'GET') === 'GET';
-    if (!statusRead && !['localhost','127.0.0.1','[::1]'].includes(host) && isSimulationPath(path.slice('/api/v1/'.length)))
-      throw Error('请通过本机 Arena 地址或正式站点打开项目。');
-    return fetch(path, options);
+// The API channel belongs to the authorized workspace. Disposing it
+// interrupts pending reads and writes without failing the shared file link.
+class WorkspaceClient {
+  private channel?: WorkspaceChannel;
+  private readonly lifetime = new AbortController();
+  constructor(private readonly link: Connection) {}
+
+  close() {
+    // Remove request listeners before interrupting the callers. A closing
+    // socket cannot deliver cancel frames and must not fail the account link.
+    this.channel?.close(false);
+    this.lifetime.abort();
+    this.channel = undefined;
   }
-  if (
-    !path.startsWith('/api/v1/') ||
-    path.length > 4096 ||
-    (options.body != null && typeof options.body !== 'string')
-  )
-    throw Error('工作空间请求格式无效');
-  const method = options.method ?? 'GET';
-  const data = new TextEncoder().encode(options.body ?? '');
-  if (data.length > maxDocument) throw Error('工作空间文档不可超过 2 MB');
-  // Local control is never forwarded to the appliance, including on failure.
-  const apiPath = path.slice('/api/v1/'.length);
-  if (isSimulationPath(apiPath)) throw Error('当前场景没有绑定浏览器仿真。');
-  const connect = fromPromise(() => peer.connect());
-  const send = (pc: Link) => Effect.gen(function*() {
-    if (!current || current.pc !== pc || current.closed) current = new WorkspaceChannel(pc);
-    const api = current;
-    yield* fromPromise(() => api.ready);
-    const request = fromPromise(signal => api.send(path, method, data, signal));
-    if (method === 'GET' || !(pc instanceof SiteConnection)) return yield* request;
-    return yield* Effect.acquireUseRelease(
-      Effect.sync(() => pc.hold()), () => request, release => Effect.sync(release),
-    );
-  });
-  const program = Effect.flatMap(connect, pc => Effect.catch(send(pc), error => {
-    if (!(error instanceof ConnectionLost) || method !== 'GET' ||
-        (pc.connectionState === 'connected' && !peer.viaSite())) return Effect.fail(error);
-    return Effect.flatMap(connect, next => next === pc ? Effect.fail(error) : send(next));
-  }));
-  return run(program, options.signal ?? AbortSignal.timeout(20000));
+
+  send = async (path: string, options: RequestInit = {}): Promise<Response> => {
+    const link = this.link;
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, this.lifetime.signal]) : this.lifetime.signal;
+    signal.throwIfAborted();
+    if (!hosted) {
+      const host = typeof location === 'undefined' ? 'localhost' : location.hostname;
+      const statusRead = path === '/api/v1/status' && (options.method ?? 'GET') === 'GET';
+      if (!statusRead && !['localhost','127.0.0.1','[::1]'].includes(host) && isSimulationPath(path.slice('/api/v1/'.length)))
+        throw Error('请通过本机 Arena 地址或正式站点打开项目。');
+      return fetch(path, {...options, signal});
+    }
+    if (
+      !path.startsWith('/api/v1/') ||
+      path.length > 4096 ||
+      (options.body != null && typeof options.body !== 'string')
+    )
+      throw Error('工作空间请求格式无效');
+    const method = options.method ?? 'GET';
+    const data = new TextEncoder().encode(options.body ?? '');
+    if (data.length > maxDocument) throw Error('工作空间文档不可超过 2 MB');
+    // Local control is never forwarded to the appliance, including on failure.
+    const apiPath = path.slice('/api/v1/'.length);
+    if (isSimulationPath(apiPath)) throw Error('当前场景没有绑定浏览器仿真。');
+    const connect = link.connect;
+    const send = (pc: Link) => Effect.gen({self:this}, function*() {
+      if (!this.channel || this.channel.pc !== pc || this.channel.closed) {
+        this.channel?.close(false);
+        this.channel = yield* attempt(() => new WorkspaceChannel(pc, link));
+      }
+      const channel = this.channel;
+      yield* fromPromise(() => channel.ready);
+      const request = fromPromise(signal => channel.send(path, method, data, signal));
+      if (method === 'GET' || !(pc instanceof SiteConnection)) return yield* request;
+      return yield* Effect.acquireUseRelease(
+        Effect.sync(() => pc.hold()), () => request, release => Effect.sync(release),
+      );
+    });
+    const program = Effect.flatMap(connect, pc => Effect.catch(send(pc), error => {
+      if (!(error instanceof ConnectionLost) || method !== 'GET' ||
+          (pc.connectionState === 'connected' && !link.viaSite())) return Effect.fail(error);
+      return Effect.flatMap(connect, next => next === pc ? Effect.fail(error) : send(next));
+    }));
+    return run(program, options.signal ? signal : AbortSignal.any([signal, AbortSignal.timeout(20000)]));
+  };
 }
+
+export const openWorkspaceTransport = Effect.acquireRelease(
+  Effect.map(ResourceLink, link => new WorkspaceClient(link)),
+  client => Effect.sync(() => client.close()),
+);

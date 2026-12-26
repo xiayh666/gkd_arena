@@ -4,13 +4,10 @@ import {AppBar, Box, Button, Card, CardActionArea, CardContent, Chip, Toolbar, T
 import {FolderOpen, Layers, RefreshCw} from 'lucide-react';
 import {CardProgress, PreparedView} from '../ui/PreparedView';
 import {usePreparedView} from '../ui/usePreparedView';
-import * as Effect from 'effect/Effect';
-import {fromPromise} from '../core/tasks';
-import {afterTask, task} from '../core/preparation';
+import {resource} from '../core/preparation';
+import {openProject} from './open';
 import {useNotifications} from '../ui/notifications';
-import {downloads} from '../downloads/library';
-import {sceneSource, type SceneSource} from '../scene/scene-source';
-import {offlineEditor} from '../simulation/engine';
+import type {SceneSource} from '../scene/scene-source';
 import type {ProjectEditorProps} from './ProjectEditor';
 
 interface Props extends Omit<ProjectEditorProps, 'projectId' | 'initial' | 'preparation' | 'onExit'> {
@@ -22,6 +19,7 @@ interface Props extends Omit<ProjectEditorProps, 'projectId' | 'initial' | 'prep
   navigation: ReactNode;
   expanded: boolean;
   busy: boolean;
+  onRefresh?: () => void;
 }
 
 type ProjectContent = {
@@ -29,26 +27,18 @@ type ProjectContent = {
   initial: SceneSource;
   browser: boolean;
 };
-const catalogVersion = task(downloads.hold);
-const editorModule = task(fromPromise(() => import('./ProjectEditor')));
+const editorModule = resource(async () => (await import('./ProjectEditor')).default);
 
 export default function ProjectWorkspace(props: Props) {
-  const {selected, activeProjectId, onOpen, onBack, expanded, busy, navigation, projects, ...editor} = props;
+  const {selected, activeProjectId, onOpen, onBack, onRefresh, expanded, busy, navigation, projects, ...editor} = props;
   const notify = useNotifications();
   const prefix = useStorageKey('');
   const view = usePreparedView<ProjectContent>({
     selected, onOpen, onBack,
     onError: message => notify('项目加载失败：' + message, 'error'),
-    plan(id, firstFrame) {
-      const browser = !!editor.browserSimulation || id !== activeProjectId;
-      const scene = sceneSource(id, browser && !offlineEditor, prefix);
-      return {
-        content: afterTask([catalogVersion, editorModule, scene], (_, module, initial) => Effect.succeed({
-          Editor: module.default, initial, browser,
-        })),
-        ready: firstFrame,
-      };
-    },
+    plan: (id, firstFrame) => openProject(
+      {id, activeProjectId, browserSimulation:editor.browserSimulation, prefix}, editorModule, firstFrame,
+    ),
   });
   const content = view.content;
   const items = projects.length ? projects : [{id: activeProjectId}];
@@ -70,7 +60,7 @@ export default function ProjectWorkspace(props: Props) {
         <Toolbar/>
         <Box className="page-content">
           <Box sx={{display:'flex', justifyContent:'flex-end', mb:2}}>
-            <Button variant="outlined" startIcon={<RefreshCw size={17}/>} disabled={busy} onClick={editor.onRefresh}>刷新</Button>
+            <Button variant="outlined" startIcon={<RefreshCw size={17}/>} disabled={busy} onClick={onRefresh}>刷新</Button>
           </Box>
           <Box className="card-grid">
             {items.map(({id}) => {

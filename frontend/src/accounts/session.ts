@@ -3,8 +3,11 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import * as FiberHandle from 'effect/FiberHandle';
+import * as FiberSet from 'effect/FiberSet';
 import * as Layer from 'effect/Layer';
-import type * as Scope from 'effect/Scope';
+import * as Scope from 'effect/Scope';
+import * as Exit from 'effect/Exit';
+import type {Lifetime} from '../core/application';
 import * as SubscriptionRef from 'effect/SubscriptionRef';
 import type {Session} from './identity';
 
@@ -52,6 +55,18 @@ const makeSession = Effect.gen(function*() {
   const preparation = yield* FiberHandle.make<void, never>();
   const warm = yield* FiberHandle.runtime(preparation)();
   let replacing = false;
+  const admission = yield* Scope.fork(yield* Effect.scope);
+  // Tie private work to both its view and the authorized account. Revocation
+  // awaits its finalizers independently of rendering or document navigation.
+  const authorized: Lifetime = work => Effect.suspend(() => {
+    const user = current()?.user;
+    if (replacing || !user || user.disabled || user.access === 'pending') return Effect.interrupt;
+    return Effect.acquireUseRelease(
+      Effect.forkIn(work, admission, {startImmediately:true}),
+      fiber => Fiber.join(fiber),
+      fiber => Fiber.interrupt(fiber),
+    );
+  });
 
   // Navigation can be delayed or blocked. Revoke the old workspace locally
   // before requesting a new document, even when the check is interrupted.
@@ -61,6 +76,7 @@ const makeSession = Effect.gen(function*() {
     yield* SubscriptionRef.set(state, {failed: false});
     // A server-side revocation is itself running in the reads handle.
     if (localLogout) yield* FiberHandle.clear(reads);
+    yield* Scope.close(admission, Exit.void);
     yield* FiberHandle.clear(preparation);
     host.clear();
     if (localLogout) host.announce();
@@ -104,12 +120,16 @@ const makeSession = Effect.gen(function*() {
       return yield* Effect.failCause(result.cause);
   });
   // Concurrent clicks share one request. A failed attempt can be retried immediately.
-  const signOut = yield* Effect.cachedWithTTL(Effect.gen(function*() {
+  // The caller can be inside admission. Run the actual logout in the
+  // site scope so closing admission never waits on its own finalizer.
+  const runAtSite = yield* FiberSet.makeRuntime();
+  const logout = yield* Effect.cachedWithTTL(Effect.gen(function*() {
     if (replacing) return;
     yield* host.logout;
     yield* leave(false, true);
   }), 0);
-  return {changes: SubscriptionRef.changes(state), snapshot: SubscriptionRef.get(state), refresh, signOut};
+  const signOut = Effect.suspend(() => Fiber.join(runAtSite(logout)));
+  return {changes: SubscriptionRef.changes(state), snapshot: SubscriptionRef.get(state), refresh, signOut, authorized};
 });
 
 export class Sessions extends Context.Service<Sessions, Effect.Success<typeof makeSession>>()('arena/Sessions') {}

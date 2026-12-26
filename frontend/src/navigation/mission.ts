@@ -26,7 +26,7 @@ interface Mission {
 
 export function missionIdentity(value: NavigationResult | null) {
   const snapshot = value?.snapshot;
-  return JSON.stringify([value?.runtime_generation, snapshot?.generation, snapshot?.source_epoch, snapshot?.resets]);
+  return JSON.stringify([value?.available, value?.runtime_generation, snapshot?.generation, snapshot?.source_epoch, snapshot?.resets]);
 }
 
 export function missionClient(send: SimResponse, robot: string) {

@@ -1,32 +1,37 @@
 import * as Effect from 'effect/Effect';
 import {canDownload, type Member} from '../accounts/identity';
 import {listen, subscribe} from '../core/lifetime';
-import {attempt, fromPromise} from '../core/tasks';
-import {cancelIndex, loadIndex} from './browserIndex';
-import {downloads} from './library';
-import {peer} from './peer';
+import {attempt} from '../core/tasks';
+import {BrowserIndex} from './browserIndex';
+import {DownloadService} from './library';
+import {ResourceLink} from './connection';
 
 export const openLibrary = Effect.fn('Downloads.openLibrary')(function*(user: Member, index?: string) {
   if (!canDownload(user)) return;
   if (!index) return yield* Effect.fail(Error('资源清单暂不可用，请刷新页面'));
-  const packs = yield* fromPromise(() => loadIndex(user.id, index));
-  yield* attempt(() => downloads.accept(user.id, index, packs));
-  if (!downloads.enabled) {
+  const manifest = yield* BrowserIndex;
+  const library = yield* DownloadService;
+  const packs = yield* manifest.read(user.id, index);
+  yield* attempt(() => library.accept(user.id, index, packs));
+  if (!library.enabled) {
     // Installation state must also be available to the first download gate.
-    yield* fromPromise(() => downloads.start(true, user.owner ? undefined : user.id));
-  } else if (downloads.checking) {
-    yield* fromPromise(() => downloads.refresh());
+    yield* library.initialize(true, user.owner ? undefined : user.id);
+  } else if (library.checking) {
+    yield* library.scan;
   }
 });
 
 export const watchRecovery = (resume: () => void) => Effect.gen(function*() {
-  yield* subscribe(() => peer.subscribe(() => {
-    if (peer.snapshot() === 'connected') resume();
+  const link = yield* ResourceLink;
+  yield* subscribe(() => link.subscribe(() => {
+    if (link.snapshot() === 'connected') resume();
   }));
   yield* listen(window, 'online', resume);
 });
 
-export function restartIndex() {
-  cancelIndex();
-  if (peer.snapshot() === 'connecting') peer.close();
-}
+export const restartIndex = Effect.gen(function*() {
+  const index = yield* BrowserIndex;
+  const link = yield* ResourceLink;
+  index.cancel();
+  if (link.snapshot() === 'connecting') link.close();
+});

@@ -21,8 +21,11 @@ import {AccountContext, pageSession} from './accounts/account';
 import {useSession} from './accounts/useSession';
 import { LaunchProgress } from './accounts/LaunchProgress';
 import { SignIn, Waiting } from './accounts/SignIn';
-const Workspace = lazy(() => import('./accounts/Workspace'));
+import {SiteApplication} from './ui/Application';
+import {browserSite} from './accounts/browserSession';
+const Workspace = lazy(() => import('./Workspace'));
 const initial = pageSession();
+const site = browserSite(initial);
 
 function Unavailable() {
   return (
@@ -62,7 +65,7 @@ function Site() {
       ) : (
         <LoadBoundary>
           <Suspense fallback={<LaunchProgress done={2} label="正在加载工作空间" />}>
-            <Workspace index={session.peer?.index} />
+            <Workspace key={session.user.id} index={session.peer?.index} />
           </Suspense>
         </LoadBoundary>
       )}
@@ -76,7 +79,7 @@ function HostedArena() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      <Site />
+      <LoadBoundary><SiteApplication layer={site}><Site /></SiteApplication></LoadBoundary>
     </ThemeProvider>
   );
 }

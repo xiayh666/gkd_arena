@@ -119,7 +119,6 @@ export default function RobotDetails({
   category = "component",
   onCategoryChange,
   deviceModels = [],
-  onProgramsSaved,
   onBack,
   active = true,
   onModelReady,
@@ -131,14 +130,13 @@ export default function RobotDetails({
   category?: string;
   onCategoryChange?: (category: string) => void;
   deviceModels?: DeviceModel[];
-  onProgramsSaved?: () => void;
   onBack?: () => void;
   active?:boolean;
   onModelReady?:()=>void;
   onDefer?:()=>void;
   onModelError?:(message:string)=>void;
 }) {
-  const variantEditor = useVariantEditor(baseDefinition,onProgramsSaved,deviceModels,assembling);
+  const variantEditor = useVariantEditor(baseDefinition,deviceModels,assembling);
   const workflow=['interface','component','appearance','program'];
   const phase=workflow.indexOf(category);
   const [loaded,setLoaded]=useState<LoadedParts & {key:string}>();
@@ -177,7 +175,7 @@ export default function RobotDetails({
     setSelected(current => current && accepts(current) ? current : null);
   }, [category]);
   const interfaceEditor=useRobotInterfaces({definition:baseDefinition,spec:variantEditor.spec,patch:variantEditor.patch,readOnly:variantEditor.readOnly,selected,onSelect:setSelected,onVisit:id=>{setSelected(id);onCategoryChange?.("component");}});
-  const programEditor=useProgramEditor(d,category === "program",selected,setSelected,()=>{onProgramsSaved?.();if(variantEditor.id!=='default')void variantEditor.reload();},variantEditor.id);
+  const programEditor=useProgramEditor(d,category === "program",selected,setSelected,()=>{if(variantEditor.id!=='default')void variantEditor.reload();},variantEditor.id);
   useEffect(()=>setEditingParts(false),[selected,category,variantEditor.readOnly]);
   const accepts = (id: string) =>
     category === "component"

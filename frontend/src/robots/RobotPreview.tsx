@@ -1,9 +1,10 @@
 import {useThumbnail} from '../downloads/thumbnail';
-import {downloads} from '../downloads/library';
+import {useServices} from '../ui/Application';
+import {DownloadService} from '../downloads/library';
 import {robotKey} from './robot-definition';
 import {Bot} from 'lucide-react';
 import { Box, Typography, Skeleton } from "@mui/material";
-import {useRobotPreviewFrame} from "./robot-preview-frame";
+import {usePreviewFrame} from "../models/usePreviewFrame";
 import type { VisualModel } from "../api";
 export default function RobotPreview({
   name,
@@ -14,7 +15,8 @@ export default function RobotPreview({
   version: string | null;
   visual?: VisualModel | null;
 }) {
-  const key=robotKey({definition_id:name,version}),frame=useRobotPreviewFrame(key);
+  const key=robotKey({definition_id:name,version}),frame=usePreviewFrame(key);
+  const downloads = useServices().read(DownloadService);
   const poster = useThumbnail(visual);
   return (
     <Box

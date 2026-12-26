@@ -5,10 +5,11 @@ import type {NavigationResult} from './navigation-view';
 
 import {equals} from 'effect/Equal';
 import {useStorageKey} from '../accounts/account';
-import {observe} from '../core/tasks';
+import {useServices} from '../ui/Application';
 import {addRoute, RouteIssue, savedRoutes, validPoints, writeRoutes, type Entry, type Point} from './routes';
 
 export default function NavigationRouteLibrary({storageKey,robot,value,route,setRoute}:{storageKey:string;robot:string;value:NavigationResult|null;route:Point[];setRoute:(points:Point[])=>void}){
+ const {observe} = useServices();
  const notify = useNotifications();
  const key = useStorageKey('arena.navigation.routes.' + storageKey + ':' + robot);
  const [entries, setEntries] = useState<Entry[]>([]);
@@ -16,7 +17,7 @@ export default function NavigationRouteLibrary({storageKey,robot,value,route,set
  useEffect(() => {
   setSelected(''); setName(''); setRemove(false);
   return observe(savedRoutes(key), {success:setEntries, failure:() => setEntries([])});
- }, [key]);
+ }, [key, observe]);
  const chosen = entries.find(e => e.id === selected), snapshot = value?.available ? value.snapshot : null;
  const sameSession = !!chosen && !!snapshot && snapshot.state === 'tracking' &&
   equals(chosen.generation, snapshot.generation) && chosen.sourceEpoch === (snapshot.source_epoch ?? 0) &&

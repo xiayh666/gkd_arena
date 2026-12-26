@@ -4,7 +4,7 @@ import * as Effect from 'effect/Effect';
 import {SharedReads, withFileLock} from '../core/files';
 import {fromPromise, run} from '../core/tasks';
 import manifest from '../../../deploy/site/simulation.json';
-import {peer} from '../downloads/peer';
+import type {Connection} from '../downloads/connection';
 import {BrowserFiles, type FileStore} from '../downloads/storage';
 
 type Module = keyof typeof manifest.workers;
@@ -18,7 +18,8 @@ export class ProjectModules {
   private readonly programs = new SharedReads<Module, Blob>('success');
   private readonly controller = new AbortController();
   constructor(
-    private readonly user = peer.accountId,
+    private readonly link: Pick<Connection, 'accountId' | 'bytes'>,
+    private readonly user = link.accountId,
     private readonly files:FileStore = new BrowserFiles('arena-engines-' + user),
   ) {}
   close() {
@@ -31,10 +32,11 @@ export class ProjectModules {
   }
 
   private program(name: Module) {
-    const {user, files, controller} = this;
+    const {user, files, link} = this;
+    const authorized = () => !!user && user === link.accountId;
     const hash = manifest.workers[name], expected = manifest.sizes[name];
     const read = Effect.gen(function*() {
-      if (!user || user !== peer.accountId) return yield* Effect.fail(Error('请重新打开项目。'));
+      if (!authorized()) return yield* Effect.fail(Error('请重新打开项目。'));
       // An account may retain one copy per module. Verify the actual bytes,
       // because a corrupt cache entry can have the expected size.
       const saved = yield* fromPromise(() => files.get(name)).pipe(Effect.catch(() => Effect.succeed(undefined)));
@@ -44,16 +46,19 @@ export class ProjectModules {
         const actual = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
         if (actual === hash) return saved;
       }
-      const data = yield* fromPromise(signal => peer.buffer('/engines/arena-' + filename(name), {
-        hash, expected, signal: AbortSignal.any([signal, controller.signal]),
-      }));
-      if (user !== peer.accountId) return yield* Effect.fail(Error('请重新打开项目。'));
+      if (!authorized()) return yield* Effect.fail(Error('请重新打开项目。'));
+      const data = yield* link.bytes('/engines/arena-' + filename(name), {hash, expected});
+      if (!authorized()) return yield* Effect.fail(Error('请重新打开项目。'));
       const file = new Blob([data], {type:'text/javascript'});
       // Storage is optional. A verified in-memory copy still works on a full disk.
       yield* Effect.ignore(fromPromise(() => files.put(name, file)));
       return file;
     });
-    return this.programs.read(name, withFileLock('arena-engine-' + user + '-' + name, read));
+    return Effect.suspend(() => {
+      if (!authorized()) return Effect.fail(Error('请重新打开项目。'));
+      return Effect.flatMap(this.programs.read(name, withFileLock('arena-engine-' + user + '-' + name, read)),
+        file => authorized() ? Effect.succeed(file) : Effect.fail(Error('请重新打开项目。')));
+    });
   }
 
   private preload(names: Module[]) {
@@ -73,7 +78,9 @@ export class ProjectModules {
       if (this.controller.signal.aborted) { port.close(); return; }
       const bytes = Effect.flatMap(this.program(name), file => fromPromise(() => file.arrayBuffer()));
       const reply = Effect.match(bytes, {
-        onSuccess: data => port.postMessage({bytes:data}, [data]),
+        onSuccess: data => this.user && this.link.accountId === this.user
+          ? port.postMessage({bytes:data}, [data])
+          : port.postMessage({error:'请重新打开项目。'}),
         onFailure: error => port.postMessage({error:error.message || '仿真程序读取失败。'}),
       });
       Effect.runFork(Effect.ensuring(reply, Effect.sync(() => port.close())), {signal: this.controller.signal});

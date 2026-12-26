@@ -40,7 +40,9 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { downloads, formatSize } from '../downloads/library';
+import { formatSize } from '../downloads/library';
+import {useDownloads} from '../downloads/DownloadGate';
+import {useScoped} from '../ui/useScoped';
 import { useCovers } from '../downloads/useCovers';
 import { useSaveResource } from '../downloads/PeerTransfer';
 import { canDownload, useAccount } from './account';
@@ -150,6 +152,8 @@ function archive(pack: Pack) {
 
 function PackDetails({ pack, close, download }: { pack: Pack; close: () => void; download: boolean }) {
   const save = useSaveResource();
+  const library = useDownloads();
+  useScoped(() => library.hold, [library, pack]);
   const [query, setQuery] = useState(''),
     [group, setGroup] = useState(''),
     [page, setPage] = useState(1);
@@ -262,7 +266,7 @@ function PackDetails({ pack, close, download }: { pack: Pack; close: () => void;
                 {data?.items.map((file) => {
                   const asset =
                     download && file.format === 'GLB'
-                      ? downloads.packs.flatMap((p) => p.files).find((f) => f.sha256 === file.sha256)
+                      ? library.packs.flatMap((p) => p.files).find((f) => f.sha256 === file.sha256)
                       : undefined;
                   return (
                     <Stack
@@ -378,13 +382,19 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
   const save = useSaveResource();
   const [query, setQuery] = useState(''),
     [category, setCategory] = useState(''),
-    [page, setPage] = useState(1);
+    [cursor, setCursor] = useState({page:1, revision:''});
+  const {page, revision} = cursor;
   const [selected, setSelected] = useState<Pack>();
   const params = new URLSearchParams({ limit: '24', offset: String((page - 1) * 24) });
+  if (revision) params.set('revision', revision);
   if (query.trim()) params.set('q', query.trim());
   if (category) params.set('category', category);
   const url = '/api/library/resources?' + params;
   const {data, loading, error: failure, reload} = useQuery(url, () => packs(url));
+  function refresh() {
+    if (revision) setCursor({page:1, revision:''});
+    else reload();
+  }
   const error = failure?.message;
   const [categories, setCategories] = useState<string[]>([]);
   useEffect(() => {
@@ -415,7 +425,7 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
           </Typography>
           {!download && <Chip size="small" label="仅浏览" sx={{ borderRadius: '6px' }} />}
           <Tooltip title="刷新资源库">
-            <IconButton aria-label="刷新资源库" onClick={reload}>
+            <IconButton aria-label="刷新资源库" onClick={refresh}>
               <RefreshCw size={19} />
             </IconButton>
           </Tooltip>
@@ -423,7 +433,7 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
         <Stack spacing={2.5} sx={{ maxWidth: 1180, mx: 'auto', p: { xs: 2, md: 4 } }}>
           {switcher}
           {error && (
-            <Alert severity="error" action={<Button onClick={reload}>重试</Button>}>
+            <Alert severity="error" action={<Button onClick={refresh}>重试</Button>}>
               {error}
             </Alert>
           )}
@@ -433,7 +443,7 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
               query={query}
               onChange={(q) => {
                 setQuery(q);
-                setPage(1);
+                setCursor({page:1, revision:''});
               }}
             />
             <Stack direction="row" sx={{ gap: 0.75, flexWrap: 'wrap' }}>
@@ -445,7 +455,7 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
                   variant={category === value ? 'filled' : 'outlined'}
                   onClick={() => {
                     setCategory(value);
-                    setPage(1);
+                    setCursor({page:1, revision:''});
                   }}
                   sx={{
                     borderRadius: '8px',
@@ -456,7 +466,7 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
               ))}
             </Stack>
           </Stack>
-          {loading && !data && !error && <LaunchProgress embedded label="正在读取资源目录" action={<Button variant="outlined" onClick={reload}>重试</Button>} />}
+          {loading && !data && !error && <LaunchProgress embedded label="正在读取资源目录" action={<Button variant="outlined" onClick={refresh}>重试</Button>} />}
           {loading && !!data && <LinearProgress aria-label="正在更新资源目录" />}
           <Box
             sx={{
@@ -552,7 +562,7 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
             </Typography>
           )}
           {data && data.total > 24 && (
-            <Pagination count={Math.ceil(data.total / 24)} page={page} onChange={(_, p) => setPage(p)} />
+            <Pagination count={Math.ceil(data.total / 24)} page={page} onChange={(_, p) => setCursor({page:p, revision:data.revision})} />
           )}
         </Stack>
       </Box>

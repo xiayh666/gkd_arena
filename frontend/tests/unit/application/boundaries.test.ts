@@ -66,20 +66,63 @@ test('core can depend only on Effect and other core modules', () => {
   expect(violations(modules('core'), file => !file.startsWith('/src/core/') && !/^effect(\/|$)/.test(file))).toEqual([]);
 });
 
-test('application services can be composed without any view library', () => {
-  const services = [
-    'accounts/session', 'accounts/browserSession', 'accounts/library', 'accounts/repository',
-    'robots/repository', 'devices/catalog', 'scene/scene-source', 'scene/editor', 'simulation/project',
-    'control/remote', 'teaching/bench', 'teaching/feedback', 'navigation/tuning-session',
-    'navigation/feedback', 'navigation/routes', 'navigation/mission', 'vehicle/monitor',
-    'vehicle/agentUpdate', 'vehicle/registry', 'downloads/access', 'downloads/installer', 'downloads/transfer',
-  ].map(name => '/src/' + name + '.ts');
-  const ui = /^(?:react(?:-dom|-router-dom)?|@mui|@emotion|flexlayout-react|lucide-react|\/src\/ui)(?:\/|$)/;
-  expect(violations([...modules('application'), ...services], file => ui.test(file) || file.endsWith('.tsx'))).toEqual([]);
+const files = Object.keys(sources);
+const view = (file: string) => file.endsWith('.tsx') || /\/use[A-Z][^/]*\.ts$/.test(file);
+const ui = /^(?:react(?:-dom|-router-dom)?|@mui|@emotion|flexlayout-react|lucide-react|\/src\/ui)(?:\/|$)/;
+
+test('application services and Effect workflows compose without any view library', () => {
+  // Include new service modules automatically, even if no screen imports them yet.
+  const workflows = files.filter(file => !view(file) && !ui.test(file)
+    && dependencies(file).some(name => /^effect(?:\/(?:Context|Effect|Layer))?$/.test(name)));
+  const domain = ['projects/open', 'scene/edits', 'scene/history', 'teaching/motion', 'robots/assembly'];
+  const roots = [...modules('application'), ...workflows, ...domain.map(name => '/src/' + name + '.ts')];
+  expect(violations(roots, file => ui.test(file) || view(file))).toEqual([]);
 });
 
 test('the public login entry keeps the authorized workspace behind a lazy import', () => {
-  const privateCode = /^\/src\/(?:App\.tsx|accounts\/Workspace\.tsx|(?:application|control|devices|models|navigation|projects|robots|scene|simulation|teaching|vehicle)\/)/;
+  const privateCode = /^\/src\/(?:(?:App|Workspace|accounts\/Workspace)\.tsx|downloads\/(?:library|services|loadModel)\.ts|(?:application|control|desktop|devices|models|navigation|projects|robots|scene|simulation|teaching|vehicle)\/)/;
   const heavy = /^(?:three|@mujoco|@xterm|flexlayout-react)(?:\/|$)/;
   expect(violations(['/src/site.tsx'], file => privateCode.test(file) || heavy.test(file))).toEqual([]);
+});
+
+test('only the application host owns a ManagedRuntime', () => {
+  expect(files.filter(file => dependencies(file).includes('effect/ManagedRuntime'))).toEqual(['/src/core/application.ts']);
+});
+
+test('views run work through their application and leave I/O to the supplied ports', () => {
+  const violations: string[] = [];
+  for (const file of files.filter(view)) {
+    const ast = ts.createSourceFile(file, sources[file], ts.ScriptTarget.Latest);
+    const report = (node: ts.Node) => {
+      const {line} = ast.getLineAndCharacterOfPosition(node.getStart(ast));
+      violations.push(file + ':' + (line + 1) + ' ' + node.getText(ast));
+    };
+    function visit(node: ts.Node) {
+      if (ts.isImportDeclaration(node)) {
+        const name = edge(node);
+        const bindings = node.importClause?.namedBindings;
+        if (name && bindings && ts.isNamedImports(bindings)) {
+          const target = resolve(file, name);
+          for (const item of bindings.elements) {
+            const key = (item.propertyName ?? item.name).text;
+            if (item.isTypeOnly) continue;
+            if ((target === 'effect/Effect' && key.startsWith('run')) ||
+              (target === '/src/core/tasks.ts' && ['run', 'observe', 'consume'].includes(key)) ||
+              (target === '/src/downloads/peer.ts' && key === 'peer') ||
+              (target === '/src/downloads/library.ts' && key === 'downloads') ||
+              ['workspaceTask', 'workspaceContext'].includes(key)) report(item);
+          }
+        }
+      }
+      if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+        const call = node.expression.getText(ast);
+        if (/^(?:(?:globalThis|window)\.)?(?:fetch|WebSocket|Worker|XMLHttpRequest)$/.test(call)
+          || /^Effect\.run/.test(call)) report(node.expression);
+      }
+      if (ts.isIdentifier(node) && ['localStorage', 'sessionStorage'].includes(node.text)) report(node);
+      ts.forEachChild(node, visit);
+    }
+    visit(ast);
+  }
+  expect(violations).toEqual([]);
 });

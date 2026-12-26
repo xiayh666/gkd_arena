@@ -1,5 +1,5 @@
 import {afterEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,within} from '../../fixtures/render';
 import {useState} from 'react';
 vi.mock('@/robots/RobotModel',()=>({default:()=> <div>模型</div>}));
 import RobotDetails,{robotModules} from '@/robots/RobotDetails';

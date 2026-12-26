@@ -1,10 +1,12 @@
+import * as Effect from 'effect/Effect';
 import {run} from '@/core/tasks';
 import {afterEach,expect,test,vi} from 'vitest';
 import type {AgentEvent,AgentInfo,AgentLink,Status} from '@/vehicle/agent';
-import {peer} from '@/downloads/peer';
+import type {Connection} from '@/downloads/connection';
 import {agentFile,checkAgent,compareRelease,installAgent,installers,sendRelease,type UpdateStatus} from '@/vehicle/agentUpdate';
 
-vi.mock('@/downloads/peer',()=>({peer:{buffer:vi.fn()},hosted:true}));
+vi.mock('@/downloads/peer',()=>({hosted:true}));
+const resources={bytes:vi.fn<Connection['bytes']>()};
 vi.mock('../../../../deploy/site/agent.json',()=>({default:{
   amd64:{release:{arch:'amd64',version:'1.10.0',size:3,signer:'fixture',
     sha256:'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',signature:'mock'},
@@ -23,7 +25,7 @@ function transport(agent?:AgentInfo) {
   const status:Status={phase:'offline',agent,buses:[],shortcuts:[]};
   const change=(phase:Status['phase'])=>{status.phase=phase;reads.forEach(f=>f());};
   return {
-    connect:vi.fn(async()=>change('connected')),
+    connect:vi.fn(()=>Effect.sync(()=>change('connected'))),
     disconnect:vi.fn(()=>change('offline')),
     listen:(fn:(e:AgentEvent)=>void)=>{events.add(fn);return ()=>{events.delete(fn);};},
     subscribe:(fn:()=>void)=>{reads.add(fn);return ()=>{reads.delete(fn);};},
@@ -48,27 +50,28 @@ test('only a managed device with a supported architecture, matching signer and o
 
 test('checking a device reads its login response, disconnects and sends no commands',async()=>{
   const link=transport(current);
-  const result=await run(checkAgent(()=>link),signal());
+  const result=await run(checkAgent(Effect.succeed(link)),signal());
   expect(result.available).toBe(true);
   expect(link.send).not.toHaveBeenCalled();
   expect(link.disconnect).toHaveBeenCalledOnce();
   expect(link.pending()).toBe(0);
-  expect(peer.buffer).not.toHaveBeenCalled();
+  expect(resources.bytes).not.toHaveBeenCalled();
 });
 
 test('installer and update files use separate digest-bound paths on the resource channel',async()=>{
   const abort=signal();
-  await agentFile('arm64','installer',abort,vi.fn());
-  expect(peer.buffer).toHaveBeenCalledWith('/agents/arena-agent-linux-arm64-'+'c'.repeat(64)+'.tar.gz',
-    expect.objectContaining({hash:'c'.repeat(64),expected:10,signal:abort}));
-  await agentFile('amd64','release',abort,vi.fn());
-  expect(peer.buffer).toHaveBeenLastCalledWith('/agents/arena-agent-linux-amd64-'+target.sha256+'.bin',
-    expect.objectContaining({hash:target.sha256,expected:target.size,signal:abort}));
+  resources.bytes.mockReturnValue(Effect.succeed(bytes('abc')));
+  await run(agentFile('arm64','installer',vi.fn(),resources),abort);
+  expect(resources.bytes).toHaveBeenCalledWith('/agents/arena-agent-linux-arm64-'+'c'.repeat(64)+'.tar.gz',
+    expect.objectContaining({hash:'c'.repeat(64),expected:10}));
+  await run(agentFile('amd64','release',vi.fn(),resources),abort);
+  expect(resources.bytes).toHaveBeenLastCalledWith('/agents/arena-agent-linux-amd64-'+target.sha256+'.bin',
+    expect.objectContaining({hash:target.sha256,expected:target.size}));
 });
 
 test('sends a single batch per acknowledgement and requires explicit restart confirmation',async()=>{
   const link=transport(),size=2*262144+7,release={...target,size};
-  const job=sendRelease(link,release,new Uint8Array(size),signal(),vi.fn());
+  const job=run(sendRelease(link,release,new Uint8Array(size),vi.fn()));
   expect(link.send.mock.calls).toEqual([[{type:'update.begin',release}]]);
   link.update('receiving');
   expect(link.send.mock.calls[1][0]).toHaveLength(262144);
@@ -87,7 +90,7 @@ test('sends a single batch per acknowledgement and requires explicit restart con
 test('busy, early restart, wrong offsets, lost connections and cancellation do not commit or retry',async()=>{
   for(const failure of ['busy','untrusted','mismatch','storage','not_newer','restarting','progress','disconnect','cancel']){
     const link=transport(),controller=new AbortController();
-    const job=sendRelease(link,target,new Uint8Array(3),controller.signal,vi.fn());
+    const job=run(sendRelease(link,target,new Uint8Array(3),vi.fn()),controller.signal);
     link.update('receiving');
     if(failure==='disconnect')link.emit({type:'offline'});
     else if(failure==='cancel')controller.abort();
@@ -101,10 +104,10 @@ test('busy, early restart, wrong offsets, lost connections and cancellation do n
 
 test.each(['first','last','commit'])('synchronous cancellation on %s progress cannot send another write',async point=>{
   const link=transport(),controller=new AbortController();
-  const job=sendRelease(link,target,new Uint8Array(3),controller.signal,status=>{
+  const job=run(sendRelease(link,target,new Uint8Array(3),status=>{
     if(point==='commit'?status.step==='commit':status.fraction===(point==='first'?0:1))
-      controller.abort();
-  });
+      controller.abort(Error('已取消传输。'));
+  }),controller.signal);
   link.update('receiving');
   link.update('progress',3);
   await expect(job).rejects.toThrow('已取消传输');
@@ -112,11 +115,37 @@ test.each(['first','last','commit'])('synchronous cancellation on %s progress ca
   expect(link.pending()).toBe(0);
 });
 
+test.each([true,false])('a synchronous disconnect is classified by whether commit was queued (%s)',async accepted=>{
+  const link=transport(), progress:UpdateStatus[]=[];
+  link.send.mockImplementation(msg=>{
+    if(!(msg instanceof Uint8Array)&&msg.type==='update.commit'){
+      link.emit({type:'offline'});
+      return accepted;
+    }
+    return true;
+  });
+  const job=run(sendRelease(link,target,new Uint8Array(3),step=>progress.push(step)));
+  link.update('receiving');link.update('progress',3);
+  await expect(job).rejects.toThrow(accepted?'尚未确认':'无法发送');
+  expect(progress.at(-1)).toEqual({step:'commit',submitted:accepted});
+  expect(link.send).toHaveBeenCalledTimes(3);
+  expect(link.pending()).toBe(0);
+});
+
+test('an explicit digest rejection after commit is not an uncertain restart',async()=>{
+  const link=transport();
+  const result=run(sendRelease(link,target,new Uint8Array(3),vi.fn()));
+  link.update('receiving');link.update('progress',3);link.update('mismatch');
+  await expect(result).rejects.toMatchObject({kind:'rejected', message:expect.stringContaining('保持不变')});
+  expect(link.send).toHaveBeenCalledTimes(3);
+  expect(link.pending()).toBe(0);
+});
+
 test('commit is never replayed after a disconnect or timeout',async()=>{
   vi.useFakeTimers();
   for(const disconnect of [true,false]){
     const link=transport();
-    const job=sendRelease(link,target,new Uint8Array(3),signal(),vi.fn());
+    const job=run(sendRelease(link,target,new Uint8Array(3),vi.fn()));
     link.update('receiving');link.update('progress',3);
     if(disconnect)link.emit({type:'offline'});else vi.advanceTimersByTime(17000);
     await expect(job).rejects.toThrow('尚未确认');
@@ -127,19 +156,19 @@ test('commit is never replayed after a disconnect or timeout',async()=>{
 
 test('stops on corrupt data or a changed device before sending the first update message',async()=>{
   const link=transport({...current,arch:'arm64'}),open=vi.fn(()=>link);
-  vi.mocked(peer.buffer).mockResolvedValueOnce(bytes('ab!')).mockResolvedValueOnce(bytes('abc'));
-  await expect(run(installAgent(open,current,vi.fn()),signal())).rejects.toThrow('摘要');
+  resources.bytes.mockReturnValueOnce(Effect.succeed(bytes('ab!'))).mockReturnValueOnce(Effect.succeed(bytes('abc')));
+  await expect(run(installAgent(Effect.sync(open),current,vi.fn(),resources),signal())).rejects.toThrow('摘要');
   expect(open).not.toHaveBeenCalled();
-  await expect(run(installAgent(open,current,vi.fn()),signal())).rejects.toThrow('设备或版本');
+  await expect(run(installAgent(Effect.sync(open),current,vi.fn(),resources),signal())).rejects.toThrow('设备或版本');
   expect(link.send).not.toHaveBeenCalled();
   expect(link.disconnect).toHaveBeenCalledOnce();
 });
 
 test.each([true,false])('requires a second login to distinguish activation from rollback (%s)',async success=>{
   vi.useFakeTimers();
-  vi.mocked(peer.buffer).mockResolvedValue(bytes('abc'));
+  resources.bytes.mockReturnValue(Effect.succeed(bytes('abc')));
   const upload=transport(current),verify=transport({...current,version:success?target.version:current.version});
-  const open=vi.fn().mockReturnValueOnce(upload).mockReturnValueOnce(verify);
+  const open=vi.fn<()=>typeof upload>().mockReturnValueOnce(upload).mockReturnValueOnce(verify);
   const events:UpdateStatus[]=[];
   upload.send.mockImplementation(msg=>{
     if(msg instanceof Uint8Array)upload.update('progress',msg.byteLength);
@@ -147,7 +176,7 @@ test.each([true,false])('requires a second login to distinguish activation from 
     else if(msg.type==='update.commit')upload.update('restarting');
     return true;
   });
-  const result=run(installAgent(open,current,p=>events.push(p)),signal());
+  const result=run(installAgent(Effect.sync(open),current,p=>events.push(p),resources),signal());
   const check=success?expect(result).resolves.toMatchObject({info:{version:target.version}}):expect(result).rejects.toThrow('回退');
   await vi.waitFor(()=>expect(events.at(-1)?.step).toBe('verify'));
   expect(verify.connect).not.toHaveBeenCalled();

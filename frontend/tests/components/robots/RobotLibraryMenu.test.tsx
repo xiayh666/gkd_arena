@@ -1,14 +1,22 @@
+import * as Effect from 'effect/Effect';
+import {CatalogUpdates} from '@/application/catalog';
+import {useScoped} from '@/ui/useScoped';
 import {afterEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '../../fixtures/render';
 import RobotLibraryMenu from '@/robots/RobotLibraryMenu';
 import {Notifications} from '@/ui/notifications';
 import type {Definition} from '@/api';
 const robot={definition_id:'infantry',version:'1'} as Definition;
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
+function WatchDirectory({changed}: {changed: () => void}) {
+  useScoped(() => Effect.flatMap(CatalogUpdates, catalog => catalog.listen(event =>
+    event.type === 'robots' ? Effect.sync(changed) : Effect.void)), [changed]);
+  return null;
+}
 function setup(loaded=false,scenes:unknown[]=[]){
  const refresh=vi.fn(),writes:unknown[]=[];
  vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>{if(options?.method==='POST'||options?.method==='DELETE'){writes.push({method:options.method,...JSON.parse(String(options.body))});return new Response('{}');}return new Response(JSON.stringify({revision:'r1',loaded,scenes}));});
- render(<Notifications><RobotLibraryMenu robots={[robot]} busy={false} onRefresh={refresh}>{(context,create)=><><button onClick={create}>new</button><div onContextMenu={e=>context(e,'infantry:1')}>card</div></>}</RobotLibraryMenu></Notifications>);
+ render(<Notifications><WatchDirectory changed={refresh}/><RobotLibraryMenu robots={[robot]} busy={false}>{(context,create)=><><button onClick={create}>new</button><div onContextMenu={e=>context(e,'infantry:1')}>card</div></>}</RobotLibraryMenu></Notifications>);
  return {refresh,writes};
 }
 // 空白创建不携带复制来源。
@@ -30,7 +38,7 @@ test('steps from a new identity to the model joints without copying a robot',asy
  const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,opts)=>new Response(JSON.stringify(opts?.method==='POST'?{}:[
   {id:model,drives:1,visual:{url:'/test.glb',poster:'',up_axis:'Z',triangles:1,nodes:[],hinges:[{name:'wheel',axis:[1,0,0],anchor:[0,0,0],passive:false}]}}
  ])));
- render(<Notifications><RobotLibraryMenu robots={[]} busy={false} onRefresh={()=>{}} onAssembly={onAssembly}>
+ render(<Notifications><RobotLibraryMenu robots={[]} busy={false} onAssembly={onAssembly}>
   {(_,begin)=><button onClick={begin}>new</button>}</RobotLibraryMenu></Notifications>);
  fireEvent.click(screen.getByText('new'));
  fireEvent.change(screen.getByLabelText('机器人名称'),{target:{value:'rig'}});
@@ -51,7 +59,7 @@ test('uploads a local STP and submits only its generated model id',async()=>{
  const choice={id:'uploads/test/Imported.proto',drives:0,visual:{url:'/upload.glb',poster:'',up_axis:'Z',nodes:['Part_1'],triangles:12,cad_format:'step',size_m:[.1,.2,.3],hinges:[]}};
  const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValueOnce(new Response(JSON.stringify(choice))).mockResolvedValueOnce(new Response('{}'));
  const done=vi.fn();
- render(<Notifications><RobotLibraryMenu robots={[]} busy={false} onRefresh={done}>
+ render(<Notifications><WatchDirectory changed={done}/><RobotLibraryMenu robots={[]} busy={false}>
   {(_,begin)=><button onClick={begin}>new</button>}</RobotLibraryMenu></Notifications>);
  fireEvent.click(screen.getByText('new'));
  fireEvent.change(screen.getByLabelText('机器人名称'),{target:{value:'rig'}});

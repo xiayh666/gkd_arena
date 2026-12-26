@@ -1,24 +1,31 @@
-import {useCallback, useState} from 'react';
-import {useScoped} from '../ui/useScoped';
-import {idleMonitor, openMonitor} from './monitor';
-import type {CaptureLink} from './simulation';
+import * as Effect from 'effect/Effect';
+import {useCallback, useMemo} from 'react';
+import {browserDownload} from '../core/browserDownload';
+import {useService} from '../ui/useService';
+import {CanMonitor, idleMonitor, monitorLayer} from './monitor';
+import type {CaptureSource} from './simulation';
 
-export function useMonitor(link: CaptureLink) {
-  const [view, publish] = useState(idleMonitor);
-  const monitor = useScoped(() => openMonitor(link, publish, window), [link]);
-  const stop = useCallback(() => monitor.current?.stop(), [monitor]);
-  const stopReplay = useCallback(() => monitor.current?.stopReplay(), [monitor]);
+const changes = Effect.map(CanMonitor, monitor => monitor.changes);
+const stopCapture = Effect.flatMap(CanMonitor, monitor => monitor.stop);
+const stopPlayback = Effect.flatMap(CanMonitor, monitor => monitor.stopReplay);
+const initial = idleMonitor();
+
+export function useMonitor(source: CaptureSource) {
+  const layer = useMemo(() => monitorLayer(source, window, browserDownload), [source]);
+  const {state:view, dispatch, access} = useService(layer, changes, initial);
+  const stop = useCallback(() => dispatch(stopCapture), [dispatch]);
+  const stopReplay = useCallback(() => dispatch(stopPlayback), [dispatch]);
   return {
     ...view, stop, stopReplay, active:view.state === 'connecting' || view.state === 'connected',
-    connect: (buses: string[]) => monitor.current?.connect(buses),
-    dismiss: () => monitor.current?.dismiss(),
-    freeze: () => monitor.current?.freeze(),
-    clear: () => monitor.current?.clear(),
-    save: () => monitor.current?.save(),
-    openLog: (file: File) => monitor.current?.openLog(file),
-    series: (key: string) => monitor.current?.series(key) ?? [],
-    scrub: (at: number) => monitor.current?.scrub(at),
-    togglePlay: () => monitor.current?.togglePlay(),
+    connect: (buses: string[]) => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.connect(buses))),
+    dismiss: () => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.dismiss)),
+    freeze: () => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.freeze)),
+    clear: () => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.clear)),
+    save: () => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.save)),
+    openLog: (file: File) => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.openLog(file))),
+    series: (key: string) => access(Effect.map(CanMonitor, monitor => monitor.series(key))) ?? [],
+    scrub: (at: number) => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.scrub(at))),
+    togglePlay: () => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.togglePlay)),
   };
 }
 export type Monitor = ReturnType<typeof useMonitor>;

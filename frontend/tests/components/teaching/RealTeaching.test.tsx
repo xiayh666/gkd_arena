@@ -1,5 +1,5 @@
 import {expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor} from '../../fixtures/render';
 import {RealTeaching} from '@/teaching/ArmTeaching';
 vi.mock('@/teaching/ArmPoseScene',()=>({default:()=>null}));
 

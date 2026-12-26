@@ -1,4 +1,4 @@
-import {fromPromise, observe} from '../core/tasks';
+import {useServices} from '../ui/Application';
 import {useTaskSlot} from '../ui/useTaskSlot';
 import {useEffect, useState, type ReactNode} from 'react';
 import {
@@ -24,12 +24,12 @@ function PackageRow({pack, files, details, remove}: {
   const library = useDownloads();
   const [expanded, setExpanded] = useState(details);
   const missing = library.missing(files);
-  const installed = files.filter(f => itemStatus(f).installed);
-  const running = missing.filter(f => itemStatus(f).running);
-  const speed=running.reduce((sum,file)=>sum+(itemStatus(file).job?.speed??0),0);
-  const failed = missing.filter(f => itemStatus(f).job?.error);
+  const installed = files.filter(f => itemStatus(f, library).installed);
+  const running = missing.filter(f => itemStatus(f, library).running);
+  const speed=running.reduce((sum,file)=>sum+(itemStatus(file, library).job?.speed??0),0);
+  const failed = missing.filter(f => itemStatus(f, library).job?.error);
   const total = bytes(files);
-  const done = bytes(installed) + running.reduce((n, f) => n + (itemStatus(f).job?.done ?? 0), 0);
+  const done = bytes(installed) + running.reduce((n, f) => n + (itemStatus(f, library).job?.done ?? 0), 0);
   const Icon = icons[pack.category] ?? PackageOpen;
   const open = expanded || failed.length>0;
   return <Paper variant="outlined" sx={{borderRadius:'12px',overflow:'hidden',bgcolor:'background.paper',borderColor:open?'#c8bddc':'divider'}}>
@@ -64,8 +64,8 @@ function PackageRow({pack, files, details, remove}: {
       <Divider/>
       <Box sx={{px:2.5,py:0.5}}>
         {files.map(file=>{
-          const {installed, running} = itemStatus(file);
-          const name = fileTitle(file);
+          const {installed, running} = itemStatus(file, library);
+          const name = fileTitle(file, library);
           return <FileRow key={file.sha256} file={file} action={installed ?
             iconButton('移除 '+name, <Trash2 size={17}/>, ()=>remove([file])) : running ?
               iconButton('取消 '+name, <X size={18}/>, ()=>library.cancel([file])) :
@@ -85,36 +85,37 @@ export function DownloadCenter({navigation, openServer, switcher}: {navigation: 
   const [persistent, setPersistent] = useState(false);
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState('');
+  const app = useServices();
   const persistence = useTaskSlot();
   const removal = useTaskSlot();
   useEffect(() => {
-    if (navigator.storage?.persisted) return observe(fromPromise(() => navigator.storage.persisted()), {
+    return app.observe(library.persisted, {
       success: setPersistent, failure: () => {},
     });
-  }, []);
-  const keep = () => persistence.start(fromPromise(() => navigator.storage.persist()), {
+  }, [app, library]);
+  const keep = () => persistence.start(library.persist, {
     success(granted) {
       setPersistent(granted);
       if (!granted) setNotice('浏览器未授予持久存储权限，磁盘空间不足时可能清理本机资源。');
     },
     failure: () => setNotice('当前浏览器无法申请持久存储。'),
   });
-  const remove = () => removal.start(fromPromise(() => library.remove(removing)), {
+  const remove = () => removal.start(library.discard(removing), {
     success: () => setProblem(''),
     failure: () => setProblem('移除失败，请检查浏览器存储设置。'),
     settled: () => setRemoving([]),
   });
   const all = unique(library.packs.flatMap(pack=>pack.files));
-  const present = all.filter(file=>itemStatus(file).installed);
-  const active = all.filter(file=>itemStatus(file).running);
+  const present = all.filter(file=>itemStatus(file, library).installed);
+  const active = all.filter(file=>itemStatus(file, library).running);
   const term = query.trim().toLowerCase();
   const groups = library.packs.map(pack=>{
     const groupMatch = [pack.category, pack.name, pack.version].join(' ').toLowerCase().includes(term);
     const files = unique(pack.files).filter(file=>{
-      const state = itemStatus(file);
+      const state = itemStatus(file, library);
       const visible = filter==='全部' || (filter==='已下载' && state.installed) ||
         (filter==='待下载' && !state.installed) || (filter==='任务' && state.job) || filter===pack.category;
-      return visible && (groupMatch || fileTitle(file).toLowerCase().includes(term));
+      return visible && (groupMatch || fileTitle(file, library).toLowerCase().includes(term));
     });
     return {pack,files,details:!groupMatch || filter==='任务'};
   }).filter(group=>group.files.length);
@@ -125,7 +126,7 @@ export function DownloadCenter({navigation, openServer, switcher}: {navigation: 
       <Stack direction="row" sx={{gap:1,alignItems:'center',px:{xs:2,md:3},minHeight:64,borderBottom:1,borderColor:'divider'}}>
         <HardDrive size={22}/><Typography variant="h6" component="h1" sx={{flex:1}}>下载中心</Typography>
         {openServer && <Button size="small" startIcon={<Server size={17}/>} onClick={openServer}>仿真服务</Button>}
-        {iconButton('重新检查本机资源', <RefreshCw size={18}/>, ()=>void library.refresh())}
+        {iconButton('重新检查本机资源', <RefreshCw size={18}/>, ()=>app.dispatch(library.scan))}
       </Stack>
       <Stack spacing={2.5} sx={{maxWidth:1040,mx:'auto',p:{xs:2,md:4}}}>
         {switcher}
@@ -141,7 +142,7 @@ export function DownloadCenter({navigation, openServer, switcher}: {navigation: 
               </Typography>
             </Box>
             {persistent ? <Chip icon={<ShieldCheck size={16}/>} label="已启用持久存储" variant="outlined"/> :
-              typeof navigator.storage?.persist==='function' &&
+              typeof library.persistence?.persist==='function' &&
               <Button variant="outlined" onClick={()=>void keep()} startIcon={<ShieldCheck size={18}/>}>申请持久存储</Button>}
           </Stack>
         </Paper>

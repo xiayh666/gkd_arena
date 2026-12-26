@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type {Connection} from '../downloads/connection';
 // Only standalone builds discover the optional, locally generated runtimes.
 type Controllers = {
   infantry: string | null;
@@ -16,6 +17,7 @@ export const workerURL = (name: string) => local['./generated/arena-' + name + '
 
 // Standalone builds include the workers locally.
 export class ProjectModules {
+  constructor(_resources:Pick<Connection,'accountId'|'bytes'>){}
   createWorker(){return new Worker(workerURL('mujoco'),{name:'Arena · MuJoCo'});}
   prepareNavigation(){}
   close(){}

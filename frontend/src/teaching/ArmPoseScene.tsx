@@ -1,9 +1,9 @@
 import {DownloadGate} from '../downloads/DownloadGate';
 import {motionModel,softwareGraphics} from '../simulation/display';
 import * as Effect from 'effect/Effect';
-import {consume} from '../core/tasks';
+import {useServices} from '../ui/Application';
 import {sceneModel} from '../downloads/loadModel';
-import {downloads} from '../downloads/library';
+import {DownloadService} from '../downloads/library';
 import {displayMaterial} from "../robots/robot-materials";
 import {armPoints} from './heavy-arm-drag';
 import {headPose,seat} from './heavy-head';
@@ -18,9 +18,9 @@ import type {Pose} from './arm-se3';
 
 type Props={realtime?:boolean;children?:React.ReactNode;attached?:boolean;paired?:number[][];side:number;actual:number[][];solution:number[];goal:Pose;mode:'translate'|'rotate';disabled:boolean;onMove:(pose:Pose)=>void};
 const preview = '/assets/robots/heavy-teaching-1.0.7.glb';
-function source(){
+function source(managed: boolean){
  const light = sceneModel(preview);
- return downloads.enabled ? light : Effect.catch(light, () => sceneModel('/assets/robots/heavy-1.0.7.glb'));
+ return managed ? light : Effect.catch(light, () => sceneModel('/assets/robots/heavy-1.0.7.glb'));
 }
 function joints(root:T.Object3D,side:number){
  return ['base','shoulder','elbow','wrist'].map(k=>root.getObjectByName('arm_'+(side?'right':'left')+'_'+k)!);
@@ -38,6 +38,7 @@ export default function ArmPoseScene(props:Props){
  </DownloadGate>;
 }
 function LocalArm(props:Props){
+ const app = useServices();
  const host=useRef<HTMLDivElement>(null),latest=useRef(props),sync=useRef<()=>void>(()=>{});
  latest.current=props;
  const [error,setError]=useState(false),[planar,setPlanar]=useState(false);
@@ -139,7 +140,7 @@ function LocalArm(props:Props){
    draw();
   };
   setError(false);
-  const cancel=consume(props.realtime?motionModel(preview):source(), src=>{
+  const cancel=app.consume(props.realtime?motionModel(preview):source(app.read(DownloadService).enabled), src=>{
    const robot=src.clone(true);robot.rotation.x+=Math.PI/2;
 
    live=[joints(robot,0),joints(robot,1)];
@@ -179,7 +180,7 @@ function LocalArm(props:Props){
    ghost.dispose();reference.dispose();grid.dispose();marker.geometry.dispose();marker.material.dispose();
    renderer.dispose();canvas.remove();
   };
- },[props.realtime]);
+ },[props.realtime, app]);
  useEffect(()=>sync.current());
  return <Box ref={host} sx={{position:'relative',width:'100%',height:'100%',minHeight:200,overflow:'hidden',borderRadius:1}}>
   {planar?<ArmDiagram {...props}/>:<Tooltip title="复位视角"><IconButton size="small" aria-label="复位视角" onClick={()=>fit.current()}

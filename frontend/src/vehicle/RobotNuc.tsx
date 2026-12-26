@@ -3,7 +3,7 @@ import {Alert,IconButton,MenuItem,Stack,TextField,Tooltip,Typography} from '@mui
 import {Pencil,Plus} from 'lucide-react';
 import PropertySection from '../ui/PropertySection';
 import {PropertyRows,PropertyRow} from '../ui/PropertyRows';
-import {mountedId,mountDevice,type Nuc} from './registry';
+import type {Nuc} from './registry';
 import {useDevices} from './useDevices';
 import NucDialog from './NucDialog';
 import {AgentUpdate} from './AgentUpdatePanel';
@@ -11,16 +11,16 @@ import {AgentUpdate} from './AgentUpdatePanel';
 // The binding follows the robot definition and version, independent of the
 // selected project, active scene, and any read-only PROTO currently on screen.
 export function useRobotNuc(robot:string,active=true){
-  const {devices,scope,loading,error}=useDevices(active);
-  const [editing,edit]=useState<Nuc|null>();
-  const [problem,setProblem]=useState('');
+  const registry=useDevices(active,[robot]);
+  const {devices,scope,loading,error,bindingError:problem}=registry;
+  const [dialog,setDialog]=useState<{key:string;device:Nuc|null}>();
+  const key=JSON.stringify([scope,robot]);
+  const editing=dialog?.key===key?dialog.device:undefined;
+  const edit=(device?:Nuc|null)=>setDialog(device===undefined?undefined:{key,device});
   if(!active)return {detail:undefined,properties:null};
-  const selected=mountedId(scope,robot);
+  const selected=registry.bindings.get(robot);
   const current=devices.find(d=>d.id===selected);
-  const choose=(value:string)=>{
-    try{mountDevice(scope,robot,value);setProblem('');}
-    catch{setProblem('浏览器无法保存设备关联。');}
-  };
+  const choose=(value:string)=>registry.bind(robot,value);
   const detail=current?.name??(loading?'读取中…':error?'读取失败':selected?'设备已移除':'未挂载');
   const properties=<Stack spacing={2} className="motion-content">
     <Stack direction="row" sx={{alignItems:'center',gap:1}}>
@@ -38,7 +38,7 @@ export function useRobotNuc(robot:string,active=true){
     </Stack>
     {!loading&&!error&&selected&&!current&&<Alert severity="warning">原设备已移除，请重新选择。</Alert>}
     {(problem||error)&&<Alert severity="error">{problem||error}</Alert>}
-    {editing!==undefined&&<NucDialog scope={scope} devices={devices} device={editing??undefined} onClose={()=>edit(undefined)}
+    {editing!==undefined&&<NucDialog key={key} registry={registry} device={editing??undefined} onClose={()=>edit(undefined)}
       onSaved={d=>{choose(d.id);edit(undefined);}}/>}
     {current?<PropertySection title="连接信息">
       <PropertyRows>

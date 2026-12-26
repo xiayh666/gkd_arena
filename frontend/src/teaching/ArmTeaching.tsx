@@ -1,41 +1,22 @@
 import * as Effect from 'effect/Effect';
-import {poll} from '../core/tasks';
+import type {SimResponse} from '../simulation/runtime';
 import {useScoped} from '../ui/useScoped';
-import {benchPost, motionSettings, openBench} from './bench';
-import {sample as watchSamples} from '../core/sampling';
-import {axes, teachingFeedback, type Calibration} from './feedback';
-import {workspaceResponse} from '../downloads/workspace';
+import {benchPost, motionSettings} from './bench';
+import {axes} from './feedback';
+import {calibrationPreview, type TeachingRun} from './motion';
+import {initialTeaching, openTeaching, teachingView} from './session';
 import {headGoal,headPose,seat} from './heavy-head';
-import {useEffect,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
+import {useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Box,Button,Switch,Stack,Typography,Dialog,IconButton,ToggleButtonGroup,ToggleButton} from '@mui/material';
 import {Crosshair,RotateCcw,Move3d,Rotate3d,Play,Square,X,ChevronDown,ChevronUp} from 'lucide-react';
 import {Euler,Quaternion,Vector3} from 'three';
-import {referenceAngle,teachingTarget,errorAt,fk,interpolate,limits,rad,solvePose,type Pose} from './arm-se3';
-import {distance,obstacles,route,segment} from './arm-clearance';
-import {grasp,closure,pairedPlan,pairedFrame,pairAt,type PairPath} from './paired-arm';
-import {LeftTrajectory,teachingDefaults,type MotionLimits} from './heavy-trajectory';
-import {encoderBounds,encoderTargets,setRealAxes} from './heavy-limits';
+import {referenceAngle,fk,limits,rad,type Pose} from './arm-se3';
+import {closure} from './paired-arm';
+import {encoderBounds,encoderTargets} from './heavy-limits';
 import ArmPoseScene from './ArmPoseScene';
 
-// Temporarily pause clearance checks across Heavy simulation teaching entry points.
-const calibrationPreview=true;
-function teachingRoute(start:number[],goal:number[],side:number,other:number[]){
- return calibrationPreview?{path:[teachingTarget(goal,side)],hit:''}:route(start,goal,side,other);
-}
-
-export type TeachingRun={pair?:PairPath;trajectory?:LeftTrajectory;settings:MotionLimits;side:number;start:number[];end:number[];time:number;fresh:number;gain:number;other:number[];remaining:number[][]};
-export function teachingFrame(run:TeachingRun,now:number,values:number[]){
- if(run.pair){
-  pairedFrame(pairAt(run.pair,(now-run.time)/1000),values);
-  return;
- }
- const q=run.trajectory?.advance(run.end,now,run.settings,run.gain)??interpolate(run.start,run.end,(now-run.time)/1000,run.gain).q;
- values[12]=12+run.side;
- values[7]=Math.round(660*run.gain);
- const command=teachingTarget(q,run.side);
- [0,1,4,8].forEach((channel,i)=>values[channel]=Math.round(command[i]*660/Math.PI));
-}
-type Props={response?:typeof workspaceResponse;real?:boolean;robot:string;enabled:boolean;connected:boolean;side:number;choose:(n:number)=>void;gain:number;
+export {teachingFrame, type TeachingRun} from './motion';
+type Props={response?:SimResponse;real?:boolean;robot:string;enabled:boolean;connected:boolean;side:number;choose:(n:number)=>void;gain:number;
  run:MutableRefObject<TeachingRun|null>;controls:ReactNode;accessories?:ReactNode;close?:()=>void;unlockUntil:()=>number};
 const labels=['X','Y','Z','Rx','Ry','Rz'];
 const names=['基座','肩','肘','腕'];
@@ -54,15 +35,31 @@ function NumberField({label,value,change,disabled,min,max}:{label:string;value:n
   onBlur={()=>setDraft(null)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}
   sx={{width:'100%',minWidth:0,boxSizing:'border-box',border:1,borderColor:'divider',borderRadius:'6px',bgcolor:'background.paper',color:'text.primary',textAlign:'right',px:1,py:.8,font:'inherit',fontVariantNumeric:'tabular-nums','&:focus':{outline:2,outlineColor:'primary.main'}}}/>;
 }
-export default function ArmTeaching({response=workspaceResponse,real=false,robot,enabled,connected,side,choose,gain,run,controls,accessories,close,unlockUntil}:Props){
- const lockRef=useRef<Pose|null>(null);
- const [lock,setLock]=useState<Pose|null>(null);
- const [pairPreview,setPairPreview]=useState<PairPath|null>(null);
- const [sample,setSample]=useState<number[][]|null>(null),[mode,setMode]=useState<'translate'|'rotate'>('translate');
- const [plan,setPlan]=useState<{goal:Pose;q:number[]}|null>(null),[fine,setFine]=useState(false);
- const [status,setStatus]=useState(''),[running,setRunning]=useState(false);
- const [feedback,setFeedback]=useState<{raw:number[];shifts:number[];axes:{min_rad:number;max_rad:number}[]}|null>(null);
+export default function ArmTeaching({response,real=false,robot,enabled,connected,side,choose,gain,run,controls,accessories,close,unlockUntil}:Props){
+ const [state, publish] = useState(initialTeaching);
+ const {sample, feedback, motion, simLimits, simVelocity, lock, pairPreview, plan, status, running, preview, busy, controlError} = state;
+ const {q, actual, goal, pairedSolution, solution, error, reachable, locked} = teachingView(state, side, run);
+ const [mode,setMode]=useState<'translate'|'rotate'>('translate');
+ const [fine,setFine]=useState(false);
  const [alignment,setAlignment]=useState<{index:number;raw:number}|null>(null);
+ const identity = [robot, enabled, run, real, response];
+ const session = useScoped(() => {
+  setAlignment(null);
+  return openTeaching({
+   robot, enabled, run, simulation:response, bench:real ? benchPost : undefined,
+   now:() => performance.now(), publish,
+  });
+ }, identity);
+ useLayoutEffect(() => {
+  session.current?.inputs(side, gain, connected);
+ }, [session, side, gain, connected]);
+ const updateSim = (path: string, value: number) => session.current?.updateSim(path, value);
+ const move = (goal: Pose) => session.current?.move(goal);
+ const adjust = (index: number, value: number) => session.current?.adjust(index, value);
+ const execute = () => session.current?.execute(!!alignment, unlockUntil);
+ const disable = () => session.current?.disable();
+ const stop = () => session.current?.stop();
+ const control = (action: string) => session.current?.control(action);
  const [readings,setReadings]=useState(['','']);
  const referenceLabels=[['基座偏航'],['上臂仰角'],['上臂仰角','前臂倾角'],['前臂倾角','磁铁外法线倾角']];
  const fields=alignment?referenceLabels[alignment.index]:[];
@@ -76,7 +73,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   const {index,raw}=alignment;
   const axis=feedback!.axes[index];
   const angle=Math.max(axis.min_rad,Math.min(axis.max_rad,measured??0));
-  bench.current?.align(index, reset ? null : angle, raw, {
+  session.current?.align?.(index, reset ? null : angle, raw, {
    success() {
     setSaved(names[index]+(reset?'已恢复默认':'已保存')+'，重启菜单 4 生效');
     setAlignment(null);
@@ -84,17 +81,9 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
    failure: () => setSaved('保存失败，请保持静止并重新选择轴'),
   });
  }
- const [simLimits,setSimLimits]=useState(teachingDefaults);
- const [simVelocity,setSimVelocity]=useState<number[]|null>(null);
- const updateSim=(path:string,value:number)=>{
-  const next={...simLimits,[path.slice(1)]:value};
-  setSimLimits(next);
-  if(run.current)run.current.settings=next;
- };
- const [motion,setMotion]=useState<{speed:number;maxSpeed:number;acceleration:number;minAcceleration:number;maxAcceleration:number;velocities:number[]|null}|null>(null);
  const settings=real?motion:simLimits;
  const velocities=real?motion?.velocities:simVelocity;
- const [calibration,setCalibration] = useState<Calibration | null>(null);
+ const calibration=motion?.calibration;
  const activeTrials = [
   ['波动抑制',calibration?.ripple],
   ['摩擦前馈',calibration?.friction],
@@ -105,175 +94,13 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   return active.length?[active.join('、')+label]:[];
  });
  if(!calibration?.damping&&calibration?.wristDamping)trialSummary.push('腕低速阻尼');
- const [busy,setBusy]=useState(false);
- const [controlError,setControlError]=useState('');
  const phase=calibration?.phase;
  const returning=phase==='armed'||phase==='out';
  const phaseText:Record<string,string>={idle:'单程',armed:'下次执行后自动回位',out:'去程中 · 到位后自动返回',back:'回位中',hold:'回位结束 · 保持使能'};
- function control(action: string) {
-  setControlError('');
-  bench.current?.control(action, {
-   success: () => { if (action === 'home') setPlan(null); },
-   failure: () => setControlError('控制请求失败，请检查台架状态'),
-  });
- }
- const bench = useScoped(() => real
-  ? openBench(benchPost, {busy:setBusy, lost:() => setSample(null)}) : undefined, [real]);
- const stamp=useRef(0);
- const stop=(message='已停止')=>{run.current=null;setRunning(false);setStatus(message);};
- useLayoutEffect(()=>{
-  // Targets and grasp geometry belong to a specific feedback source.
-  stamp.current=0;
-  setSample(null);setSimVelocity(null);
-  lockRef.current=null;setLock(null);setPairPreview(null);
-  setPlan(null);setRunning(false);setStatus('');
-  setFeedback(null);setAlignment(null);setMotion(null);setCalibration(null);
-  if(!enabled)return;
-  const cancel = watchSamples({
-   interval: 80, timeout: 220,
-   read: teachingFeedback(response, robot, real),
-   accept({q, both, bench, measured, velocity}) {
-    if (bench) {
-     setStatus(bench.message ?? '');
-     setCalibration(bench.calibration ?? null);
-     setMotion(bench);
-     if (measured) {
-      setRealAxes(measured.axes);
-      setFeedback(measured);
-     } else setFeedback(null);
-    } else setSimVelocity(velocity);
-    stamp.current=performance.now();
-    setSample(q);
-    if(!real&&!!both!==!!lockRef.current){
-     const attached=!!both;
-     lockRef.current=attached?grasp(q):null;
-     setLock(lockRef.current);
-     setPlan(null);setPairPreview(null);
-     stop(attached?'双臂已吸附，已锁定相对位姿':'双吸附解除，已停止联动');
-    }
-    const r=run.current;
-    if(r?.pair){
-     const e=closure(q,r.pair.lock);
-     const elapsed=(stamp.current-r.time)/1000;
-     const end=r.pair.points.at(-1)!;
-     if(stamp.current-r.fresh>240||!both)stop('双臂反馈中断');
-     else if(e.mm>8||e.degrees>2)stop('双臂相对偏差超限，已同时停止');
-     else if(distance(q.flat(),pairAt(r.pair,elapsed).flat())>.10)stop('双臂跟踪滞后，已同时停止');
-     else if(elapsed>=r.pair.duration&&distance(q.flat(),end.flat())<.025)stop('双臂已到位');
-     else if(elapsed>r.pair.duration+3)stop('双臂未同时到位，已停止');
-     else r.fresh=stamp.current;
-    }else if(r){
-     if(stamp.current-r.fresh>250){stop('反馈中断，已停止');}
-     else{
-      r.fresh=stamp.current;
-      const elapsed=(stamp.current-r.time)/1000;
-      const current=q[r.side],other=q[1-r.side];
-      const aim=teachingTarget(r.trajectory?.q??interpolate(r.start,r.end,elapsed+.25,r.gain).q,r.side);
-      const hit=!calibrationPreview&&segment(current,aim,obstacles(r.side,other));
-      const arrived=r.end.every((v,i)=>Math.abs(q[r.side][i]-v)<.015);
-      if(hit)stop('已停止 · 可能碰到'+hit);
-      else if(distance(other,r.other)>.015)stop('另一臂已移动，请重新规划');
-      else if(r.trajectory?r.trajectory.doneAt!==null:interpolate(r.start,r.end,elapsed,r.gain).done){
-       if(arrived&&r.remaining.length){
-        const end=r.remaining[0];
-        const blocked=!calibrationPreview&&segment(current,end,obstacles(r.side,other));
-        if(blocked)stop('已停止 · 可能碰到'+blocked);
-        else run.current={...r,time:stamp.current,start:current,end,remaining:r.remaining.slice(1)};
-       }
-       else if(arrived)stop('已到位');
-       else if(r.trajectory?stamp.current-r.trajectory.doneAt!>3000:interpolate(r.start,r.end,elapsed-3,r.gain).done)stop('未到位，请检查解锁和干涉');
-      }
-     }
-    }
-   },
-   unavailable() {
-    setSample(null);
-    if (run.current) stop('反馈中断，已停止');
-   },
-  });
-  return () => { cancel(); run.current = null; };
- },[robot,enabled,run,real,response]);
- useEffect(()=>{if(running&&(!connected||!enabled||!run.current))stop();},[connected,enabled,running,sample]);
- const q=sample?.[side]??zero,actual=fk(q),goal=plan?.goal??actual;
- const pairedSolution=pairPreview?.points.at(-1)??run.current?.pair?.points.at(-1);
- const solution=lock?(pairedSolution?.[side]??plan?.q??q):(plan?.q??q);
  const aligned=q.map((v,i)=>alignment?.index===i&&valid&&measured!==null?measured:v);
- const values=vector(goal),current=vector(actual),error=errorAt(solution,goal);
- const reachable=!!lock||(error.mm<=3&&error.degrees<=2);
- const locked=running&&(side!==0||!!lock);
+ const values=vector(goal),current=vector(actual);
  const head=lock&&sample?headPose(sample):null;
  const relative=lock&&sample?closure(sample,lock):null;
- const latest=useRef(sample);latest.current=sample;
- const [preview,setPreview]=useState<ReturnType<typeof route>|null>(null);
- useScoped(()=>{
-  setPreview(null);setPairPreview(null);
-  if(!plan||locked||!reachable||!sample)return;
-  let last:number[]|null=null;
-  const refresh=()=>{
-   const current=latest.current;
-   if(!current)return;
-   const state=current.flat();
-   if(last&&distance(last,state)<.0005)return;
-   last=state;
-   if(lock){
-    try{
-     const pair=pairedPlan(current,side,goal,lock,gain);
-     setPairPreview(pair);
-     setStatus('双臂路径可行 · 路径避碰已暂停');
-     setPreview({path:[pair.points.at(-1)![side]],hit:''});
-    }catch(e){
-     setPreview(null);setPairPreview(null);
-     setStatus((e as Error).message);
-    }
-   }else setPreview(teachingRoute(current[side],solution,side,current[1-side]));
-  };
-  return Effect.delay(poll(Effect.sync(refresh),500),75);
- },[plan,locked,reachable,side,!!sample,lock,gain]);
- const move=(next:Pose)=>{
-  if(locked)return;
-  setPlan({goal:next,q:lock?q:teachingTarget(solvePose(q,next,side).q,side)});setStatus('');
- };
- function adjust(i:number,value:number){
-  const next=solution.slice();next[i]=value*rad;
-  const result=teachingTarget(next,side);setPlan({q:result,goal:fk(result)});setStatus('');
- }
- function execute(){
-  const time=performance.now();
-  if(alignment||!sample||!connected||!plan||!reachable||time-stamp.current>240||locked)return;
-  if(real){
-   bench.current?.target(solution, {failure: () => setStatus('发送失败')});
-   return;
-  }
-  if(!unlockUntil()){setStatus("请先发送解锁手势");return;}
-  if(time<unlockUntil()){setStatus('请等待解锁手势完成');return;}
-  const other=sample[1-side];
-  if(lock){
-   if(!pairPreview||lockRef.current!==lock)return;
-   const e=closure(sample,lock);
-   if(e.mm>8||e.degrees>2||distance(pairPreview.points[0].flat(),sample.flat())>.025){
-    setStatus('双臂起点已变化，请重新预览');return;
-   }
-   run.current={side,pair:pairPreview,start:q,end:pairPreview.points.at(-1)![side],remaining:[],other,
-    settings:simLimits,time,fresh:stamp.current,gain};
-   setRunning(true);setStatus('双臂联动中');return;
-  }
-  const checked=teachingRoute(q,solution,side,other);
-  setPreview(checked);
-  if(checked.hit){setStatus('未找到可行路径');return;}
-  const now=performance.now();
-  if(now-stamp.current>240){setStatus('等待最新反馈');return;}
-  const trajectory=side===0?(run.current?.trajectory??new LeftTrajectory(q,now)):undefined;
-  if(trajectory)trajectory.doneAt=null;
-  run.current={side,trajectory,settings:simLimits,start:q,end:checked.path[0],remaining:checked.path.slice(1),other,time:now,fresh:stamp.current,gain};
-  setRunning(true);setStatus('执行中');
- }
- const disable = () => {
-  setSample(null);
-  bench.current?.disable({
-   success: () => setStatus('失能请求已发送'),
-   failure: () => setStatus('连接中断，请检查台架'),
-  });
- };
  const exit=()=>{if(real)disable();stop();close?.();};
  const editable=!locked && (!!sample || !real);
  const actions=<Stack spacing={.75} className="teaching-actions">
@@ -291,7 +118,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
     <Typography variant="body2" sx={{display:'flex',alignItems:'center',gap:.75,color:sample?'success.main':'text.secondary'}}>
      <Crosshair size={16}/>{!sample?'离线预览':connected?'操控中':'实时反馈'}
     </Typography>}
-   <ToggleButtonGroup aria-label="示教机械臂" size="small" exclusive value={side} disabled={running||real} onChange={(_,s)=>{if(s!==null){setPlan(null);setStatus('');choose(s);}}}>
+   <ToggleButtonGroup aria-label="示教机械臂" size="small" exclusive value={side} disabled={running||real} onChange={(_,s)=>{if(s!==null){session.current?.reset();choose(s);}}}>
     <ToggleButton value={0}>左臂</ToggleButton><ToggleButton value={1}>右臂</ToggleButton>
    </ToggleButtonGroup>
    <Box sx={{flex:1}}/>{controls}
@@ -299,7 +126,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   </Stack>
   <Box className={real?undefined:'teaching-grid'} sx={real?{display:'grid',gridTemplateColumns:{xs:'1fr',md:'minmax(0,1fr) 360px'},flex:1,minHeight:0,overflow:'auto'}:{}}>
    <Box sx={{p:1.5,minHeight:300,position:'relative'}}>
-    <ArmPoseScene realtime={response!==workspaceResponse} attached={!!lock} paired={pairedSolution} side={side} mode={mode} actual={sample??[zero,zero]} goal={alignment?fk(aligned):goal} solution={alignment?aligned:solution} onMove={move} disabled={!editable||!!alignment}>
+    <ArmPoseScene realtime={!!response} attached={!!lock} paired={pairedSolution} side={side} mode={mode} actual={sample??[zero,zero]} goal={alignment?fk(aligned):goal} solution={alignment?aligned:solution} onMove={move} disabled={!editable||!!alignment}>
     <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_,v)=>{if(v)setMode(v);}} sx={{position:'absolute',top:24,left:24,bgcolor:'background.paper'}}>
      <ToggleButton value="translate" sx={{gap:.75}}><Move3d size={16}/>位置</ToggleButton>
      <ToggleButton value="rotate" sx={{gap:.75}}><Rotate3d size={16}/>姿态</ToggleButton>
@@ -322,7 +149,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
     </Box>}
     <Stack direction="row" sx={{alignItems:'center'}}>
      <Typography variant="subtitle2" sx={{flex:1}}>基座坐标系</Typography>
-     <Button size="small" startIcon={<RotateCcw size={15}/>} disabled={running} onClick={()=>{setPlan(null);setStatus('');}}>{sample||real?'同步当前':'重置预览'}</Button>
+     <Button size="small" startIcon={<RotateCcw size={15}/>} disabled={running} onClick={()=>{session.current?.reset();}}>{sample||real?'同步当前':'重置预览'}</Button>
     </Stack>
     <Box sx={{display:'grid',alignItems:'center',gridTemplateColumns:'24px minmax(0,1fr) minmax(78px,1.2fr) 24px',gap:.75,fontSize:13,fontVariantNumeric:'tabular-nums'}}>
      <span/><Typography variant="caption" align="right">当前姿态</Typography><Typography variant="caption" align="right">末端目标</Typography><span/>
@@ -334,7 +161,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
     </Box>
     <Box sx={{borderTop:1,borderColor:'divider',pt:1.4}}>
      <Typography variant="body2" color={reachable?'text.secondary':'warning.main'}>{real&&!sample?'等待反馈':!plan?'拖动坐标轴或输入目标':lock&&!pairedSolution?'等待双臂可行解':(reachable?'预计误差':'无法精确到达')+'　'+error.mm.toFixed(1)+' mm · '+error.degrees.toFixed(1)+'°'}</Typography>
-     {plan&&!reachable&&<Button size="small" onClick={()=>setPlan({q:solution,goal:fk(solution)})}>采用预览姿态</Button>}
+     {plan&&!reachable&&<Button size="small" onClick={()=>session.current?.adopt()}>采用预览姿态</Button>}
     </Box>
     {side===0&&!lock&&(sample||real)&&<Stack spacing={1}>
      <MotionLimit label="运动速度上限" path="/speed" unit="rad/s" min={.02} max={settings?.maxSpeed} value={settings?.speed} online={!!sample} local={real?undefined:updateSim}/>
@@ -435,7 +262,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
     {real&&feedback&&sample&&<Box>
      <Typography variant="subtitle2">逐轴对齐 · 编码器 rad / 关节角 °</Typography>
      {feedback.raw.map((v,i)=><Button key={i} fullWidth size="small" variant={alignment?.index===i?'outlined':'text'}
-      onClick={()=>{setReadings(['','']);setSaved('');setPlan(null);setAlignment({index:i,raw:v});}}>
+      onClick={()=>{setReadings(['','']);setSaved('');session.current?.reset();setAlignment({index:i,raw:v});}}>
       {i+1} {names[i]}　{v.toFixed(5)}　{(q[i]/rad).toFixed(2)}°　{Math.round(feedback.shifts[i]/(2*Math.PI))} 圈
      </Button>)}
      {alignment&&<Stack spacing={1}>
@@ -466,7 +293,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
      </Box>}
      <Typography variant="caption">保持静止、无外力接触时采样。校正会改变保持力矩，可能带动机械臂。</Typography>
      <Stack direction="row">{(['sample','reset'] as const).map((key,i)=><Button key={key} disabled={!sample||busy}
-      onClick={() => bench.current?.calibrate(key, {failure: () => setStatus('请求失败')})}>
+      onClick={() => session.current?.calibrate(key)}>
       {i?'恢复模型':'采样并应用'}</Button>)}</Stack>
     </Box>}
     <Button size="small" sx={{justifyContent:'space-between'}} onClick={()=>setFine(!fine)} aria-expanded={fine} endIcon={fine?<ChevronUp size={16}/>:<ChevronDown size={16}/>}>关节微调</Button>
@@ -509,12 +336,11 @@ function MotionLimit({label,path,unit,min,max,value,online,local}:{
  const [draft,setDraft]=useState<number|null>(null);
  const [failed,setFailed]=useState(false);
  // Keep the thumb under the pointer until the server echoes the new value.
- useEffect(()=>{
-  if(draft===null)return;
-  if(!online||draft===value){setDraft(null);return;}
-  const timer=window.setTimeout(()=>setDraft(null),500);
-  return ()=>window.clearTimeout(timer);
- },[draft,value,online]);
+ useScoped(() => {
+  if (draft === null) return;
+  if (!online || draft === value) { setDraft(null); return; }
+  return Effect.delay(Effect.sync(() => setDraft(null)), 500);
+ }, [draft, value, online]);
  const write = useScoped(() => local || !online ? undefined :
   motionSettings(path, () => { setFailed(true); setDraft(null); }), [path, !!local, online]);
  function change(next:number) {

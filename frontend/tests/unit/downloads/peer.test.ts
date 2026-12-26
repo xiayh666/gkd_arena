@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { offlineMessage, ResourcePeer, peer } from '@/downloads/peer';
-import { cancelIndex, loadIndex } from '@/downloads/browserIndex';
+import { offlineMessage, ResourcePeer } from '@/downloads/peer';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
@@ -98,32 +97,6 @@ test('cancel stops the current file and ignores buffered frames', async () => {
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test('a cached browser manifest is scoped to the account and validated before use', async () => {
-  const data = [
-    { id: 'demo', name: 'Demo', category: '机器人', version: '1', files: [{ url: '/assets/robot.glb', sha256: hash('abc'), size: 3 }] },
-  ];
-  const raw = JSON.stringify(data);
-  const cache = new Map<string, string>([
-    ['arena-model-index-v1.112', raw],
-    ['arena-model-index-v1.113', 'broken'],
-  ]);
-  vi.stubGlobal('localStorage', {
-    getItem: (id: string) => cache.get(id),
-    setItem: (id: string, s: string) => cache.set(id, s),
-  });
-  const load = vi.spyOn(peer, 'buffer').mockResolvedValue(bytes(raw).buffer);
-  await expect(loadIndex(112, hash(raw))).resolves.toEqual(data);
-  expect(load).not.toHaveBeenCalled();
-  const left = loadIndex(113, hash(raw)),
-    right = loadIndex(113, hash(raw));
-  expect(left).toBe(right);
-  await expect(left).resolves.toEqual(data);
-  expect(load).toHaveBeenCalledOnce();
-  expect(load).toHaveBeenCalledWith('/browser-index', { hash: hash(raw), limit: 2 * 1024 * 1024, signal: expect.any(AbortSignal) });
-  expect(cache.get('arena-model-index-v1.113')).toBe(raw);
-  expect(fetch).not.toHaveBeenCalled();
-});
-
 test('stream decompression verifies the original bytes and reports original progress', async () => {
   const zipped = await compressed('abc');
   const { client } = provider([
@@ -146,23 +119,6 @@ async function compressed(text: string) {
   const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
-
-test('retry abandons a stalled index and starts a fresh direct read', async () => {
-  const valid = [{ id: 'demo', name: 'Demo', category: '机器人', version: '1', files: [{ url: '/assets/robot.glb', size: 3, sha256: hash('abc') }] }];
-  const raw = JSON.stringify(valid);
-  const load = vi.spyOn(peer, 'buffer')
-    .mockImplementationOnce((_path, options) => new Promise((_, reject) => {
-      options!.signal!.addEventListener('abort', () => reject(options!.signal!.reason));
-    }))
-    .mockResolvedValueOnce(bytes(raw).buffer);
-  const first = loadIndex(114, hash(raw));
-  cancelIndex();
-  const next = loadIndex(114, hash(raw));
-  await expect(first).rejects.toMatchObject({ name: 'AbortError' });
-  await expect(next).resolves.toEqual(valid);
-  expect(load).toHaveBeenCalledTimes(2);
-  expect(fetch).not.toHaveBeenCalled();
-});
 
 test('startup advances when signaling and the ready channel actually complete', async () => {
   const ready = { readyState: 'open', send: vi.fn(), close: vi.fn(), onmessage: undefined as ((event: { data: string }) => void) | undefined };
@@ -194,4 +150,94 @@ test('startup advances when signaling and the ready channel actually complete', 
   expect(client.viaTailscale()).toBe(false);
   expect(client.openingStep()).toBe(3);
   off();
+});
+
+test.each([
+  {title:'malformed control', frames:['{']},
+  {title:'wrong gzip type', frames:[JSON.stringify({status:200, gzip:'yes', size:3})]},
+  {title:'null header', frames:['null']},
+  {title:'invalid trailer', frames:[header, bytes('abc').buffer, JSON.stringify({done:'3', sha256:hash('abc')})]},
+])('invalid frames report protocol failures without replaying the request ($title)', async ({frames}) => {
+  const {client, dc} = provider(frames);
+  await expect(client.buffer('/demo')).rejects.toMatchObject({_tag:'ProtocolError', reason:'format'});
+  expect(dc.send).toHaveBeenCalledOnce();
+  expect(dc.close).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('zero-size Go replies may omit size and streamed replies may use an unknown size', async () => {
+  const empty = provider([JSON.stringify({status:200, done:0}), JSON.stringify({done:0, sha256:hash('')})]);
+  await expect(empty.client.buffer('/empty', {expected:0})).resolves.toHaveProperty('byteLength', 0);
+  const streamed = provider([JSON.stringify({status:200, size:-1}), bytes('abc').buffer, finish]);
+  await expect(streamed.client.buffer('/archive', {limit:3})).resolves.toHaveProperty('byteLength', 3);
+});
+
+test('closing a peer interrupts a waiting file even without a native close event', async () => {
+  const {client, dc} = provider([]);
+  const write = vi.fn();
+  const read = client.receive('/demo', write);
+  await vi.waitFor(() => expect(dc.send).toHaveBeenCalledOnce());
+  const detached = dc.onmessage;
+  client.close();
+  await expect(read).rejects.toMatchObject({name:'AbortError'});
+  detached?.({data:header});
+  detached?.({data:bytes('abc').buffer});
+  expect(write).not.toHaveBeenCalled();
+  expect(dc.onmessage).toBeNull();
+  expect(dc.close).toHaveBeenCalledOnce();
+});
+
+test('disposal aborts late signaling and cannot revive a fallback transport or account', async () => {
+  const close = vi.fn();
+  let resolve!: (answer: Response) => void;
+  const answer = new Promise<Response>(done => { resolve = done; });
+  const request = vi.fn((_url: string, _init: RequestInit) => answer);
+  vi.stubGlobal('fetch', request);
+  const remote = vi.fn(async () => {});
+  class SlowConnection {
+    localDescription = {sdp:'local'};
+    iceGatheringState = 'complete';
+    createDataChannel = () => ({readyState:'connecting', close:vi.fn()});
+    createOffer = async () => ({sdp:'local'});
+    setLocalDescription = vi.fn(async () => {});
+    setRemoteDescription = remote;
+    addEventListener = vi.fn();
+    removeEventListener = vi.fn();
+    close = close;
+  }
+  vi.stubGlobal('RTCPeerConnection', SlowConnection);
+  const client = new ResourcePeer();
+  client.configure(1, {stun:'', previews:'', fallback:'wss'});
+  const connecting = client.connect();
+  await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+  const signal = request.mock.calls[0][1].signal!;
+  client.dispose();
+  client.dispose();
+  resolve(Response.json({type:'answer', sdp:'late'}));
+  await expect(connecting).rejects.toThrow();
+  expect(signal.aborted).toBe(true);
+  expect(remote).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  expect(client.accountId).toBeUndefined();
+  expect(client.snapshot()).toBe('idle');
+  expect(client.viaSite()).toBe(false);
+  client.configure(2, {stun:'', previews:''});
+  await expect(client.connect()).rejects.toThrow();
+  expect(request).toHaveBeenCalledOnce();
+});
+
+test('an early upload rejection discards a pending slice without sending progress or data', async () => {
+  const {client, dc} = provider([JSON.stringify({status:100}), JSON.stringify({status:413})]);
+  let finish!: (data: ArrayBuffer) => void;
+  const slice = new Promise<ArrayBuffer>(resolve => { finish = resolve; });
+  const arrayBuffer = vi.fn(() => slice);
+  const upload = {size:3, slice:() => ({arrayBuffer})} as unknown as File;
+  const progress = vi.fn();
+  await expect(client.buffer('/cad', {upload, progress})).rejects.toMatchObject({code:413});
+  expect(arrayBuffer).toHaveBeenCalledOnce();
+  finish(bytes('abc').buffer);
+  await slice;
+  expect(dc.send).toHaveBeenCalledOnce();
+  expect(dc.close).toHaveBeenCalledOnce();
+  expect(progress).not.toHaveBeenCalled();
 });

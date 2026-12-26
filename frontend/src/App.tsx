@@ -6,7 +6,8 @@ import {Members} from './accounts/Members';
 import {LaunchProgress} from './accounts/LaunchProgress';
 import {Badge, useMediaQuery} from '@mui/material';
 import {Users} from 'lucide-react';
-import {robotKey} from './robots/robot-definition';
+import {useServices} from './ui/Application';
+import {Navigation, missingSelection, routesFor, sections, type Page, type Section} from './application/navigation';
 import {createContext, lazy, Suspense, useContext, type ReactNode} from "react";
 import {browserWorker} from "./simulation/engine";
 const ObstacleExperiment=lazy(()=>import("./navigation/ObstacleExperiment"));
@@ -64,7 +65,6 @@ import {
   Activity,
 } from "lucide-react";
 import {useWorkbench} from './ui/useWorkbench';
-type Page = "projects" | "robots" | "devices" | "resources" | "users";
 const navigation = [
   { id: "projects" as const, label: "项目", Icon: FolderOpen },
   { id: "robots" as const, label: "机器人", Icon: Bot },
@@ -92,8 +92,8 @@ function WorkspaceNavigation({
   const width = expanded ? 240 : narrow ? 64 : 80;
   const onToggle = narrow ? () => setMobileOpen(open=>!open) : toggleDesktop;
   useEffect(()=>{if (!narrow) setMobileOpen(false)},[narrow]);
-  const entries = navigation.filter(({id})=>id==='users'?account?.user.owner:
-    id==='resources'||!account||account.user.access==='workspace');
+  const access = routesFor(account?.user);
+  const entries = navigation.filter(({id}) => access.pages.includes(id));
   return (
     <Drawer
       variant={overlay ? 'temporary' : 'permanent'}
@@ -259,7 +259,7 @@ function CatalogNotice() {
 function AppRoutes() {
   const loading = useContext(WorkspaceLoading);
   const account=useAccount();
-  const workspace=!account || account.user.access==='workspace';
+  const {workspace, users, home} = routesFor(account?.user);
   const pending=(page:Page)=>loading&&<DirectoryPage page={page} loading={loading}/>;
   return (
       <Notifications>
@@ -267,19 +267,19 @@ function AppRoutes() {
         <PeerDownloads>
         <Routes>
           {workspace&&<Route path="/experiments/obstacles" element={pending("projects")||<Suspense fallback={<LaunchProgress done={5} label="正在加载避障实验"/>}><ObstacleExperiment/></Suspense>} />}
-          {account?.user.owner&&<Route path="/users" element={<DirectoryPage page="users"/>}/>}
-          {['/','/login','/register','/index.html'].map(path=><Route key={path} path={path} element={<Navigate to={workspace?'/projects':'/resources'} replace/>}/>)}
+          {users&&<Route path="/users" element={<DirectoryPage page="users"/>}/>}
+          {['/','/login','/register','/index.html'].map(path=><Route key={path} path={path} element={<Navigate to={home} replace/>}/>)}
           <Route path="/resources" element={pending("resources")||<DirectoryPage page="resources"/>}/>
-          {workspace&&["projects", "robots", "devices"].map((section) => (
+          {workspace&&sections.map(section => (
             <Route
               key={section}
               path={"/" + section + "/:item?"}
-              element={pending(section as Page)||<Workbench />}
+              element={pending(section)||<Workbench />}
             />
           ))}
           <Route
             path="*"
-            element={account?<Navigate to={workspace?'/projects':'/resources'} replace/>:
+            element={account?<Navigate to={home} replace/>:
               <Box sx={{ p: 4 }}>
                 <Typography variant="h5">页面不存在</Typography>
                 <Button href="/projects">返回项目</Button>
@@ -293,7 +293,7 @@ function AppRoutes() {
 }
 function DirectoryPage({page,loading}:{page:Page;loading?:ReactNode}) {
   const account=useAccount();
-  const [expanded,setExpanded]=useState(!account || account.user.access==='workspace');
+  const [expanded,setExpanded]=useState(routesFor(account?.user).workspace);
   const navigate=useNavigate();
   const navigation=<WorkspaceNavigation page={page} focused={false}
     expanded={expanded} onToggle={()=>setExpanded(v=>!v)} onNavigate={id=>navigate("/"+id)}/>;
@@ -302,21 +302,22 @@ function DirectoryPage({page,loading}:{page:Page;loading?:ReactNode}) {
 }
 function Workbench() {
   const notify = useNotifications();
-  const simulationActive = useRef(false);
-  const onSimulationChange = useCallback((active:boolean)=>{simulationActive.current=active;},[]);
-  // Block in-app navigation, including Back/Forward. A document reload
-  // disposes the current worker through pagehide and never enters this guard.
-  const blocker = useBlocker(useCallback<BlockerFunction>(({currentLocation,nextLocation})=>
-    simulationActive.current && currentLocation.pathname!==nextLocation.pathname,[]));
-  useEffect(()=>{
-    if(blocker.state!=='blocked')return;
-    notify("请先停止仿真，再切换页面。","warning");
+  const app = useServices();
+  const policy = app.read(Navigation);
+  const reason = useRef<string>();
+  const blocker = useBlocker(useCallback<BlockerFunction>(({currentLocation, nextLocation}) => {
+    reason.current = policy.blocked(currentLocation.pathname, nextLocation.pathname);
+    return !!reason.current;
+  }, [policy]));
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    if (reason.current) notify(reason.current, 'warning');
     blocker.reset();
-  },[blocker,notify]);
+  }, [blocker, notify]);
   const navigate = useNavigate(),
     location = useLocation(),
     { item } = useParams();
-  const page = location.pathname.split("/")[1] as Page,
+  const page = location.pathname.split("/")[1] as Section,
     selected = item ?? null;
   const query=new URLSearchParams(location.search);
   const computers=page==='devices'&&query.get('type')==='nuc';
@@ -326,13 +327,14 @@ function Workbench() {
     const deviceLink=location.pathname.startsWith('/devices')&&path.startsWith('/devices')&&location.pathname!==path;
     document.documentElement.dataset.robotTransition=String(robotLink);
     if((robotLink||deviceLink)&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
-      robotRouteMotion(()=>flushSync(()=>navigate(path)), (deviceLink?'device:':'')+decodeURIComponent((path.split('/')[2] || location.pathname.split('/')[2] || '')));
+      const id = (deviceLink ? 'device:' : '') + decodeURIComponent(path.split('/')[2] || location.pathname.split('/')[2] || '');
+      app.dispatch(robotRouteMotion(() => flushSync(() => navigate(path)), id));
     }else navigate(path);
   };
   const setPage = (target: Page) => changeRoute("/" + target);
   const setSelected = (value: string | null) =>
     changeRoute("/" + page + (value ? "/" + encodeURIComponent(value) : ""));
-  const focused = !!selected && (page === "projects" || page === "robots" || page === "devices");
+  const focused = !!selected;
   const [navigationOverride, setNavigationOverride] = useState<boolean | null>(
     null,
   );
@@ -349,7 +351,7 @@ function Workbench() {
     />
   );
   const [robotCategory, setRobotCategory] = useState("component");
-  const {snapshot, refresh, retry, operate, replaceModels} = useWorkbench(!computers);
+  const {snapshot, refresh, retry} = useWorkbench(!computers);
   const {directory, status, linkDown: offline} = snapshot;
   const catalog = directory?.catalog, workspace = directory?.project, projects = directory?.projects ?? [];
   const busy = !!snapshot.command, connected = snapshot.connection === 'online';
@@ -374,19 +376,7 @@ function Workbench() {
   if(computers)return <Suspense fallback={<LaunchProgress embedded done={5} label="正在加载设备工具"/>}>
     <NucDevices navigation={navigationPanel} expanded={navigationExpanded}/>
   </Suspense>;
-  const unknown =
-    selected &&
-    ((page === "projects" && workspace && selected !== workspace.id && !projects.some(p=>p.id===selected)) ||
-      (page === "robots" &&
-        catalog &&
-        !catalog.robots.some(
-          (r) =>
-            robotKey(r) === selected,
-        )) ||
-      (page === "devices" &&
-        catalog &&
-        !models.some((m) => m.name === selected)));
-  if (unknown)
+  if (missingSelection(directory, page, selected))
     return (
       <Box sx={{ p: 4 }}>
         <Typography variant="h5">内容不存在</Typography>
@@ -395,7 +385,7 @@ function Workbench() {
     );
   // Always keep navigation and account actions usable during the first
   // connection. A failed read must not leave an empty workbench indefinitely.
-  const missingCatalog = (page==='robots'||page==='projects'||page==='devices')&&!catalog;
+  const missingCatalog = !catalog;
   const missingStatus = page==='projects'&&!scene;
   if(hosted && (missingCatalog||missingStatus)){
     const failed=offline || !!snapshot.directoryError;
@@ -414,8 +404,8 @@ function Workbench() {
   }
   if (page === "projects" && scene && workspace && catalog) {
     const browserSimulation=hosted || webots || (!!browserWorker && typeof Worker!=='undefined');
-    return <ProjectWorkspace browserSimulation={browserSimulation} scene={scene} catalog={catalog} disabled={disabled} operate={operate}
-      onSimulationChange={onSimulationChange} openExperiment={()=>changeRoute('/experiments/obstacles')}
+    return <ProjectWorkspace browserSimulation={browserSimulation} scene={scene} catalog={catalog} disabled={disabled}
+      openExperiment={()=>changeRoute('/experiments/obstacles')}
       projects={projects} connected={connected} selected={selected} activeProjectId={workspace.id}
       onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)}
       onRefresh={refresh} navigation={navigationPanel} expanded={navigationExpanded} busy={busy}/>;
@@ -427,7 +417,6 @@ function Workbench() {
       navigation={navigationPanel} expanded={navigationExpanded} connected={connected} busy={busy}/>;
   if (page === "devices")
     return <Suspense fallback={<DirectoryPage page="devices" loading={<LaunchProgress embedded done={5} label="正在加载设备面板"/>}/>}><DeviceWorkspace models={models} selected={selected} onSelect={setSelected}
-      onModelsChanged={replaceModels}
       navigation={navigationPanel} expanded={navigationExpanded} connected={connected}/></Suspense>;
   return (
     <Box className="app-shell">

@@ -1,6 +1,8 @@
-import {sample} from '../core/sampling';
+import * as Effect from 'effect/Effect';
+import {WorkspaceTransport} from '../core/http';
+import {observations} from '../core/sampling';
+import {useScoped} from '../ui/useScoped';
 import {armFeedback} from './feedback';
-import {workspaceResponse} from '../downloads/workspace';
 import {Box,Stack,Typography} from '@mui/material';
 import {useEffect,useId,useRef,useState,type PointerEvent,type MutableRefObject} from 'react';
 
@@ -19,19 +21,24 @@ export default function HeavyArmView({robot,side,enabled,connected,tool,drag}:Pr
  const pointer=useRef<Gesture|null>(null);
  const received=useRef(0);
  const reset=()=>{pointer.current=null;drag.current=null;setGesture(null);setHover(null);};
- useEffect(()=>{
-  if(!enabled)return;
-  const cancel = sample({
-   interval: 80, timeout: 240,
-   read: armFeedback(workspaceResponse, robot, side),
-   accept(q) {
-    received.current = performance.now();
-    setAngles(q);
-   },
-   unavailable: () => setAngles(null),
+ useScoped(() => {
+  setAngles(null);
+  reset();
+  if (!enabled) return;
+  return Effect.gen(function*() {
+   const transport = yield* WorkspaceTransport;
+   yield* Effect.addFinalizer(() => Effect.sync(() => { drag.current = null; }));
+   return yield* observations({
+    interval: 80, timeout: 240,
+    read: armFeedback(transport.send, robot, side),
+    accept(q) {
+     received.current = performance.now();
+     setAngles(q);
+    },
+    unavailable: () => setAngles(null),
+   });
   });
-  return () => { cancel(); drag.current = null; };
- },[enabled,robot,side,drag]);
+ }, [enabled, robot, side, drag]);
  const ready=!!angles&&connected&&enabled;
  const points=angles?armPoints(angles):[];
  const tip=points[3];

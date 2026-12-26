@@ -10,7 +10,9 @@ try{
  await page.goto('http://127.0.0.1:15173/__scene_normal_check');
  await page.evaluate(async visual=>{
   const {SceneView}=await import('/src/scene/scene-view.ts');
-  const view=new SceneView(document.querySelector('#host'),()=>{},()=>{},{background:'#f8f9fb',primary:'#6750a4',text:'#17191d',preview:true});
+  const {openModels}=await import('/tests/fixtures/sceneView.ts');
+  window.models=await openModels();
+  const view=new SceneView(document.querySelector('#host'),()=>{},()=>{},{background:'#f8f9fb',primary:'#6750a4',text:'#17191d',preview:true},window.models.consume);
   window.normalCheckView=view;
   view.sync([{id:'a',template:'robot',translation_m:[0,0,0],yaw_rad:0}],null,false,{robot:visual});
  },manifest.visual);
@@ -23,5 +25,5 @@ try{
  if(report.meshes!==77||report.flat!==77||errors.length)throw Error(JSON.stringify({report,errors}));
  await page.screenshot({path:'/tmp/arena-scene-normal-fixed.png'});
  console.log(JSON.stringify({...report,errors,screenshot:'/tmp/arena-scene-normal-fixed.png'}));
- await page.evaluate(()=>window.normalCheckView.dispose());
+ await page.evaluate(()=>{window.normalCheckView.dispose();return window.models.close();});
 }finally{await browser.close();}

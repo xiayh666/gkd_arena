@@ -1,8 +1,9 @@
 import * as Effect from 'effect/Effect';
 import type {SceneDocument, SceneDraft, Workspace} from '../api';
-import {workspaceTask} from '../application/workspace';
 import {afterTask, task, type Resource} from '../core/preparation';
 import {attempt} from '../core/tasks';
+import {StorageAccess} from '../core/storage';
+import type {WorkspaceTransport} from '../core/http';
 import {offlineEditor} from '../simulation/engine';
 import {isDraftCache} from './contracts';
 import {sceneCommands} from './scene-commands';
@@ -53,11 +54,12 @@ export function sceneRecovery(cacheKey: string, scoped: boolean, store: () => St
 }
 
 // Never switch the running service just to inspect a different project.
-export function sceneSource(id: string, scoped: boolean, prefix = ''): Resource<SceneSource> {
+export function sceneSource(id: string, scoped: boolean, prefix = ''): Resource<SceneSource, WorkspaceTransport | StorageAccess> {
   const commands = sceneCommands(id, scoped);
-  const workspace = task(workspaceTask(commands.project));
-  const recovery = afterTask([workspace], project => Effect.succeed(sceneRecovery(draftKey(project, prefix), scoped)));
+  const workspace = task(commands.project);
+  const recovery = afterTask([workspace], project => Effect.map(StorageAccess, storage =>
+    sceneRecovery(draftKey(project, prefix), scoped, storage.tab)));
   const document = afterTask([workspace, recovery], (project, cache) =>
-    Effect.flatMap(cache.selected(project), key => workspaceTask(commands.read(key))));
+    Effect.flatMap(cache.selected(project), key => commands.read(key)));
   return afterTask([workspace, document, recovery], (project, saved, cache) => cache.restore(project, saved));
 }

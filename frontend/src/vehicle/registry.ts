@@ -1,14 +1,13 @@
 import * as Effect from 'effect/Effect';
 import {transaction as transact} from '../core/indexeddb';
-import {listen} from '../core/lifetime';
-import {fromPromise, run} from '../core/tasks';
+import type {StoragePort} from '../core/storage';
+import {fromPromise} from '../core/tasks';
 
 // NUC records belong to an operator's browser. No URL, user or credential
 // travels through the project API. Bindings refer to opaque device IDs.
 export type Nuc={id:string;name:string;host:string;port:number;user:string;revision:string};
 type Row={scope:string;device:Nuc;password:string};
 const table='devices';
-const updates=new EventTarget();
 
 export function validHost(host:string) {
   if(!host||host.length>253||host.trim()!==host||/[^\w.:\-[\]]/.test(host))return false;
@@ -55,9 +54,29 @@ function transaction<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore
   );
 }
 
+// Read and mutate under one IndexedDB write lock. Another tab may have
+// changed this record between opening the dialog and confirming its action.
+function change(scope: string, id: string, previous: Nuc | undefined, write: (store: IDBObjectStore) => void) {
+  return Effect.suspend(() => {
+    let stale = false;
+    const mutation = transaction<Row | undefined>('readwrite', store => {
+      const check = store.get([scope, id]);
+      check.onsuccess = () => {
+        const row: Row | undefined = check.result;
+        if (previous ? !row || row.device.revision !== previous.revision : !!row) {
+          stale = true;
+          store.transaction.abort();
+        } else write(store);
+      };
+      return check;
+    });
+    return Effect.asVoid(Effect.mapError(mutation, reason => stale ? Error('设备已更改，请重新选择。') : reason));
+  });
+}
+
 // Passwords are intentionally local plaintext, never part of a project,
 // shared account record, asset manifest or exported CAN trace.
-function credential(scope: string, device: Nuc) {
+export function credential(scope: string, device: Nuc) {
   return Effect.gen(function*() {
     const row = yield* transaction<Row | undefined>('readonly', store => store.get([scope,device.id]));
     if (!row || row.device.revision !== device.revision ||
@@ -66,10 +85,6 @@ function credential(scope: string, device: Nuc) {
     if (!row.password) return yield* Effect.fail(Error('请在 NUC 设置中填写 SSH 密码。'));
     return row.password;
   });
-}
-
-export function loginPassword(scope: string, device: Nuc) {
-  return run(credential(scope, device));
 }
 
 export function saveDevice(scope: string, d: Nuc, password: string, old?: Nuc) {
@@ -82,16 +97,13 @@ export function saveDevice(scope: string, d: Nuc, password: string, old?: Nuc) {
     if (new TextEncoder().encode(secret).length > 1024) return yield* Effect.fail(Error('SSH 密码过长'));
     const device = {...d, revision:crypto.randomUUID()};
     const row: Row = {scope, device, password:secret};
-    yield* transaction('readwrite', store => store.put(row));
-    updates.dispatchEvent(new Event('change'));
+    yield* change(scope, device.id, old, store => store.put(row));
     return device;
   });
 }
 
 export function removeDevice(scope: string, device: Nuc) {
-  return Effect.map(transaction('readwrite', store => store.delete([scope,device.id])), () => {
-    updates.dispatchEvent(new Event('change'));
-  });
+  return change(scope, device.id, device, store => store.delete([scope,device.id]));
 }
 
 export const listDevices = (scope: string) =>
@@ -99,20 +111,10 @@ export const listDevices = (scope: string) =>
     rows => rows.map(row => row.device).filter(device => !validateDevice(device))
       .sort((a, b) => a.name.localeCompare(b.name)));
 
-export const watchDevices = (events: EventTarget, reload: () => void) => Effect.gen(function*() {
-  yield* listen(updates, 'change', reload);
-  yield* listen(events, 'focus', reload);
-  yield* listen(events, 'storage', reload);
-});
-
 // A mount belongs to a shared robot definition, never a scene or project.
 export const mountKey=(scope:string,robot:string)=>'arena.robot.nuc.v1.'+JSON.stringify([scope,robot]);
-export function mountedId(scope:string,robot:string){
-  try{return localStorage.getItem(mountKey(scope,robot))??'';}catch{return '';}
-}
-export function mountDevice(scope:string,robot:string,device:string){
+export function mountDevice(storage:StoragePort,scope:string,robot:string,device:string){
   const key=mountKey(scope,robot);
-  if(device)localStorage.setItem(key,device);
-  else localStorage.removeItem(key);
-  updates.dispatchEvent(new Event('change'));
+  if(device)storage.setItem(key,device);
+  else storage.removeItem(key);
 }

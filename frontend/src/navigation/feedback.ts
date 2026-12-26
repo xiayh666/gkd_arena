@@ -1,5 +1,7 @@
 import * as S from 'effect/Schema';
-import {feedback} from '../core/sampling';
+import * as Effect from 'effect/Effect';
+import {WorkspaceTransport} from '../core/http';
+import {feedback, observations} from '../core/sampling';
 import type {SimResponse} from '../simulation/runtime';
 import type {NavigationGrid, NavigationResult} from './navigation-view';
 
@@ -43,3 +45,15 @@ export function navigationFeedback(response: SimResponse, robot: string) {
   const path = '/api/v1/robots/' + encodeURIComponent(robot) + '/navigation';
   return read(signal => response(path, {cache:'no-store', signal}));
 }
+
+export const observeNavigation = Effect.fn('Navigation.observe')(function*(
+  robot: string, simulation: SimResponse | undefined, visible: () => boolean,
+  publish: (value: NavigationResult | null) => void,
+) {
+  const transport = yield* WorkspaceTransport;
+  const response = simulation ?? transport.send;
+  return yield* observations({
+    interval: 100, timeout: 1500, enabled: visible,
+    read: navigationFeedback(response, robot), accept: publish, unavailable: () => publish(null),
+  });
+});

@@ -1,9 +1,6 @@
-import {useSyncExternalStore} from 'react';
-interface Frame {image:string;model:string;crop:{x:number;y:number;size:number};width:number;height:number}
-const frames=new Map<string,Frame>();
-const listeners=new Set<()=>void>();
-export function useRobotPreviewFrame(key:string){return useSyncExternalStore(callback=>{listeners.add(callback);return()=>{listeners.delete(callback);}},()=>frames.get(key));}
-export function captureRobotPreview(key:string,canvas:HTMLCanvasElement):Frame|null{
+import type {Preview, PreviewFrames} from '../models/previews';
+
+export function captureRobotPreview(frames: PreviewFrames['Service'], key: string, canvas: HTMLCanvasElement): Preview | null{
  try{
   const bounds=canvas.getBoundingClientRect(),region=JSON.parse(canvas.dataset.silhouette||'null');
   if(!region||!bounds.width||!bounds.height)return null;
@@ -14,10 +11,11 @@ export function captureRobotPreview(key:string,canvas:HTMLCanvasElement):Frame|n
   context.fillStyle='#fffbff';context.fillRect(0,0,800,800);
   context.drawImage(canvas,x*canvas.width/bounds.width,y*canvas.height/bounds.height,size*canvas.width/bounds.width,size*canvas.height/bounds.height,0,0,800,800);
   const frame={image:output.toDataURL('image/png'),model:canvas.dataset.modelSource||'',crop:{x,y,size},width:bounds.width,height:bounds.height};
-  frames.set(key,frame);listeners.forEach(listener=>listener());return frame;
+  frames.publish(key, frame);
+  return frame;
  }catch{return null;}
 }
-export function croppedFrameBounds(frame:Frame,width:number,height:number){
+export function croppedFrameBounds(frame:Preview,width:number,height:number){
  const scale=Math.min(width,height)/frame.crop.size;
  return {left:((width-frame.crop.size*scale)/2-frame.crop.x*scale)/width*100+'%',top:((height-frame.crop.size*scale)/2-frame.crop.y*scale)/height*100+'%',width:frame.width*scale/width*100+'%',height:frame.height*scale/height*100+'%'};
 }

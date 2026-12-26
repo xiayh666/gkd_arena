@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "../../fixtures/render";
 import SceneViewport from "@/scene/SceneViewport";
 const state = vi.hoisted(() => ({
   view: null as any,

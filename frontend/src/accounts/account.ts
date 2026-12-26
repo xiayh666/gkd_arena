@@ -1,3 +1,4 @@
+import type * as Effect from 'effect/Effect';
 import {createContext, useContext} from 'react';
 import {isSession, type Member, type Session} from './identity';
 
@@ -20,8 +21,8 @@ export function pageSession(): Session | undefined {
 export type Account = {
   user: Member;
   pending: number;
-  refresh: () => Promise<void>;
-  signOut: () => Promise<void>;
+  refresh: (session?: Session) => Effect.Effect<void, Error>;
+  signOut: Effect.Effect<void, Error>;
 };
 export const AccountContext = createContext<Account | null>(null);
 export const useAccount = () => useContext(AccountContext);

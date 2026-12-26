@@ -3,6 +3,7 @@ import * as Effect from 'effect/Effect';
 import * as S from 'effect/Schema';
 import {list} from '../core/contract';
 import {attempt} from '../core/tasks';
+import {StorageAccess} from '../core/storage';
 import type {NavigationSnapshot} from './navigation-view';
 
 const coordinate = S.Finite.check(S.isGreaterThan(-1e6), S.isLessThan(1e6));
@@ -20,7 +21,8 @@ export type Point = typeof points.Type[number];
 export class RouteIssue extends Data.TaggedError('RouteIssue')<{message: string}> {}
 
 function read<A>(key: string, decode: (raw: unknown) => A, empty: A) {
-  return attempt(() => decode(JSON.parse(localStorage.getItem(key) || '[]'))).pipe(
+  return Effect.flatMap(StorageAccess, storage =>
+    attempt(() => decode(JSON.parse(storage.device().getItem(key) || '[]')))).pipe(
     Effect.catch(() => Effect.succeed(empty)),
   );
 }
@@ -29,7 +31,7 @@ const isPath = S.is(points), isEntry = S.is(entry);
 export const currentRoute = (key: string) => read<Point[]>(key, raw => isPath(raw) ? raw : [], []);
 export const savedRoutes = (key: string) => read<Entry[]>(key, raw => Array.isArray(raw) ? raw.filter(isEntry) : [], []);
 export const writeRoutes = (key: string, value: Entry[] | Point[]) =>
-  attempt(() => localStorage.setItem(key, JSON.stringify(value)));
+  Effect.flatMap(StorageAccess, storage => attempt(() => storage.device().setItem(key, JSON.stringify(value))));
 
 export function addRoute(key: string, existing: Entry[], name: string, line: Point[], snapshot: NavigationSnapshot | null) {
   return Effect.gen(function*() {

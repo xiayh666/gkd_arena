@@ -1,21 +1,25 @@
-import {useState, useSyncExternalStore, type ReactNode} from 'react';
+import {useState, type ReactNode} from 'react';
 import {
   Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent,
   DialogTitle, LinearProgress, Stack, Typography,
 } from '@mui/material';
 import {Box as Cube, Check, Download, HardDriveDownload, LoaderCircle, TriangleAlert} from 'lucide-react';
 import {deviceProducts} from '../devices/device-products';
-import {bytes, downloads, formatSize, type Asset} from './library';
+import {useServices} from '../ui/Application';
+import {useSnapshot} from '../ui/useService';
+import {bytes, DownloadService, formatSize, type Asset, type DownloadSnapshot} from './library';
 
 export function useDownloads() {
-  useSyncExternalStore(downloads.subscribe, downloads.snapshot);
-  return downloads;
+  const app = useServices();
+  const library = app.read(DownloadService);
+  useSnapshot(app, library.changes, library.snapshot());
+  return library;
 }
 
-export function fileTitle(file: Asset) {
+export function fileTitle(file: Asset, library: DownloadSnapshot) {
   const product = deviceProducts.find(d => d.model.split('?')[0] === file.url);
   if (product) return product.name;
-  const pack = downloads.packs.find(p => p.files.includes(file));
+  const pack = library.packs.find(p => p.files.includes(file));
   const label = pack ? pack.name + ' ' + pack.version : '三维资源';
   if (file.url.endsWith('.stl')) return label + ' · 场地外观';
   if (file.url.endsWith('/cloud.bin')) return '避障实验 · 点云';
@@ -32,9 +36,9 @@ export function fileTitle(file: Asset) {
   return label + ' · ' + suffix;
 }
 
-export function itemStatus(file: Asset) {
-  const job = downloads.jobs.get(file.sha256);
-  const installed = downloads.installed.has(file.sha256);
+export function itemStatus(file: Asset, library: DownloadSnapshot) {
+  const job = library.jobs.get(file.sha256);
+  const installed = library.installed.has(file.sha256);
   const running = !!job && job.state !== 'failed';
   const state = installed ? '已下载' : !job ? '未下载' :
     job.state === 'failed' ? '下载失败' : job.state === 'queued' ? '等待下载' :
@@ -43,14 +47,15 @@ export function itemStatus(file: Asset) {
 }
 
 export function FileRow({file, action}: {file: Asset; action?: ReactNode}) {
-  const {installed, job, state, running} = itemStatus(file);
+  const library = useServices().read(DownloadService);
+  const {installed, job, state, running} = itemStatus(file, library);
   const Icon = installed ? Check : job?.error ? TriangleAlert : running ? LoaderCircle : Cube;
   return <Stack direction="row" spacing={1.5} sx={{alignItems:'center', py:1.25}}>
     <Box sx={{display:'grid', color:installed?'success.main':job?.error?'error.main':'text.secondary'}}>
       <Icon size={19}/>
     </Box>
     <Box sx={{flex:1, minWidth:0}}>
-      <Typography variant="body2" sx={{fontWeight:500,overflowWrap:'anywhere'}}>{fileTitle(file)}</Typography>
+      <Typography variant="body2" sx={{fontWeight:500,overflowWrap:'anywhere'}}>{fileTitle(file, library)}</Typography>
       <Typography variant="body2" color={job?.error?'error':'text.secondary'}>
         {state} · {running && job ? formatSize(job.done) + ' / ' : ''}{formatSize(file.size)}
         {job?.state==='downloading' && ' · '+Math.floor(100*job.done/Math.max(file.size,1))+'%'}
@@ -87,9 +92,11 @@ export function DownloadGate({urls, subject, onDefer, children}: GateProps) {
 function RequiredFiles({subject, onDefer, items, missing}: {
   subject: string; onDefer?: () => void; items: Asset[]; missing: Asset[];
 }) {
+  const app = useServices();
+  const library = app.read(DownloadService);
   const [expanded, setExpanded] = useState(false);
-  const busy = missing.some(file => itemStatus(file).running);
-  const failed = missing.some(file => itemStatus(file).job?.error);
+  const busy = missing.some(file => itemStatus(file, library).running);
+  const failed = missing.some(file => itemStatus(file, library).job?.error);
   const remaining = formatSize(bytes(missing));
   // Directory cards prepare an invisible viewport before navigating. Use a portal
   // for that explicit open action and let cancel restore the card immediately.
@@ -111,16 +118,16 @@ function RequiredFiles({subject, onDefer, items, missing}: {
         <Typography variant="body2" color="text.secondary" sx={{mt:0.5,mb:1.5}}>
           {busy?'下载完成后自动继续':'本机还缺 '+missing.length+' 项，共 '+remaining}。下载后可跨项目复用。
         </Typography>
-        {downloads.error && <Alert severity="error">{downloads.error}</Alert>}
+        {library.error && <Alert severity="error">{library.error}</Alert>}
         {items.map(item=><FileRow key={item.sha256} file={item}/>)}
       </DialogContent>
       <DialogActions sx={{px:3,py:2,'& button':{borderRadius:'8px'}}}>
         <Button onClick={close}>{busy?'转入后台':'暂不下载'}</Button>
-        {busy ? <Button onClick={()=>downloads.cancel(missing)} color="error"
+        {busy ? <Button onClick={()=>library.cancel(missing)} color="error"
           startIcon={<CircularProgress color="inherit" size={15}/>}>取消下载</Button> :
-          downloads.error ? <Button onClick={()=>void downloads.refresh()}>重试</Button> :
+          library.error ? <Button onClick={()=>app.dispatch(library.scan)}>重试</Button> :
           <Button variant="contained" disableElevation startIcon={<Download size={17}/>}
-            onClick={()=>downloads.enqueue(missing)}>{failed?'重试':'下载'} {remaining}</Button>}
+            onClick={()=>library.enqueue(missing)}>{failed?'重试':'下载'} {remaining}</Button>}
       </DialogActions>
     </Dialog>
   </>;

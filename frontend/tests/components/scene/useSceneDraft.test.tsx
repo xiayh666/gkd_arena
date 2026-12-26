@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {fixtureWorkbench} from '../../fixtures/workbench';
 import { afterEach, expect, test, vi } from "vitest";
 import {
   act,
@@ -5,7 +7,7 @@ import {
   renderHook,
   waitFor,
   screen,
-} from "@testing-library/react";
+} from "../../fixtures/render";
 import { Notifications } from "@/ui/notifications";
 import { useSceneDraft } from "@/scene/useSceneDraft";
 import type { SceneDocument, Workspace } from "@/api";
@@ -88,8 +90,8 @@ function setup() {
 test("editing, saving and loading have independent states", async () => {
   const server = setup(),
     onLoaded = vi.fn();
-  const { result } = renderHook(() => useSceneDraft(server.initial, onLoaded), {
-    wrapper: Notifications,
+  const { result } = renderHook(() => useSceneDraft(server.initial), {
+    wrapper: Notifications, overrides:fixtureWorkbench({invalidate:Effect.sync(onLoaded)}),
   });
   await waitFor(() => expect(result.current.applied).toBe(true));
   act(() =>
@@ -120,7 +122,7 @@ test("editing, saving and loading have independent states", async () => {
 
 test("preparing run reloads the editor scene after a backend restart", async () => {
   const server = setup();
-  const { result } = renderHook(() => useSceneDraft(server.initial), { wrapper: Notifications });
+  const { result } = renderHook(() => useSceneDraft(server.initial), {wrapper:Notifications, overrides:fixtureWorkbench()});
   await waitFor(() => expect(result.current.applied).toBe(true));
   server.restartBackend();
   let prepared = false;
@@ -134,22 +136,26 @@ test("preparing run reloads the editor scene after a backend restart", async () 
 });
 test("an unsuccessful stop or changed workspace can never trigger a restart", async () => {
   const server = setup();
-  const {result} = renderHook(() => useSceneDraft(server.initial), {wrapper: Notifications});
-  const operate = vi.fn(async () => false);
-  await act(() => result.current.startScene(true, operate));
+  const operate = vi.fn(() => Effect.succeed(false));
+  const {result} = renderHook(() => useSceneDraft(server.initial), {
+    wrapper:Notifications, overrides:fixtureWorkbench({operate}),
+  });
+  await act(() => result.current.startScene(true));
   expect(operate).toHaveBeenCalledExactlyOnceWith("scene/stop", "停止故障场景");
   server.restartBackend();
-  await act(() => result.current.startScene(true, operate));
+  await act(() => result.current.startScene(true));
   expect(operate).toHaveBeenCalledOnce();
   expect(await screen.findByText(/运行场景已变更/)).toBeVisible();
 });
 
 test("repeated launch clicks share the foreground slot and submit one start", async () => {
   const server = setup();
-  const {result} = renderHook(() => useSceneDraft(server.initial), {wrapper: Notifications});
-  const operate = vi.fn(async () => true);
+  const operate = vi.fn(() => Effect.succeed(true));
+  const {result} = renderHook(() => useSceneDraft(server.initial), {
+    wrapper:Notifications, overrides:fixtureWorkbench({operate}),
+  });
   await act(async () => {
-    await Promise.all([result.current.startScene(false, operate), result.current.startScene(false, operate)]);
+    await Promise.all([result.current.startScene(false), result.current.startScene(false)]);
   });
   expect(operate).toHaveBeenCalledExactlyOnceWith("scene/start", "启动场景");
 });
@@ -158,7 +164,7 @@ test("repeated launch clicks share the foreground slot and submit one start", as
 test("conflicts preserve edits and new empty scenes remain dirty", async () => {
   const server = setup();
   const { result } = renderHook(() => useSceneDraft(server.initial), {
-    wrapper: Notifications,
+    wrapper: Notifications, overrides:fixtureWorkbench(),
   });
   await waitFor(() => expect(result.current.saved).not.toBeNull());
   await act(() => result.current.create("second"));
@@ -177,7 +183,7 @@ test("conflicts preserve edits and new empty scenes remain dirty", async () => {
 // 直接运行时先保存当前草稿，再加载保存版本；冲突必须阻止运行准备成功。
 test('preparing run applies the current edit and rejects conflicts',async()=>{
  const server=setup();
- const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications});
+ const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications, overrides:fixtureWorkbench()});
  await waitFor(()=>expect(result.current.saved).not.toBeNull());
  act(()=>result.current.setDraft(d=>d?{...d,robots:d.robots.map(r=>({...r,translation_m:[2,3,.02]}))}:d));
  let prepared=false;await act(async()=>{prepared=await result.current.prepareRun();});
@@ -193,7 +199,7 @@ test('preparing run applies the current edit and rejects conflicts',async()=>{
 // 场景复制读取指定源；保持固定PROTO、程序和位姿，原场景不被修改。
 test('copy scene creates a separate unsaved draft from the requested source',async()=>{
   const server=setup();
-  const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications});
+  const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications, overrides:fixtureWorkbench()});
   await waitFor(()=>expect(result.current.saved).not.toBeNull());
   await act(()=>result.current.create('copy','main'));
   expect(result.current.saved?.key).toBe('copy');
@@ -207,10 +213,45 @@ test('copy scene creates a separate unsaved draft from the requested source',asy
 });
 
 test('saving retains undo history and undo marks the saved scene dirty again',async()=>{
-  const server=setup();const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications});
+  const server=setup();const {result}=renderHook(()=>useSceneDraft(server.initial),{wrapper:Notifications, overrides:fixtureWorkbench()});
   await waitFor(()=>expect(result.current.saved).not.toBeNull());
   act(()=>result.current.setDraft(d=>d?{...d,robots:[]}:d));
   await act(()=>result.current.save());expect(result.current.dirty).toBe(false);
   act(()=>result.current.undo());expect(result.current.draft?.robots).toHaveLength(1);expect(result.current.dirty).toBe(true);
   act(()=>result.current.redo());expect(result.current.dirty).toBe(false);
+});
+
+test('batched scene edits use a single current snapshot and clipboard changes do not consume undo history', () => {
+  const {initial} = setup();
+  const {result} = renderHook(() => useSceneDraft(initial), {wrapper:Notifications, overrides:fixtureWorkbench()});
+  const selected: Array<string | null | undefined> = [];
+  act(() => {
+    const apply = result.current.applyEdit;
+    apply({type:'addRobot', key:'robot'}, receipt => selected.push(receipt.selection));
+    apply({type:'addRobot', key:'robot'}, receipt => selected.push(receipt.selection));
+    apply({type:'copy', id:'robot-1'});
+  });
+  expect(selected).toEqual(['robot-1', 'robot-2']);
+  expect(result.current.draft?.robots.map(item => item.id)).toEqual(['a', 'robot-1', 'robot-2']);
+  act(() => result.current.undo());
+  expect(result.current.draft?.robots.map(item => item.id)).toEqual(['a', 'robot-1']);
+  expect(result.current.clipboard?.item.id).toBe('robot-1');
+  act(() => result.current.undo());
+  expect(result.current.dirty).toBe(false);
+  expect(result.current.canUndo).toBe(false);
+  expect(window.sessionStorage.getItem('arena.scene.draft.v1.project')).toBeNull();
+});
+
+test('a retained edit cannot reach another scene after switching away and back', async () => {
+  const {initial} = setup();
+  const {result} = renderHook(() => useSceneDraft(initial), {wrapper:Notifications, overrides:fixtureWorkbench()});
+  const stale = result.current.applyEdit;
+  await act(() => result.current.create('another'));
+  await act(() => result.current.discard());
+  const accepted = vi.fn();
+  act(() => stale({type:'remove', id:'a'}, accepted));
+  expect(accepted).not.toHaveBeenCalled();
+  expect(result.current.canUndo).toBe(false);
+  expect(result.current.draft?.robots).toHaveLength(1);
+  expect(await screen.findByText(/场景已切换/)).toBeVisible();
 });

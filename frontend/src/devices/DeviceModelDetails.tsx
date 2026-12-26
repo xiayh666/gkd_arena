@@ -1,10 +1,8 @@
-import {forwardRef,useEffect,useImperativeHandle,useState} from 'react';
+import {forwardRef,useImperativeHandle,useState} from 'react';
 import {ProductImage,ProductDocument} from '../downloads/PeerImage';
 import {Alert,Box,Chip,Link,LinearProgress,List,ListItemButton,Menu,MenuItem,Stack,Typography} from '@mui/material';
 import type {DeviceModel} from '../api';
 import {details as modelDetails} from './catalog';
-import {workspaceTask} from '../application/workspace';
-import {lifetime, listen} from '../core/lifetime';
 import {useQuery} from '../ui/useQuery';
 import DeviceParameterForm from './DeviceParameterForm';
 import {useDeviceModelEditor} from './useDeviceModelEditor';
@@ -13,14 +11,13 @@ import PropertySection from '../ui/PropertySection';
 import DeviceProductSpecifications from './DeviceProductSpecifications';
 import {sameModel,type DeviceModelEntry,type ModelHistory,type ProtocolSchema} from './device-models';
 export interface DeviceEditorHandle {dirty:boolean;saving:boolean;blocked:boolean;discard:(latest:DeviceModelEntry)=>void;retry:(latest:DeviceModelEntry)=>void}
-interface Props {tab:number;entry:DeviceModelEntry;schemas:ProtocolSchema[];onSaved:(entry:DeviceModelEntry)=>void}
-export default forwardRef<DeviceEditorHandle,Props>(function DeviceModelDetails({entry,schemas,onSaved,tab},ref){
+interface Props {tab:number;detailsRevision:number;entry:DeviceModelEntry;schemas:ProtocolSchema[];onSaved:(entry:DeviceModelEntry)=>void}
+export default forwardRef<DeviceEditorHandle,Props>(function DeviceModelDetails({entry,schemas,onSaved,tab,detailsRevision},ref){
  const editor = useDeviceModelEditor(entry, schemas, onSaved);
- const query = useQuery(JSON.stringify([entry.definition.name, entry.revision]),
-  () => workspaceTask(modelDetails(entry.definition.name)));
- const {data: details, reload} = query;
+ const query = useQuery(JSON.stringify([entry.definition.name, entry.revision, detailsRevision]),
+  () => modelDetails(entry.definition.name));
+ const {data: details} = query;
  const error = query.error?.message;
- useEffect(() => lifetime(listen(window, 'arena-device-details-refresh', reload)), [reload]);
  const [chosen,setChosen]=useState<ModelHistory|null>(null),[menu,setMenu]=useState<{revision:ModelHistory;left:number;top:number}|null>(null);
  useImperativeHandle(ref,()=>({dirty:editor.dirty,saving:editor.saving,blocked:editor.blocked,discard:editor.discard,retry:editor.retry}));
  const product=productFor(editor.draft);

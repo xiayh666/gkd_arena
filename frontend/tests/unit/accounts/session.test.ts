@@ -1,8 +1,12 @@
+import * as Cause from 'effect/Cause';
 import {afterEach, expect, test, vi} from 'vitest';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import * as ManagedRuntime from 'effect/ManagedRuntime';
-import {accountTask} from '@/accounts/repository';
+import {accountTask as request} from '@/accounts/repository';
+import {browserPlatform} from '@/accounts/browserSession';
+
+const accountTask = (...args: Parameters<typeof request>) => Effect.provide(request(...args), browserPlatform);
 import {isSession, type Member} from '@/accounts/identity';
 import {fromPromise, run} from '@/core/tasks';
 import {Sessions, SessionServices, sessionLayer, transition, type SessionHost} from '@/accounts/session';
@@ -125,4 +129,42 @@ test('concurrent sign-outs share a request and a failed logout permits an explic
   } finally {
     await runtime.dispose();
   }
+});
+
+test('revocation interrupts the entire private scope and waits for cleanup before closing the connection', async () => {
+  const {host, runtime} = signedIn(Effect.void);
+  const events: string[] = [];
+  vi.mocked(host.clear).mockImplementation(() => { events.push('disconnect'); });
+  try {
+    const session = await runtime.runPromise(Sessions);
+    const job = session.authorized(Effect.gen(function*() {
+      events.push('mount');
+      yield* Effect.ensuring(Effect.never, Effect.gen(function*() {
+        yield* Effect.yieldNow;
+        events.push('close devices');
+      }));
+    }));
+    const running = runtime.runPromiseExit(job);
+    await vi.waitFor(() => expect(events).toEqual(['mount']));
+    await runtime.runPromise(session.signOut);
+    expect((await running)._tag).toBe('Failure');
+    expect(events).toEqual(['mount', 'close devices', 'disconnect']);
+    expect((await runtime.runPromiseExit(job))._tag).toBe('Failure');
+    expect(events).toHaveLength(3);
+  } finally { await runtime.dispose(); }
+});
+
+test('signing out inside the workspace can finish after that workspace has been interrupted', async () => {
+  const {host, runtime} = signedIn(Effect.void);
+  const events: string[] = [];
+  vi.mocked(host.clear).mockImplementation(() => { events.push('clear'); });
+  vi.mocked(host.replace).mockImplementation(() => { events.push('redirect'); });
+  try {
+    const session = await runtime.runPromise(Sessions);
+    const exit = await runtime.runPromiseExit(session.authorized(Effect.ensuring(
+      Effect.orDie(session.signOut), Effect.sync(() => { events.push('release'); }),
+    )));
+    expect(exit._tag === 'Failure' && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+    await vi.waitFor(() => expect(events).toEqual(['release', 'clear', 'redirect']));
+  } finally { await runtime.dispose(); }
 });

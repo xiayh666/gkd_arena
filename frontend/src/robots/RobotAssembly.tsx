@@ -1,11 +1,10 @@
-import {createRobot, modelChoices, uploadModel, type Choice} from './repository';
+import {modelChoices, uploadModel, type Choice} from './repository';
 import {useQuery} from '../ui/useQuery';
 import {useCommand} from '../ui/useCommand';
 import {Suspense,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,LinearProgress,MenuItem,Stack,Step,StepLabel,Stepper,TextField,Typography} from '@mui/material';
-import {workspaceTask} from '../application/workspace';
 import type {Definition} from '../api';
-import {robotKey} from './robot-definition';
+import {addRobot, robotIdentity} from './assembly';
 
 import {RobotPreviewModel as Model} from '../downloads/ModelPreview';
 export const stages=['命名','选择模型','核对关节','接口','组件','外观','程序'];
@@ -25,12 +24,14 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
  const [unit,setUnit]=useState('mm');
  const [part,setPart]=useState(''),[library,setLibrary]=useState(false);
  const inspect=selected?.visual.cad_format?'核对部件':'核对关节';
- const {busy:uploading, submit:uploadFile} = useCommand();
- const {busy:working, submit:createDefinition} = useCommand();
+ const command = useCommand();
+ const [mode, setMode] = useState<'upload'|'create'>('upload');
+ const uploading = command.busy && mode === 'upload', working = command.busy && mode === 'create';
  async function upload(file:File,scale=unit){
-  if(uploading||working)return;
+  if (command.busy || busy) return;
+  setMode('upload');
   setError('');setSelected(undefined);setPart('');
-  await uploadFile(uploadModel(file, scale), {
+  await command.submit(uploadModel(file, scale), {
    success(data) {
     setStl(file.name.toLowerCase().endsWith('.stl') ? file : undefined);
     setSelected(data);
@@ -39,15 +40,15 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
    failure: error => setError(String(error)),
   });
  }
- const id=name+':'+version;
- const duplicate=robots.some(r=>robotKey(r)===id);
- const valid=/^[a-zA-Z0-9_-]{1,48}$/.test(name)&&/^[a-zA-Z0-9_.-]{1,16}$/.test(version)&&!duplicate;
- const models = useQuery('robot-models', () => workspaceTask(modelChoices), step === 1 && library);
+ const {id, duplicate, validName, validVersion, valid} = robotIdentity(robots, name, version);
+ const models = useQuery('robot-models', () => modelChoices, step === 1 && library);
  const choices = models.data, loadError = models.error?.message;
  async function create(model?:Choice){
+  if (busy || command.busy || (step > 0 && !model)) return;
+  setMode('create');
   setError('');
-  await createDefinition(workspaceTask(createRobot(name, version, model ? {model:model.id} : undefined)), {
-   success: () => onCreated(id, !!model),
+  await command.submit(addRobot(robots, name, version, model ? {kind:'model', model:model.id} : {kind:'blank'}), {
+   success: result => onCreated(result.id, result.assembly),
    failure(error) { setError(String(error)); },
   });
  }
@@ -58,12 +59,12 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
    {step===0?<Stack spacing={2.5} sx={{maxWidth:490,mx:'auto',mt:4}}>
     <Typography variant="h6">给机器人命名</Typography>
     <TextField autoFocus label="机器人名称" value={name} onChange={e=>setName(e.target.value)}
-     error={duplicate||!!name&&!/^[a-zA-Z0-9_-]{1,48}$/.test(name)} helperText={duplicate?'该名称和版本已存在':'支持英文、数字、下划线和短横线，最多 48 个字符'}/>
-    <TextField label="版本" value={version} onChange={e=>setVersion(e.target.value)} error={!/^[a-zA-Z0-9_.-]{1,16}$/.test(version)}/>
+     error={duplicate||!!name&&!validName} helperText={duplicate?'该名称和版本已存在':'支持英文、数字、下划线和短横线，最多 48 个字符'}/>
+    <TextField label="版本" value={version} onChange={e=>setVersion(e.target.value)} error={!validVersion}/>
    </Stack>:<Box sx={{display:'grid',gridTemplateColumns:{xs:'1fr',sm:'1fr 1fr'},gap:2,mt:2}}>
     <Stack spacing={1} sx={{maxHeight:340,overflow:'auto'}}>
      {step===1?<>
-      <Button component="label" disabled={uploading||working} variant="outlined"
+      <Button component="label" disabled={busy||command.busy} variant="outlined"
        sx={{minHeight:96,borderStyle:'dashed',display:'flex',flexDirection:'column',gap:.5,textTransform:'none'}}
        onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();const file=e.dataTransfer.files[0];if(file)void upload(file);}}>
        {uploading?'正在上传并生成三维预览…':'上传 3D 模型或拖放到这里'}
@@ -81,7 +82,7 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
       <Typography variant="caption">STEP 自动读取文件单位。上传后模型保存在本机模型库。</Typography>
       <Button disabled={uploading} onClick={()=>setLibrary(!library)}>{library?'收起':'或从已有模型中选择'}</Button>
       {library&&(loadError?<Alert severity="error">{loadError}</Alert>:!choices?<LinearProgress/>:!choices.length?<Alert severity="info">没有已生成预览的模型</Alert>:choices.map(c=>
-       <Button key={c.id} disabled={working} variant={selected?.id===c.id?'contained':'outlined'} sx={{justifyContent:'flex-start',textAlign:'left',textTransform:'none',overflowWrap:'anywhere'}} onClick={()=>{setStl(undefined);setSelected(c);setError('');setPart('');}}>{c.visual.cad_format?c.visual.cad_format.toUpperCase()+' · '+c.visual.nodes.length+' 个部件 · '+c.id.split('/')[1].slice(0,8):c.id+' · '+c.drives+' 轴'}</Button>))}
+       <Button key={c.id} disabled={command.busy} variant={selected?.id===c.id?'contained':'outlined'} sx={{justifyContent:'flex-start',textAlign:'left',textTransform:'none',overflowWrap:'anywhere'}} onClick={()=>{setStl(undefined);setSelected(c);setError('');setPart('');}}>{c.visual.cad_format?c.visual.cad_format.toUpperCase()+' · '+c.visual.nodes.length+' 个部件 · '+(c.id.split('/')[1]||c.id).slice(0,8):c.id+' · '+c.drives+' 轴'}</Button>))}
      </>:<>
       <Typography sx={{overflowWrap:'anywhere'}}>{selected?.filename||selected?.visual.cad_format?.toUpperCase()||selected?.id}</Typography>
       {selected?.visual.cad_format?<><Alert severity="info">当前为静态装配体，尚未定义运动关节。可以保存草稿并配置外观和接口。</Alert>
@@ -108,7 +109,7 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
    {step===0&&<Button disabled={!valid||busy||working} onClick={()=>void create()}>仅创建空白草稿</Button>}
    <Box sx={{flex:1}}/>
    {step>0&&<Button disabled={working||uploading} onClick={()=>{setError('');setStep(step-1);}}>上一步</Button>}
-   <Button variant="contained" disabled={busy||working||!valid||(step>0&&!selected)}
+   <Button variant="contained" disabled={busy||command.busy||!valid||(step>0&&!selected)}
     onClick={()=>step===2?void create(selected):setStep(step+1)}>{working?'创建中…':step===2?'创建并配置接口':'下一步 · '+(step===1?inspect:stages[step+1])}</Button>
   </DialogActions>
  </Dialog>;

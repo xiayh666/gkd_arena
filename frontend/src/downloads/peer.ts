@@ -1,5 +1,6 @@
 import * as Deferred from 'effect/Deferred';
 import {listen} from '../core/lifetime';
+import {isAnswer, isHeader, isTrailer, parseControl, ProtocolError, responseError, ServiceError} from './protocol';
 import * as Effect from 'effect/Effect';
 import {attempt, fromPromise, run, withDeadline} from '../core/tasks';
 import { isClosed, isOpen, SiteConnection, type Link, type OrderedChannel } from './siteChannel';
@@ -13,8 +14,7 @@ export type PeerState = 'idle' | 'connecting' | 'connected' | 'failed';
 export class ConnectionLost extends Error {
   constructor(message = offlineMessage) { super(message); }
 }
-class ServiceError extends Error {}
-type TransferOptions = {
+export type TransferOptions = {
   restart?: () => void;
   signal?: AbortSignal;
   expected?: number;
@@ -26,15 +26,14 @@ type TransferOptions = {
   limit?: number;
 };
 function checkCode(code: number) {
-  if (code === 401 || code === 403) {
-    window.dispatchEvent(new Event('arena-session-refresh'));
-    return new ServiceError('登录已过期或没有所需权限');
-  }
-  if (code === 429 || code === 503) return new Error('传输服务繁忙，请稍后重试');
-  if (code === 413) return new Error('模型超过上传限制');
-  if (code === 409 || code === 404) return new Error('资源版本已变化，请刷新列表后重试');
-  return new Error('一体机暂时无法提供该资源，请重试');
+  if (code === 401 || code === 403) window.dispatchEvent(new Event('arena-session-refresh'));
+  return responseError(code);
 }
+
+// Only transport failures are candidates for a site-channel fallback.
+const terminal = (error: unknown) => error instanceof ProtocolError ||
+  (error instanceof ServiceError && (error.code === 401 || error.code === 403));
+
 // Stop gathering as soon as a public route has been discovered. The
 // browser itself initiates LAN checks, without giving its LAN IP to HTTPS.
 function waitForIce(pc: RTCPeerConnection) {
@@ -71,7 +70,9 @@ export class ResourcePeer {
   private pc?: RTCPeerConnection;
   private pending?: Promise<Link>;
   private site?: SiteConnection;
-  private probing = false;
+  private probing?: SiteConnection;
+  private transfers = new AbortController();
+  private disposed = false;
   private generation = 0;
   viaSite = () => this.site !== undefined;
   private controller?: AbortController;
@@ -84,6 +85,7 @@ export class ResourcePeer {
   get accountId() { return this.identity; }
   private readonly listeners = new Set<() => void>();
   subscribe = (fn: () => void) => {
+    if (this.disposed) return () => {};
     this.listeners.add(fn);
     return () => {
       this.listeners.delete(fn);
@@ -92,7 +94,7 @@ export class ResourcePeer {
   snapshot = () => this.state;
   // The launch meter advances only after the answer has been accepted and
   // then after the browser has actually opened the ordered data channel.
-  openingStep = () => this.state === 'connected' ? 5 : this.answered ? 4 : 3;
+  openingStep() { return this.state === 'connected' ? 5 : this.answered ? 4 : 3; }
   private set(state: PeerState) {
     if (this.state !== state) {
       if (state === 'connecting' || state === 'idle') this.answered = false;
@@ -102,21 +104,38 @@ export class ResourcePeer {
     }
   }
   configure(user: number, config?: PeerConfig) {
+    if (this.disposed) return;
     if (this.identity !== user || this.config?.stun !== config?.stun || this.config?.fallback !== config?.fallback) this.close();
     this.identity = user;
     this.config = config;
   }
+  // A pagehide or password change closes the current connection only.
+  // Releasing the account scope also revokes retained callbacks and identity.
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.identity = undefined;
+    this.config = undefined;
+    this.listeners.clear();
+    this.close();
+  }
   close() {
     this.generation++;
-    this.site?.close();
+    const pc = this.pc, site = this.site, transfers = this.transfers;
+    this.transfers = new AbortController();
+    this.probing = undefined;
     this.site = undefined;
-    const pc = this.pc;
     this.pc = undefined;
     this.pending = undefined;
     this.controller?.abort();
     this.controller = undefined;
+    transfers.abort();
+    if (pc) {
+      pc.onconnectionstatechange = null;
+      pc.close();
+    }
+    site?.close();
     this.set('idle');
-    pc?.close();
   }
   private async establish() {
     if (typeof RTCPeerConnection === 'undefined' || !this.config) throw Error(offlineMessage);
@@ -129,7 +148,10 @@ export class ResourcePeer {
       if (this.pc !== pc) return;
       if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
         this.pc = undefined;
-        if(this.probing && this.site)return;
+        if (this.probing && this.site) {
+          pc.close();
+          return;
+        }
         if (!this.pending && this.config?.fallback === 'wss') this.fallback();
         else if (!this.pending) this.set(pc.connectionState === 'closed' ? 'idle' : 'failed');
         pc.close();
@@ -137,7 +159,16 @@ export class ResourcePeer {
     };
     const controller = this.controller = new AbortController();
     const deadline = this.config.fallback === 'wss' ? 4500 : 20000;
-    const ready = pc.createDataChannel('arena-ready');
+    let ready: RTCDataChannel;
+    try {
+      ready = pc.createDataChannel('arena-ready');
+    } catch (error) {
+      this.pc = undefined;
+      this.controller = undefined;
+      pc.onconnectionstatechange = null;
+      pc.close();
+      throw error;
+    }
     // The appliance checks the actual selected local ICE endpoint. A hint
     // is optional and never delays startup on a LAN or an older appliance.
     ready.onmessage = (event) => {
@@ -169,11 +200,12 @@ export class ResourcePeer {
           headers: {'X-Arena-Account': '1', 'Content-Type': 'application/json'},
           body: JSON.stringify({sdp}),
         });
+        signal.throwIfAborted();
         if (!response.ok) throw checkCode(response.status);
-        return await response.json() as RTCSessionDescriptionInit;
+        return parseControl(await response.text());
       });
-      if (answer.type !== 'answer' || !answer.sdp || / typ relay\b/.test(answer.sdp))
-        return yield* Effect.fail(Error(offlineMessage));
+      if (!isAnswer(answer) || / typ relay\b/.test(answer.sdp))
+        return yield* Effect.fail(new ProtocolError({reason:'negotiation', message:offlineMessage}));
       yield* fromPromise(() => pc.setRemoteDescription(answer));
       if (owner.pc !== pc) return yield* Effect.fail(Error(offlineMessage));
       owner.answered = true;
@@ -190,14 +222,20 @@ export class ResourcePeer {
     } catch (e) {
       if (this.pc === pc) {
         this.pc = undefined;
+        pc.onconnectionstatechange = null;
+        pc.close();
       }
-      pc.close();
-      if (e instanceof ServiceError || (e instanceof Error && e.name === 'Error')) throw e;
+      if (terminal(e) || e instanceof ServiceError || (e instanceof Error && e.name === 'Error')) throw e;
       throw Error(offlineMessage);
     } finally {
       // The appliance closes this channel after receiving 'ok'. Allow
       // the route hint in flight to reach the browser first.
-      if (this.pc !== pc) ready.close();
+      if (this.controller === controller) this.controller = undefined;
+      if (this.pc !== pc) {
+        ready.onmessage = null;
+        pc.onconnectionstatechange = null;
+        ready.close();
+      }
     }
   }
   // A site link is selected only for a connection failure. Authorization,
@@ -208,14 +246,14 @@ export class ResourcePeer {
     if (this.probing) return site;
     const busyMessage='下载、写入或遥控进行中，完成后可重试直连。';
     if (site.busy) throw Error(busyMessage);
-    this.probing=true;
+    this.probing = site;
     try {
       // Leave the working site channel in place while ICE is negotiating.
       const pc=await this.establish();
       if (site!==this.site || this.pc!==pc || site.busy) {
         if (this.pc===pc) this.pc=undefined;
         pc.close();
-        this.overlay=false;
+        if (site === this.site) this.overlay = false;
         if (site.busy) throw Error(busyMessage);
         throw new ConnectionLost();
       }
@@ -224,11 +262,11 @@ export class ResourcePeer {
       this.listeners.forEach(fn=>fn());
       return pc;
     } catch(error) {
-      if(site!==this.site || error instanceof ServiceError || (error instanceof Error&&error.message===busyMessage))throw error;
+      if(site!==this.site || terminal(error) || (error instanceof Error&&error.message===busyMessage))throw error;
       this.overlay=false;
       return site;
     } finally {
-      this.probing=false;
+      if (this.probing === site) this.probing = undefined;
     }
   }
 
@@ -259,14 +297,20 @@ export class ResourcePeer {
   }
 
   connect(): Promise<Link> {
+    if (this.disposed) return Promise.reject(new ConnectionLost());
     if (this.site) return Promise.resolve(this.site);
     if (this.pending) return this.pending;
     if (this.pc?.connectionState === 'connected') return Promise.resolve(this.pc);
-    this.pc?.close();
+    if (this.pc) {
+      const previous = this.pc;
+      this.pc = undefined;
+      previous.onconnectionstatechange = null;
+      previous.close();
+    }
     this.set('connecting');
     const generation = this.generation;
     const start = this.establish().catch((error) => {
-      if (this.generation !== generation || this.config?.fallback !== 'wss' || error instanceof ServiceError)
+      if (this.generation !== generation || this.config?.fallback !== 'wss' || terminal(error))
         throw error;
       return this.fallback();
     });
@@ -298,7 +342,11 @@ export class ResourcePeer {
         }));
       }),
     );
-    return run(program, options.signal);
+    // Native WebRTC close events can arrive late or never arrive for a
+    // negotiating channel. Abandon all pending reads when its account leaves.
+    const signal = options.signal
+      ? AbortSignal.any([this.transfers.signal, options.signal]) : this.transfers.signal;
+    return run(program, signal);
   }
 
   private transfer(
@@ -347,7 +395,6 @@ export class ResourcePeer {
     return JSON.parse(new TextDecoder().decode(buf)) as T;
   }
 }
-export const peer = new ResourcePeer();
 
 function exchange(
   dc: OrderedChannel,
@@ -358,11 +405,12 @@ function exchange(
 ) {
   return new Promise<number>((resolve, reject) => {
     const { expected, progress, upload, simulation, offset } = options;
+    const maximum = Math.min(expected ?? options.limit ?? 512 * 1024 * 1024, options.limit ?? Infinity);
     let done = 0,
       declared = -1,
       started = false,
-      settled = false,
-      uploadStarted = false;
+      settled = false;
+    let uploading: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout>;
     const sum = sha256.create();
     const gzip = typeof DecompressionStream !== 'undefined';
@@ -370,24 +418,27 @@ function exchange(
     let decoded: Promise<void> | undefined;
     let finalizing = false;
     const abort = () => finish(signal.reason);
-    const finish = (err?: unknown) => {
+    function finish(...failure: [] | [unknown]) {
       if (settled) return;
       settled = true;
       signal.removeEventListener('abort', abort);
       clearTimeout(timer);
-      if (err) {
+      // A server can reject an upload while slice() or backpressure is
+      // pending. A completed exchange must never send another buffered piece.
+      uploading?.abort();
+      if (failure.length) {
         void writer?.abort().catch(() => {});
-        reject(err);
+        reject(failure[0]);
       } else resolve(done);
-    };
+    }
     function accept(chunk: Uint8Array<ArrayBuffer>) {
       if (settled) return;
       done += chunk.byteLength;
-      if (done > (expected ?? options.limit ?? 512 * 1024 * 1024) || (declared >= 0 && done > declared))
-        throw Error('文件超出预期大小');
+      if (done > maximum || (declared >= 0 && done > declared))
+        throw new ProtocolError({reason:'size', message:'文件超出预期大小'});
       sum.update(chunk);
       write(chunk);
-      if (!upload) progress?.(done);
+      if (!settled && !upload) progress?.(done);
     }
     async function readDecoded(stream: ReadableStream<Uint8Array<ArrayBuffer>>) {
       const reader = stream.getReader();
@@ -402,7 +453,7 @@ function exchange(
       }
     }
     function invalidGzip() {
-      finish(Error('传输数据解压失败，请重试'));
+      finish(new ProtocolError({reason:'compression', message:'传输数据解压失败，请重试'}));
     }
     async function verify(frame: { done: number; sha256: string }) {
       if (writer) {
@@ -415,10 +466,10 @@ function exchange(
         (declared >= 0 && declared !== done) ||
         (expected !== undefined && expected !== done)
       )
-        throw Error('文件不完整，请重试');
+        throw new ProtocolError({reason:'size', message:'文件不完整，请重试'});
       const digest = bytesToHex(sum.digest());
       if (frame.sha256 !== digest || (options.hash && options.hash !== digest))
-        throw Error('文件校验失败，请刷新资源库后重试');
+        throw new ProtocolError({reason:'integrity', message:'文件校验失败，请刷新资源库后重试'});
       finish();
     }
     const stall = () => {
@@ -434,20 +485,22 @@ function exchange(
       try {
         stall();
         if (typeof data === 'string') {
-          const frame = JSON.parse(data);
-          if (!started && frame.status === 100 && upload && !uploadStarted) {
-            uploadStarted = true;
-            void sendFile(dc, upload, signal, progress).catch((err) => finish(err));
-            return;
-          }
+          const frame = parseControl(data);
           if (!started) {
+            if (!isHeader(frame)) throw new ProtocolError({reason:'format', message:'传输数据格式无效'});
+            if (frame.status === 100 && upload && !uploading) {
+              uploading = new AbortController();
+              void sendFile(dc, upload, uploading.signal, progress).catch(err => finish(err));
+              return;
+            }
             if (frame.status !== 200) throw checkCode(frame.status);
-            if (!Number.isSafeInteger(frame.size ?? 0) || frame.size < -1) throw Error('资源长度无效');
             declared = frame.size ?? 0;
+            if (options.limit !== undefined && declared > options.limit)
+              throw new ProtocolError({reason:'size', message:'文件超出预期大小'});
             if (expected !== undefined && declared >= 0 && declared !== expected)
-              throw Error('文件大小与资源清单不一致');
+              throw new ProtocolError({reason:'size', message:'文件大小与资源清单不一致'});
             if (frame.gzip) {
-              if (!gzip) throw Error('当前浏览器不支持流式解压');
+              if (!gzip) throw new ProtocolError({reason:'compression', message:'当前浏览器不支持流式解压'});
               const stream = new DecompressionStream('gzip');
               writer = stream.writable.getWriter();
               decoded = readDecoded(stream.readable);
@@ -456,11 +509,12 @@ function exchange(
             started = true;
             return;
           }
+          if (!isTrailer(frame)) throw new ProtocolError({reason:'format', message:'传输数据格式无效'});
           finalizing = true;
           void verify(frame).catch((e) => finish(e));
           return;
         }
-        if (!started || !(data instanceof ArrayBuffer)) throw Error('传输数据格式无效');
+        if (!started || !(data instanceof ArrayBuffer)) throw new ProtocolError({reason:'format', message:'传输数据格式无效'});
         // Node 22's Web Streams implementation requires an ArrayBufferView.
         // Use the same zero-copy view in browsers for both transport modes.
         const chunk = new Uint8Array(data);
@@ -488,6 +542,7 @@ async function sendFile(dc: OrderedChannel, file: File, signal: AbortSignal, pro
   for (let pos = 0; pos < file.size;) {
     signal.throwIfAborted();
     const piece = new Uint8Array(await file.slice(pos, pos + 1024 * 1024).arrayBuffer());
+    signal.throwIfAborted();
     for (let i = 0; i < piece.length; i += 16384) {
       while (dc.bufferedAmount > 1024 * 1024) {
         await new Promise<void>((resolve, reject) => {
@@ -509,13 +564,15 @@ async function sendFile(dc: OrderedChannel, file: File, signal: AbortSignal, pro
           dc.addEventListener('bufferedamountlow', ok, { once: true });
           dc.addEventListener('close', end, { once: true });
           signal.addEventListener('abort', end, { once: true });
-          if (dc.bufferedAmount <= 256 * 1024) ok();
+          if (signal.aborted || isClosed(dc)) end();
+          else if (dc.bufferedAmount <= 256 * 1024) ok();
         });
       }
       signal.throwIfAborted();
       dc.send(piece.subarray(i, i + 16384));
     }
     pos += piece.length;
+    signal.throwIfAborted();
     progress?.(pos);
   }
 }

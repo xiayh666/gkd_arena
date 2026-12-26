@@ -1,13 +1,13 @@
-import {observe} from '../core/tasks';
-import {useCommand} from '../ui/useCommand';
-import {busy, install as enqueue, localInstaller, needed, watchInstallation, type Catalog} from './installer';
+import * as Effect from 'effect/Effect';
+import {useService} from '../ui/useService';
+import {busy, HostInstaller, initialInstallation, installerLayer, localInstaller, needed} from './installer';
 import {canDownload,useAccount} from "../accounts/account";
 import {ResourceLibrary} from "../accounts/ResourceLibrary";
 import {Tab,Tabs} from "@mui/material";
 import {HardDrive,Library} from "lucide-react";
 import {useSearchParams} from "react-router-dom";
 import {DownloadCenter} from "./DownloadCenter";
-import {useEffect, useState, type ReactNode} from "react";
+import {useState, type ReactNode} from "react";
 import {Alert, Box, Button, Chip, IconButton, InputAdornment, LinearProgress,
   Paper, Stack, TextField, Tooltip, Typography} from "@mui/material";
 import {Bot, Check, Cpu, Download, FlaskConical, Map, PackageOpen, RefreshCw, Search} from "lucide-react";
@@ -43,27 +43,14 @@ export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
     openServer={local ? ()=>setParams({target:'server'}) : undefined}/>;
 }
 
+const installationChanges = Effect.map(HostInstaller, owner => owner.changes);
 function ServerResources({navigation,back}:{navigation:ReactNode;back:()=>void}) {
-  const [catalog,setCatalog]=useState<Catalog>();
-  const [error,setError]=useState("");
   const [filter,setFilter]=useState("全部");
   const [query,setQuery]=useState("");
-  const [refresh,setRefresh]=useState(0);
-  const installation = useCommand();
-  useEffect(() => observe(watchInstallation(data => {
-    setCatalog(data);
-    setError('');
-  }), {
-    success: () => {},
-    failure: () => setError('无法连接仿真主机的资源服务，请检查 resources 服务后刷新。'),
-  }), [refresh]);
-
-  function install(ids: string[]) {
-    return installation.submit(enqueue(ids), {
-      success: () => setRefresh(n => n + 1),
-      failure: error => setError(error.message),
-    });
-  }
+  const {state, dispatch} = useService(installerLayer, installationChanges, initialInstallation);
+  const {catalog, error} = state;
+  const refresh = () => dispatch(Effect.flatMap(HostInstaller, owner => owner.refresh));
+  const install = (ids: string[]) => dispatch(Effect.flatMap(HostInstaller, owner => owner.install(ids)));
   const packs=catalog?.packages??[];
   const pending=packs.filter(needed);
   const required=packs.filter(p=>catalog?.required?.includes(p.id)&&p.state!=="installed");
@@ -73,14 +60,14 @@ function ServerResources({navigation,back}:{navigation:ReactNode;back:()=>void})
   const visible=packs.filter(p=>(filter==="全部" || filter===p.category ||
     (filter==="未安装" && p.state!=="installed") || (filter==="已安装" && p.state==="installed")) &&
     (p.name+" "+p.version).toLowerCase().includes(query.trim().toLowerCase()));
-  const disabled=installation.busy || !catalog?.configured;
+  const disabled=state.busy || !catalog?.configured;
   return <Box sx={{display:"flex",height:"100dvh",bgcolor:"#fffbfe"}}>
     {navigation}
     <Box component="main" sx={{flex:1,minWidth:0,overflowY:"auto"}}>
       <Stack direction="row" spacing={1.5} sx={{alignItems:"center",px:3,height:64}}>
         <PackageOpen/><Typography variant="h6" sx={{flex:1}}>仿真服务资源</Typography>
         <Button onClick={back}>返回本机下载中心</Button>
-        <Tooltip title="刷新安装状态"><IconButton aria-label="刷新安装状态" onClick={()=>setRefresh(n=>n+1)}><RefreshCw size={20}/></IconButton></Tooltip>
+        <Tooltip title="刷新安装状态"><IconButton aria-label="刷新安装状态" onClick={refresh}><RefreshCw size={20}/></IconButton></Tooltip>
       </Stack>
       <Stack spacing={3} sx={{maxWidth:1080,mx:"auto",p:{xs:2,md:4}}}>
         {error&&<Alert severity="error">{error}</Alert>}

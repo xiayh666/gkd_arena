@@ -1,10 +1,12 @@
 import * as Effect from 'effect/Effect';
-import {attempt, fromPromise, observe} from '../core/tasks';
+import {attempt, fromPromise} from '../core/tasks';
+import {useServices} from '../ui/Application';
+import {ResourceLink} from '../downloads/connection';
 import { useEffect, useRef, useState } from 'react';
 import { Box, Skeleton } from '@mui/material';
 import { useDownloads } from '../downloads/DownloadGate';
-import { devicePreview } from '../downloads/devicePreview';
-import { hosted, peer } from '../downloads/peer';
+import { previewTask } from '../downloads/devicePreview';
+import { hosted } from '../downloads/peer';
 import { useThumbnail } from '../downloads/thumbnail';
 import MotorIcon from './MotorIcon';
 import type { prepareCard } from './device-card-renderer';
@@ -20,6 +22,8 @@ export default function DeviceCardPreview({ url, name, frame }: Props) {
   const redraw = useRef<() => void>(() => {});
   const [status, setStatus] = useState<'loading' | 'ready' | 'fallback'>('loading');
   const [round, retry] = useState(0);
+  const app = useServices();
+  const link = app.read(ResourceLink);
   const library = useDownloads();
   const file = library.asset(url);
   const installedOnly = file && !file.preview && library.installed.has(file.sha256);
@@ -52,7 +56,7 @@ export default function DeviceCardPreview({ url, name, frame }: Props) {
     redraw.current = schedule;
     const load = Effect.scoped(Effect.gen(function*() {
       const [source, renderer] = yield* Effect.all([
-        fromPromise(signal => devicePreview(url, signal)),
+        previewTask(url),
         fromPromise(() => import('./device-card-renderer')),
       ], {concurrency: 'unbounded'});
       if (!source) return yield* Effect.fail(Error('设备预览不可用'));
@@ -70,7 +74,7 @@ export default function DeviceCardPreview({ url, name, frame }: Props) {
       if (!visible) return;
       if (started) return schedule();
       started = true;
-      stop = observe(load, {success: () => {}, failure: () => setStatus('fallback')});
+      stop = app.observe(load, {success: () => {}, failure: () => setStatus('fallback')});
     });
     observer.observe(node);
     const resize = new ResizeObserver(schedule);
@@ -81,14 +85,14 @@ export default function DeviceCardPreview({ url, name, frame }: Props) {
       observer.disconnect();
       resize.disconnect();
     };
-  }, [url, round, installedOnly]);
+  }, [app, url, round, installedOnly, file?.sha256, file?.preview?.sha256]);
 
   useEffect(() => {
     if (status !== 'fallback' || !hosted) return;
-    return peer.subscribe(() => {
-      if (peer.snapshot() === 'connected') retry((n) => n + 1);
+    return link.subscribe(() => {
+      if (link.snapshot() === 'connected') retry((n) => n + 1);
     });
-  }, [status]);
+  }, [link, status]);
 
   return (
     <Box sx={{ position: 'absolute', inset: '0 0 64px', display: 'grid', placeItems: 'center' }}>

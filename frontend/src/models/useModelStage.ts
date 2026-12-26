@@ -1,12 +1,14 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {PreparedViewState, ViewPlan} from '../ui/usePreparedView';
 import * as Effect from 'effect/Effect';
-import {downloads} from '../downloads/library';
-import {task} from '../core/preparation';
+import {catalogVersion} from '../downloads/library';
+import {afterTask} from '../core/preparation';
+import {useServices} from '../ui/Application';
+import {PreviewFrames} from './previews';
 import {captureRobotPreview} from '../robots/robot-preview-frame';
 
 export const modelView: ViewPlan<string> = (id, firstFrame) => ({
-  content: task(Effect.as(downloads.hold, id)),
+  content: afterTask([catalogVersion], () => Effect.succeed(id)),
   ready: firstFrame,
 });
 
@@ -14,6 +16,7 @@ const identity = (id: string) => id;
 
 // Robot and device cards animate the actual renderer back to the directory.
 export function useModelStage(view: PreparedViewState<string>, surface = identity, preview?: string | null) {
+  const frames = useServices().read(PreviewFrames);
   const stage = useRef<HTMLDivElement>(null);
   const [retained, setRetained] = useState<{id: string; left: number; top: number; width: number; height: number} | null>(null);
   const id = view.content ?? retained?.id ?? preview ?? null;
@@ -38,9 +41,9 @@ export function useModelStage(view: PreparedViewState<string>, surface = identit
 
   const ready = useCallback(() => {
     const canvas = stage.current?.querySelector<HTMLCanvasElement>('canvas[data-ready="true"]');
-    if (id && canvas) captureRobotPreview(surface(id), canvas);
+    if (id && canvas) captureRobotPreview(frames, surface(id), canvas);
     preparation?.onReady();
-  }, [id, surface, preparation]);
+  }, [id, surface, preparation, frames]);
 
   // A thumbnail renderer can already be ready when its card is clicked.
   useEffect(() => {

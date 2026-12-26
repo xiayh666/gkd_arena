@@ -1,5 +1,7 @@
 import * as Effect from 'effect/Effect';
-import {attempt, fromPromise, observe} from '../core/tasks';
+import {attempt} from '../core/tasks';
+import {useServices} from '../ui/Application';
+import {ResourceLink} from './connection';
 import { useEffect, useState } from 'react';
 import {
   Box,
@@ -14,9 +16,10 @@ import {
 } from '@mui/material';
 import { posterURL } from './covers';
 import {useCovers} from './useCovers';
-import { hosted, peer } from './peer';
+import { hosted } from './peer';
 
 function Image({ url, name, compact = false }: { url: string; name: string; compact?: boolean }) {
+  const app = useServices();
   const poster = posterURL(useCovers(), url);
   const [src, setSrc] = useState('');
   const [error, setError] = useState('');
@@ -26,7 +29,8 @@ function Image({ url, name, compact = false }: { url: string; name: string; comp
     setError('');
     setSrc('');
     const image = Effect.scoped(Effect.gen(function*() {
-      const data = yield* fromPromise(signal => peer.buffer(url, {signal, limit: 16 * 1024 * 1024}));
+      const link = yield* ResourceLink;
+      const data = yield* link.bytes(url, {limit: 16 * 1024 * 1024});
       const type = url.endsWith('.png') ? 'image/png' : url.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
       const object = yield* Effect.acquireRelease(
         attempt(() => URL.createObjectURL(new Blob([data], {type}))),
@@ -35,8 +39,8 @@ function Image({ url, name, compact = false }: { url: string; name: string; comp
       setSrc(object);
       yield* Effect.never;
     }));
-    return observe(image, {success: () => {}, failure: error => setError(error.message)});
-  }, [url, round]);
+    return app.observe(image, {success: () => {}, failure: error => setError(error.message)});
+  }, [app, url, round]);
   return (
     <>
       {src || poster ? (

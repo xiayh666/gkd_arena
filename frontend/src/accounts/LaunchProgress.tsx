@@ -1,5 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
-import { peer } from '../downloads/peer';
+import {ResourceLink} from '../downloads/connection';
+import {usePlatform} from '../ui/Application';
 
 type Props = {
   label: string;
@@ -11,6 +12,7 @@ type Props = {
 };
 
 export function LaunchProgress({ label, done, total = 6, embedded, action }: Props) {
+  const peer = usePlatform().read(ResourceLink);
   const connected = useSyncExternalStore(peer.subscribe, peer.openingStep);
   const site = useSyncExternalStore(peer.subscribe, peer.viaSite);
   const completed = done ?? connected;

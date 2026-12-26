@@ -1,5 +1,5 @@
 import {beforeEach,afterEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor} from '../../fixtures/render';
 import {useState} from 'react';
 import {Notifications} from '@/ui/notifications';
 import {useProgramEditor} from '@/robots/useProgramEditor';

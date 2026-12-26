@@ -1,11 +1,13 @@
 import {useCommand} from '../ui/useCommand';
-import {reconnect, saveResource, type SaveJob, type SaveRequest} from './transfer';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import * as Effect from 'effect/Effect';
+import {reconnect, ResourceSaves, savesLayer, type SaveRequest} from './transfer';
+import {useService} from '../ui/useService';
+import {useServices} from '../ui/Application';
+import {ResourceLink} from './connection';
 import {
   createContext,
   useCallback,
   useContext,
-  useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
@@ -26,12 +28,13 @@ import {
 import { Cable, PlugZap, RefreshCw, Unplug } from 'lucide-react';
 import { useNotifications } from '../ui/notifications';
 import { formatSize } from './library';
-import { peer, offlineMessage } from './peer';
+import { offlineMessage } from './peer';
 
 export function PeerStatus() {
-  const state = useSyncExternalStore(peer.subscribe, peer.snapshot);
-  const site = useSyncExternalStore(peer.subscribe, peer.viaSite);
-  const tailscale = useSyncExternalStore(peer.subscribe, peer.viaTailscale);
+  const link = useServices().read(ResourceLink);
+  const state = useSyncExternalStore(link.subscribe, link.snapshot);
+  const site = useSyncExternalStore(link.subscribe, link.viaSite);
+  const tailscale = useSyncExternalStore(link.subscribe, link.viaTailscale);
   const notify = useNotifications();
   const text = {
     idle: '连接一体机',
@@ -64,24 +67,13 @@ export function PeerStatus() {
 const SaveContext = createContext<(file: SaveRequest) => void>(() => {});
 export const useSaveResource = () => useContext(SaveContext);
 
+const changes = Effect.map(ResourceSaves, owner => owner.changes);
 export function PeerDownloads({ children }: { children: ReactNode }) {
-  const transfer = useTaskSlot();
-  const [job, setJob] = useState<SaveJob>();
-  const notify = useNotifications();
+  const {state: job, dispatch} = useService(savesLayer, changes, undefined);
   const start = useCallback((file: SaveRequest) => {
-    setJob({file, done: 0, speed: 0});
-    void transfer.start(saveResource(file, setJob), {
-      success() {
-        setJob(undefined);
-        notify(file.name + ' 已校验，正在保存', 'success');
-      },
-      failure: error => setJob({file, done: 0, speed: 0, error: error.message}),
-    }, 'latest');
-  }, [notify, transfer]);
-  const cancel = () => {
-    transfer.cancel();
-    setJob(undefined);
-  };
+    dispatch(Effect.flatMap(ResourceSaves, saves => saves.start(file)));
+  }, [dispatch]);
+  const cancel = () => dispatch(Effect.flatMap(ResourceSaves, saves => saves.cancel));
   const percent = job ? Math.min(99, Math.floor((100 * job.done) / Math.max(1, job.file.size))) : 0;
   return (
     <SaveContext.Provider value={start}>

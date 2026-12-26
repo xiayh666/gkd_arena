@@ -53,7 +53,7 @@ function Connection({v}:{v:DebugTools}){
   if(!v.device)return null;
   return <>
     <Button size="small" startIcon={v.connected||linking?<Unplug size={16}/>:<Plug size={16}/>}
-      variant={v.connected?'outlined':'contained'} onClick={()=>{if(v.connected||linking)v.link.disconnect();else void v.link.connect();}}>
+      variant={v.connected?'outlined':'contained'} onClick={v.connected||linking?v.disconnect:v.connect}>
       {v.connected?'断开 SSH':linking?'取消连接':'连接 SSH'}
     </Button>
     {v.status.error&&<Alert severity="warning">{v.status.error}</Alert>}
@@ -82,7 +82,7 @@ function MonitorDock({v,motors}:{v:DebugTools;motors:boolean}){
 export function DebugPanel({id}:{id:DebugTool}){
   const v=useContext(DebugContext)!;
   const tool=debugTools.find(t=>t.id===id)!;
-  const {layout, link, fromNUC, sourceMatches}=v;
+  const {layout, link, fromNUC, sourceMatches, stopShortcut}=v;
   const {stop,stopReplay}=useContext(MonitorContext)!;
   useEffect(() => () => {
     // Closing a tab releases its channel. Merely hiding it or changing
@@ -90,10 +90,10 @@ export function DebugPanel({id}:{id:DebugTool}){
     if (layout.getNodeById(id)) return;
     const monitoring = layout.getNodeById('debug-frames') || layout.getNodeById('debug-motors');
     if (!monitoring) {stop(); stopReplay();}
-    if (id === 'debug-actions') link.send({type:'shortcut.stop'});
+    if (id === 'debug-actions') stopShortcut();
     if (!layout.getNodeById('debug-terminal') && !layout.getNodeById('debug-actions') &&
         !(monitoring && fromNUC && sourceMatches) && link.snapshot().phase !== 'offline') link.disconnect();
-  }, [layout,link,id,stop,stopReplay,fromNUC,sourceMatches]);
+  }, [layout,link,id,stop,stopReplay,fromNUC,sourceMatches,stopShortcut]);
   return <Stack role="region" aria-label={tool.label+'面板'} sx={{height:'100%',minHeight:0}}>
     <Suspense fallback={<LinearProgress/>}>
       {!tool.ssh?<MonitorDock v={v} motors={id==='debug-motors'}/>:<>

@@ -1,11 +1,13 @@
 import * as Effect from 'effect/Effect';
 import {afterEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor} from '../../fixtures/render';
 import {AgentInstaller,AgentUpdate} from '@/vehicle/AgentUpdatePanel';
 import {agentFile,checkAgent,compareRelease,installAgent,installers,uncertain} from '@/vehicle/agentUpdate';
 import type {Nuc} from '@/vehicle/registry';
 
-vi.mock('@/downloads/peer',()=>({hosted:true,peer:{buffer:vi.fn()}}));
+vi.mock('@/downloads/peer',async original=>({
+  ...await original<typeof import('@/downloads/peer')>(),hosted:true,
+}));
 vi.mock('@/vehicle/agentUpdate',async original=>({
   ...await original<typeof import('@/vehicle/agentUpdate')>(),
   checkAgent:vi.fn(),installAgent:vi.fn(),agentFile:vi.fn(),
@@ -59,7 +61,7 @@ test('a failed update requires a fresh check before another attempt',async()=>{
 test('leaving after commit requires a new version check and never repeats the install', async () => {
   vi.mocked(checkAgent).mockReturnValue(Effect.succeed(compareRelease(agent)));
   vi.mocked(installAgent).mockImplementation((_open, _previous, report) => Effect.gen(function*() {
-    report({step:'commit'});
+    report({step:'commit', submitted:true});
     return yield* Effect.never;
   }));
   render(<AgentUpdate device={device} scope="local"/>);
@@ -75,19 +77,39 @@ test('leaving after commit requires a new version check and never repeats the in
   expect(checkAgent).toHaveBeenCalledTimes(1);
 });
 
+test('changing a device revision retires the old progress callback and requires a new check',async()=>{
+  let late!:Parameters<typeof installAgent>[2];
+  const cancelled=vi.fn();
+  vi.mocked(checkAgent).mockReturnValue(Effect.succeed(compareRelease(agent)));
+  vi.mocked(installAgent).mockImplementation((_open,_previous,report)=>{
+    late=report;
+    return Effect.ensuring(Effect.never,Effect.sync(cancelled));
+  });
+  const view=render(<AgentUpdate device={device} scope="local"/>);
+  fireEvent.click(button('检查更新'));
+  fireEvent.click(await screen.findByRole('button',{name:'安装并重启'}));
+  await screen.findByRole('progressbar',{name:'获取更新程序'});
+  view.rerender(<AgentUpdate device={{...device,revision:'2'}} scope="local"/>);
+  await waitFor(()=>expect(cancelled).toHaveBeenCalledOnce());
+  late({step:'commit',submitted:true});
+  expect(button('检查更新')).toBeEnabled();
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.queryByText('安装并重启')).toBeNull();
+  expect(checkAgent).toHaveBeenCalledTimes(1);
+});
+
 test('package selection is explicit and closing the dialog cancels an outstanding transfer',async()=>{
-  vi.mocked(agentFile).mockImplementation((_arch,_kind,signal)=>new Promise<ArrayBuffer>((_,reject)=>{
-    signal.addEventListener('abort',()=>reject(Error('cancelled')),{once:true});
-  }));
+  const cancelled=vi.fn();
+  vi.mocked(agentFile).mockReturnValue(Effect.ensuring(Effect.never,Effect.sync(cancelled)));
   render(<AgentInstaller/>);
   fireEvent.click(button('Agent 安装包'));
   expect(agentFile).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole('button',{name:'下载 arm64'}));
   expect(agentFile).toHaveBeenCalledTimes(1);
-  const [arch,kind,signal]=vi.mocked(agentFile).mock.calls[0];
+  const [arch,kind]=vi.mocked(agentFile).mock.calls[0];
   expect([arch,kind]).toEqual(['arm64','installer']);
   expect(button('下载 amd64')).toBeDisabled();
   fireEvent.click(button('取消下载'));
-  expect(signal.aborted).toBe(true);
+  expect(cancelled).toHaveBeenCalledOnce();
   await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
 });

@@ -1,16 +1,12 @@
-import * as Effect from 'effect/Effect';
-import {fromPromise} from '../core/tasks';
-import {useCommand} from '../ui/useCommand';
-import {authenticate, messageFor} from './repository';
-import { useEffect, useState, type FormEvent } from 'react';
+import {passwordChanged, signInIssues} from './actions';
+import {useAccountActions} from './useAccountActions';
+import {useState, type FormEvent} from 'react';
 import { Alert, Box, Button, Paper, Stack, Tab, Tabs, TextField, Typography } from '@mui/material';
 import { ArrowRight, Clock3, KeyRound, Layers, LogIn, LogOut, RefreshCw, UserRoundPlus } from 'lucide-react';
 import {
-  type Session,
+  type Account,
   passwordHint,
-  passwordIssue,
   useAccount,
-  validName,
 } from './account';
 import { PasswordDialog, PasswordField } from './AccountMenu';
 import { ArmGraphic } from './ArmGraphic';
@@ -105,38 +101,27 @@ function AccessPanel({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function SignIn({ onSuccess }: { onSuccess: (session?: Session) => Promise<void> }) {
+export function SignIn({ onSuccess }: { onSuccess: Account['refresh'] }) {
   const [register, setRegister] = useState(location.pathname === '/register');
   const [name, setName] = useState(''),
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState('');
-  const [error, setError] = useState(''),
-    [checked, setChecked] = useState(false);
-  const nameProblem = !name.trim()
-    ? '请输入用户名'
-    : !validName.test(name.trim())
-      ? '请输入 2 至 32 个字符，以汉字、字母或数字开头'
-      : '';
-  const passwordProblem = register ? passwordIssue(password) : !password ? '请输入密码' : '';
+  const actions = useAccountActions();
+  const {checked, busy, error} = actions;
+  const form = {register, name, password, confirm};
+  const {name:nameProblem, password:passwordProblem, confirm:confirmProblem} = signInIssues(form);
   function switchForm(next: boolean) {
-    if (next === register) return;
+    if (next === register || busy) return;
     setRegister(next);
-    setError('');
-    setChecked(false);
+    actions.reset();
     setPassword('');
     setConfirm('');
     if (['/', '/login', '/register'].includes(location.pathname))
       history.replaceState(null, '', next ? '/register' : '/login');
   }
-  const {busy, submit: login} = useCommand();
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
-    setChecked(true);
-    setError('');
-    if (busy || nameProblem || passwordProblem || (register && password !== confirm)) return;
-    await login(authenticate(register, name, password, onSuccess), {
-      failure: error => setError(messageFor(error)),
-    });
+    actions.signIn(form, onSuccess);
   }
   return (
     <AccessPanel>
@@ -201,7 +186,7 @@ export function SignIn({ onSuccess }: { onSuccess: (session?: Session) => Promis
             label="确认密码"
             onChange={setConfirm}
             disabled={busy}
-            error={checked && password !== confirm ? '两次密码输入不一致' : ''}
+            error={checked ? confirmProblem : ''}
           />
         )}
         <Box sx={{ pt: 0.75 }}>
@@ -227,21 +212,7 @@ export function Waiting() {
   const account = useAccount()!;
   const [changing, setChanging] = useState(false),
     [changed, setChanged] = useState(false);
-  const [error, setError] = useState(''),
-    [checked, setChecked] = useState(false);
-  useEffect(() => {
-    if (!checked) return;
-    return Effect.runCallback(Effect.delay(Effect.sync(() => setChecked(false)), 3500));
-  }, [checked]);
-  const {busy, submit: pending} = useCommand();
-  const run = (action: () => Promise<void>, check = false) => {
-    if (busy) return;
-    setError('');
-    return pending(fromPromise(async () => action()), {
-      success: () => { if (check) setChecked(true); },
-      failure: error => setError(messageFor(error)),
-    });
-  };
+  const {busy, error, waiting, check, signOut} = useAccountActions();
   return (
     <AccessPanel>
       <Stack sx={{ alignItems: 'flex-start', gap: 2 }}>
@@ -267,7 +238,7 @@ export function Waiting() {
         {error && <Alert severity="error">{error}</Alert>}
         {changed && (
           <Alert severity="success" onClose={() => setChanged(false)}>
-            密码已更新，其他设备已退出登录
+            {passwordChanged}
           </Alert>
         )}
         {changing && (
@@ -284,14 +255,14 @@ export function Waiting() {
             variant="contained"
             disableElevation
             startIcon={<RefreshCw size={17} />}
-            onClick={() => void run(account.refresh, true)}
+            onClick={() => check(account.refresh)}
           >
-            {checked ? '仍在等待授权' : '检查权限'}
+            {waiting ? '仍在等待授权' : '检查权限'}
           </Button>
           <Button disabled={busy} startIcon={<KeyRound size={17} />} onClick={() => setChanging(true)}>
             修改密码
           </Button>
-          <Button disabled={busy} startIcon={<LogOut size={17} />} onClick={() => void run(account.signOut)}>
+          <Button disabled={busy} startIcon={<LogOut size={17} />} onClick={() => signOut(account.signOut)}>
             退出登录
           </Button>
         </Stack>

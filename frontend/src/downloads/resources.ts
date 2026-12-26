@@ -1,20 +1,26 @@
 import * as Effect from 'effect/Effect';
-import {fromPromise, run} from '../core/tasks';
-import {hosted, peer} from './peer';
+import * as S from 'effect/Schema';
+import {contract} from '../core/contract';
+import {attempt, fromPromise} from '../core/tasks';
+import {ResourceLink} from './connection';
+import {hosted} from './peer';
 
-// Use the same authenticated transport for manifests, CAD uploads, models
-// and experiment output. A hosted request cannot fall back to plain HTTP.
-export function resourceTask(path: string, options: Omit<RequestInit, 'signal'> = {}) {
-  if (!hosted) return fromPromise(signal => fetch(path, {...options, signal}));
+const simulation = contract(S.Struct({density:S.Finite, seed:S.Finite}), '推演参数格式无效');
+
+// CAD uploads and simulations are writes. The resource protocol excludes
+// them from link fallback, even when the peer disappears before its reply.
+export const requestResource = Effect.fn('Resources.request')(function*(
+  path: string, options: Omit<RequestInit, 'signal'> = {},
+) {
+  if (!hosted) return yield* fromPromise(signal => fetch(path, {...options, signal}));
+  const link = yield* ResourceLink;
   const {body} = options;
-  return Effect.map(fromPromise(signal => peer.buffer(path, {
-    signal,
+  const parameters = typeof body === 'string'
+    ? yield* Effect.flatMap(attempt((): unknown => JSON.parse(body)), simulation)
+    : undefined;
+  const data = yield* link.bytes(path, {
     upload: body instanceof File ? body : undefined,
-    simulation: typeof body === 'string' ? JSON.parse(body) : undefined,
-  })), data => new Response(data));
-}
-
-export function resourceResponse(path: string, options: RequestInit = {}) {
-  const {signal, ...rest} = options;
-  return run(resourceTask(path, rest), signal ?? undefined);
-}
+    simulation: parameters,
+  });
+  return new Response(data);
+});

@@ -17,17 +17,18 @@ import SceneSelector from "../scene/SceneSelector";
 import NavigationView from "../navigation/NavigationView";
 import SceneAddMenu, {sceneCreationEntries} from "../scene/SceneAddMenu";
 import EditorContextMenu, {type EditorMenuEntry} from "./EditorContextMenu";
-import SceneObjectProperties from "../scene/SceneObjectProperties";
-import type {ObjectGeometry,SceneObject} from "../api";
+import SceneObjectProperties, {SceneIdentifier} from "../scene/SceneObjectProperties";
+import type {ObjectGeometry} from "../api";
 import {sceneModels} from "../scene/scene-models";
 import {hosted} from "../downloads/peer";
 import {browserWorker, offlineEditor} from "../simulation/engine";
 import {useBrowserSimulation} from "../simulation/useBrowserSimulation";
-import { useSceneDraft, type Operate } from "../scene/useSceneDraft";
+import { useSceneDraft } from "../scene/useSceneDraft";
 import { useNotifications } from "../ui/notifications";
 import type {Preparation} from "../ui/usePreparedView";
+import type {SceneEdit} from "../scene/edits";
 import type {SceneSource} from "../scene/scene-source";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Actions, Layout, Model, TabNode } from "flexlayout-react";
 import "flexlayout-react/style/light.css";
 import {
@@ -77,11 +78,10 @@ import {
   FilePlus2,
   Copy, ClipboardPaste, Trash2, Pencil, RotateCcw, Move3D, Crosshair, Plus, Scissors, Redo2, Settings2, ChevronDown, ChevronRight,
 } from "lucide-react";
-import type { Catalog, Status, Workspace } from "../api";
+import type { Catalog, Status } from "../api";
 const SceneViewport = lazy(() => import("../scene/SceneViewport"));
 export interface ProjectEditorProps {
   browserSimulation?:boolean;
-  onSimulationChange?:(active:boolean)=>void;
   openExperiment?:()=>void;
   projectId:string;
   preparation: Preparation | undefined;
@@ -89,35 +89,27 @@ export interface ProjectEditorProps {
   scene: Status["scene"];
   catalog: Catalog | null;
   disabled: boolean;
-  operate: Operate;
   onExit?: () => void;
-  onRefresh?: () => Promise<Workspace | undefined>;
   connected?: boolean;
 }
 export default function ProjectEditor({
   projectId,
-  browserSimulation, onSimulationChange, openExperiment,
+  browserSimulation, openExperiment,
   scene: serviceScene,
   catalog: sharedCatalog,
   disabled,
-  operate,
   onExit,
-  onRefresh,
   connected,
   preparation,
   initial,
 }: ProjectEditorProps) {
   const browser=browserSimulation ?? (hosted || offlineEditor || !!browserWorker);
-  const editor = useSceneDraft(initial, onRefresh),
+  const editor = useSceneDraft(initial),
     notify = useNotifications();
   const simulation = useBrowserSimulation(editor,sharedCatalog,browser);
   const importFile=useRef<HTMLInputElement>(null);
   const liveScene = browser ? simulation.scene : serviceScene;
   const catalog = browser ? simulation.session?.input.catalog ?? sharedCatalog : sharedCatalog;
-  useLayoutEffect(()=>{
-    onSimulationChange?.(simulation.locked);
-    return ()=>onSimulationChange?.(false);
-  },[onSimulationChange,simulation.locked]);
   const graph = sceneObjects({...editor, sceneKey:editor.saved?.key, live:liveScene, catalog,
     dirty: browser && simulation.locked ? false : editor.dirty,
     applied: browser ? simulation.locked : editor.applied});
@@ -135,11 +127,10 @@ export default function ProjectEditor({
   const [sceneSelectorOpen, setSceneSelectorOpen] = useState(false);
   const [sceneTarget,setSceneTarget]=useState<string|null>(null);
   const [copySceneSource,setCopySceneSource]=useState<string|null>(null);
-  const [clipboard,setClipboard]=useState<SceneObject|NonNullable<typeof editor.draft>['robots'][number]|null>(null);
+  const clipboard = editor.clipboard;
   const [renaming,setRenaming]=useState<string|null>(null),[renameValue,setRenameValue]=useState('');
   const [focusRequest,setFocusRequest]=useState(0);
   const [sceneExpanded,setSceneExpanded]=useState(true);
-  const [clipboardCut,setClipboardCut]=useState(false);
   const object=editor.draft?.objects?.find(o=>o.id===selected);
   const needsRestart=liveScene.phase==='failed'||(!hosted&&liveScene.robots.some(r=>r.phase==='failed'));
   const [sceneMenu, setSceneMenu] = useState<{
@@ -161,8 +152,8 @@ export default function ProjectEditor({
   const online = browser || connected !== false;
   const canStop = browser ? simulation.locked : !['configured','stopped'].includes(liveScene.phase);
   const canStart = !canStop || needsRestart;
-  const startScene = () => void editor.startScene(needsRestart, operate);
-  const runOperation = (path:string, label:string) => editor.runOperation(path, label, operate);
+  const startScene = () => void editor.startScene(needsRestart);
+  const runOperation = (path:string, label:string) => editor.runOperation(path, label);
   const run:RunActions=browser ? {
     scene:liveScene,online,
     response:simulation.session?.response,
@@ -251,53 +242,15 @@ export default function ProjectEditor({
     return ()=>cancelAnimationFrame(frame);
   },[sectionRequest,target.key]);
   const editDisabled = editor.working || !editor.draft || simulation.locked;
-  const patch = (value: Partial<NonNullable<typeof instance>>) =>
-    editor.setDraft((d) =>
-      d
-        ? {
-            ...d,
-            robots: d.robots.map((r) =>
-              r.id === selected ? { ...r, ...value } : r,
-            ),
-          }
-        : d,
-    );
-  function addRobot(key:string) {
-    const t = editor.workspace?.templates.find(t=>t.key===key);
-    if (!t) {
-      notify("当前工程没有可用机器人引用。", "warning");
-      return;
-    }
-    let n = 1;
-    while (editor.draft?.robots.some((r) => r.id === "robot-" + n)||editor.draft?.objects?.some(o=>o.id==="robot-"+n)) n++;
-    const id = "robot-" + n;
-    editor.setDraft((d) =>
-      d
-        ? {
-            ...d,
-            robots: [
-              ...d.robots,
-              {
-                id,
-                template: t.key,
-                model_revision: t.model_revision ?? null,
-                translation_m: [0, 0, 0],
-                yaw_rad: 0,
-                programs: null,
-              },
-            ],
-          }
-        : d,
-    );
-    setSelected(id);
-  }
-  const addObject=(geometry:ObjectGeometry)=>{
-    let n=1;const prefix=geometry.kind;while([...editor.draft?.robots||[],...editor.draft?.objects||[]].some(o=>o.id===prefix+'-'+n))n++;
-    const id=prefix+'-'+n;
-    const height=geometry.kind==='box'?geometry.size_m[2]:geometry.kind==='sphere'?geometry.radius_m*2:geometry.height_m;
-    editor.setDraft(d=>d?{...d,objects:[...(d.objects||[]),{id,geometry,translation_m:[0,0,height/2],yaw_rad:0,color:'#8f9eaf',mass_kg:null}]}:d);setSelected(id);
+  const apply = (action:SceneEdit, accepted?:() => void) => {
+    if (editDisabled && action.type !== 'copy') return;
+    editor.applyEdit(action, result => {
+      if (result.selection !== undefined) setSelected(result.selection);
+      accepted?.();
+    });
   };
-  const patchObject=(value:Partial<SceneObject>)=>{editor.setDraft(d=>d?{...d,objects:d.objects?.map(o=>o.id===selected?{...o,...value}:o)}:d);if(value.id!==undefined)setSelected(value.id);};
+  const addRobot = (key:string) => apply({type:'addRobot', key});
+  const addObject = (geometry:ObjectGeometry) => apply({type:'addObject', geometry});
   const issues = robotIssues(liveScene, online, (runtime, programs) => {
     const entity = graph.robots.find(item => item.runtime === runtime);
     if (!entity) return;
@@ -318,48 +271,17 @@ export default function ProjectEditor({
   const targetInstance=editor.draft?.robots.find(item=>item.id===menuTarget);
   const targetObject=editor.draft?.objects?.find(item=>item.id===menuTarget);
   const targetItem=targetInstance||targetObject;
-  const nextId=(base:string)=>{
-    const ids=new Set([...(editor.draft?.robots||[]),...(editor.draft?.objects||[])].map(item=>item.id));
-    let number=1;
-    const candidate=()=>`${base.slice(0,63-String(number).length)}-${number}`;
-    while(ids.has(candidate()))number++;
-    return candidate();
-  };
-  const pasteItem=(source:NonNullable<typeof clipboard>)=>{
-    const item=structuredClone(source);item.id=clipboardCut&&![...(editor.draft?.robots||[]),...(editor.draft?.objects||[])].some(value=>value.id===source.id)?source.id:nextId(source.id);
-    editor.setDraft(d=>!d?d:'geometry' in item?{...d,objects:[...(d.objects||[]),item]}:{...d,robots:[...d.robots,item]});
-    setSelected(item.id);
-    if(clipboardCut){setClipboard(null);setClipboardCut(false);}
-  };
-  const removeTarget=()=>{
-    editor.setDraft(d=>d?{...d,robots:d.robots.filter(item=>item.id!==menuTarget),objects:d.objects?.filter(item=>item.id!==menuTarget)}:d);
-    setSelected(null);
-  };
-  const resetTarget=(position:boolean,rotation:boolean)=>{
-    const reset=<T extends {id:string;translation_m:[number,number,number];yaw_rad:number}>(item:T):T=>item.id!==menuTarget?item:{...item,...(position?{translation_m:[0,0,0] as [number,number,number]}:{}),...(rotation?{yaw_rad:0}:{})};
-    editor.setDraft(d=>d?{...d,robots:d.robots.map(reset),objects:d.objects?.map(reset)}:d);
-  };
-  const finishRename=()=>{
-    const id=renameValue.trim();
-    if(!/^[A-Za-z0-9_-]{1,64}$/.test(id)){notify('实例标识只能包含字母、数字、短横线或下划线，长度为1至64。','warning');return;}
-    if([...(editor.draft?.robots||[]),...(editor.draft?.objects||[])].some(item=>item.id===id&&item.id!==renaming)){notify('实例标识已存在。','warning');return;}
-    editor.setDraft(d=>d?{...d,robots:d.robots.map(item=>item.id===renaming?{...item,id}:item),objects:d.objects?.map(item=>item.id===renaming?{...item,id}:item)}:d);
-    setSelected(id);setRenaming(null);
-  };
-  const focusSelected=()=>locate(target,motor);
-  const copyTarget=()=>{if(targetItem){setClipboard(structuredClone(targetItem));setClipboardCut(false);}};
-  const cutTarget=()=>{if(targetItem){setClipboard(structuredClone(targetItem));setClipboardCut(true);removeTarget();}};
-  const duplicateTarget=()=>{
-    if(!targetItem)return;
-    const item=structuredClone(targetItem);item.id=nextId(item.id);
-    editor.setDraft(d=>!d?d:'geometry' in item?{...d,objects:[...(d.objects||[]),item]}:{...d,robots:[...d.robots,item]});setSelected(item.id);
-  };
-  const renameTarget=()=>{if(targetItem){setRenaming(targetItem.id);setRenameValue(targetItem.id);}};
-  const templateForTarget=editor.workspace?.templates.find(t=>t.key===targetInstance?.template);
-  const changeTargetTemplate=(key:string)=>{
-    const next=editor.workspace?.templates.find(t=>t.key===key);if(!next)return;
-    editor.setDraft(d=>d?{...d,robots:d.robots.map(item=>item.id===menuTarget?{...item,template:next.key,model_revision:next.model_revision??null,programs:null}:item)}:d);
-  };
+  const pasteItem = () => apply({type:'paste'});
+  const removeTarget = () => apply({type:'remove', id:menuTarget});
+  const resetTarget = (part:'position' | 'rotation' | 'both') => apply({type:'reset', id:menuTarget, part});
+  const finishRename = () => apply({type:'rename', id:renaming, name:renameValue}, () => setRenaming(null));
+  const focusSelected = () => locate(target, motor);
+  const copyTarget = () => apply({type:'copy', id:menuTarget});
+  const cutTarget = () => apply({type:'cut', id:menuTarget});
+  const duplicateTarget = () => apply({type:'duplicate', id:menuTarget});
+  const renameTarget = () => {if (targetItem) {setRenaming(targetItem.id);setRenameValue(targetItem.id);}};
+  const templateForTarget = editor.workspace?.templates.find(t => t.key === targetInstance?.template);
+  const changeTargetTemplate = (key:string) => apply({type:'variant', id:menuTarget, key});
   const matchedMotors=motorsAtMesh(target,hierarchyMenu?.mesh);
   const hierarchyEntries:EditorMenuEntry[]=[
     ...(targetItem?[
@@ -369,29 +291,28 @@ export default function ProjectEditor({
       ...(targetInstance&&templateForTarget?[{id:'robot-settings',label:'机器人',icon:<Bot size={16}/>,dividerBefore:true,children:[
         {id:'select-proto',label:'切换 PROTO',disabled:editDisabled,children:(editor.workspace?.templates||[]).filter(t=>t.is_current!==false&&t.definition_id===templateForTarget.definition_id&&t.version===templateForTarget.version).map(t=>({id:t.key,label:t.variant_name||t.variant_id||'基础 PROTO',checked:t.key===targetInstance.template,action:()=>changeTargetTemplate(t.key)}))},
         {id:'programs',label:'场景程序',disabled:editDisabled,children:[
-          {id:'all-programs',label:'使用定义中的全部程序',checked:targetInstance.programs===null,action:()=>editor.setDraft(d=>d?{...d,robots:d.robots.map(item=>item.id===menuTarget?{...item,programs:null}:item)}:d)},
-          ...templateForTarget.programs.map(program=>({id:program,label:program,checked:targetInstance.programs===null||targetInstance.programs.includes(program),action:()=>{
-            const current=targetInstance.programs??templateForTarget.programs;
-            const programs=current.includes(program)?current.filter(value=>value!==program):[...current,program];
-            editor.setDraft(d=>d?{...d,robots:d.robots.map(item=>item.id===menuTarget?{...item,programs}:item)}:d);
-          }})),
+          {id:'all-programs',label:'使用定义中的全部程序',checked:targetInstance.programs===null,
+            action:()=>apply({type:'programs', id:menuTarget, all:true})},
+          ...templateForTarget.programs.map(program=>({id:program,label:program,
+            checked:targetInstance.programs===null||targetInstance.programs.includes(program),
+            action:()=>apply({type:'program', id:menuTarget, program})})),
         ]},
       ]}]:[]),
       {id:'transform',label:'变换',icon:<Move3D size={16}/>,disabled:editDisabled,children:[
-        {id:'reset-position',label:'重置位置',action:()=>resetTarget(true,false)},
-        {id:'reset-rotation',label:'重置旋转',action:()=>resetTarget(false,true)},
-        {id:'reset-transform',label:'重置位置和旋转',icon:<RotateCcw size={16}/>,action:()=>resetTarget(true,true)},
+        {id:'reset-position',label:'重置位置',action:()=>resetTarget('position')},
+        {id:'reset-rotation',label:'重置旋转',action:()=>resetTarget('rotation')},
+        {id:'reset-transform',label:'重置位置和旋转',icon:<RotateCcw size={16}/>,action:()=>resetTarget('both')},
       ]},
 
       {id:'rename',label:'重命名',shortcut:'F2',icon:<Pencil size={16}/>,dividerBefore:true,disabled:editDisabled,action:renameTarget},
       {id:'duplicate',label:'创建副本',shortcut:'Ctrl+D',icon:<Copy size={16}/>,disabled:editDisabled,action:duplicateTarget},
       {id:'cut',label:'剪切',shortcut:'Ctrl+X',icon:<Scissors size={16}/>,disabled:editDisabled,action:cutTarget},
       {id:'copy',label:'复制',shortcut:'Ctrl+C',icon:<Copy size={16}/>,action:copyTarget},
-      {id:'paste',label:'粘贴',shortcut:'Ctrl+V',icon:<ClipboardPaste size={16}/>,disabled:editDisabled||!clipboard,action:()=>clipboard&&pasteItem(clipboard)},
+      {id:'paste',label:'粘贴',shortcut:'Ctrl+V',icon:<ClipboardPaste size={16}/>,disabled:editDisabled||!clipboard,action:pasteItem},
       {id:'delete',label:'删除',shortcut:'Delete',icon:<Trash2 size={16}/>,disabled:editDisabled,danger:true,dividerBefore:true,action:removeTarget},
     ]:[
       ...sceneCreationEntries(editor.workspace?.templates||[],editDisabled,addRobot,addObject).map(entry=>({...entry,id:'create-'+entry.id,label:entry.id==='robots'?'添加机器人':'3D 物体'})),
-      {id:'paste',label:'粘贴',shortcut:'Ctrl+V',icon:<ClipboardPaste size={16}/>,dividerBefore:true,disabled:editDisabled||!clipboard,action:()=>clipboard&&pasteItem(clipboard)},
+      {id:'paste',label:'粘贴',shortcut:'Ctrl+V',icon:<ClipboardPaste size={16}/>,dividerBefore:true,disabled:editDisabled||!clipboard,action:pasteItem},
       {id:'undo',label:'撤销',shortcut:'Ctrl+Z',icon:<Undo2 size={16}/>,disabled:editDisabled||!editor.canUndo,action:editor.undo},
       {id:'redo',label:'重做',shortcut:'Ctrl+Shift+Z',icon:<Redo2 size={16}/>,disabled:editDisabled||!editor.canRedo,action:editor.redo},
       {id:'expand-all',label:'展开层级',dividerBefore:true,action:()=>setSceneExpanded(true)},
@@ -420,7 +341,7 @@ export default function ProjectEditor({
     else if(!editDisabled){
       if(modifier&&key==='z')action=event.shiftKey?editor.redo:editor.undo;
       if(modifier&&key==='y')action=editor.redo;
-      if(modifier&&key==='v'&&clipboard)action=()=>pasteItem(clipboard);
+      if(modifier&&key==='v'&&clipboard)action=pasteItem;
       if(targetItem){
         if(modifier&&key==='c')action=copyTarget;
         if(modifier&&key==='x')action=cutTarget;
@@ -471,35 +392,24 @@ export default function ProjectEditor({
     <Property label="场景预览" value={editor.draft.world.mesh_url?'可用':'缺少预览'}/></PropertySection>
     <PropertySection title="地面接触" section="physics">
       <GroundFrictionField disabled={editDisabled} value={editor.draft.ground_friction}
-        onChange={value=>editor.setDraft(d=>d?{...d,ground_friction:value}:d)}/>
+        onChange={value=>apply({type:'ground', field:'ground_friction', value})}/>
       <GroundFrictionField label="滚动阻力系数" maximum={1} placeholder="默认 0.005" disabled={editDisabled}
-        value={editor.draft.ground_rolling_resistance} onChange={value=>editor.setDraft(d=>d?{...d,ground_rolling_resistance:value}:d)}/>
+        value={editor.draft.ground_rolling_resistance} onChange={value=>apply({type:'ground', field:'ground_rolling_resistance', value})}/>
       <Typography variant="caption" color="text.secondary">滚动阻力作用于轮轴，默认值为 0.005，设为 0 可关闭。{browser?'下次启动仿真时生效。':'保存并重新加载后生效。'}</Typography>
     </PropertySection>
-  </Stack>:object ? <SceneObjectProperties object={object} disabled={editDisabled} onChange={patchObject} onRemove={()=>{editor.setDraft(d=>d?{...d,objects:d.objects?.filter(o=>o.id!==selected)}:d);setSelected(null);}}/> : (
+  </Stack>:object && editor.draft ? <SceneObjectProperties object={object} draft={editor.draft} disabled={editDisabled} apply={apply}/> : (
     <Stack spacing={3}>
-      {robot && instance ? (
+      {robot && instance && editor.draft ? (
         <>
           <PropertySection title="实例配置">
-          <InspectorField
-            size="small"
-            label="实例标识"
-            value={instance.id}
-            disabled={editDisabled}
-            onChange={(e) => {
-              patch({ id: e.target.value });
-              setSelected(e.target.value);
-            }}
-          />
+          <SceneIdentifier label="实例标识" draft={editor.draft} id={instance.id} disabled={editDisabled} apply={apply}/>
           <InspectorField
             size="small"
             select
             label="机器人引用"
             value={instance.template}
             disabled={editDisabled}
-            onChange={(e) =>
-              patch({ template: e.target.value, programs: null, model_revision: editor.workspace?.templates.find(t=>t.key===e.target.value)?.model_revision ?? null })
-            }
+            onChange={e => apply({type:'template', id:selected, key:e.target.value})}
           >
             {editor.workspace?.templates.filter(t=>t.is_current!==false||t.key===instance.template).map((t) => (
               <MenuItem key={t.key} value={t.key}>
@@ -519,15 +429,7 @@ export default function ProjectEditor({
               disabled={editDisabled}
               onChange={(e) => {
                 const n = Number(e.target.value);
-                if (Number.isFinite(n)) {
-                  const position = [...instance.translation_m] as [
-                    number,
-                    number,
-                    number,
-                  ];
-                  position[index] = n;
-                  patch({ translation_m: position });
-                }
+                if (Number.isFinite(n)) apply({type:'coordinate', id:selected, axis:index, value:n});
               }}
               slotProps={{ htmlInput: { step: 0.1 } }}
             />
@@ -540,7 +442,7 @@ export default function ProjectEditor({
             disabled={editDisabled}
             onChange={(e) => {
               const n = Number(e.target.value);
-              if (Number.isFinite(n)) patch({ yaw_rad: n });
+              if (Number.isFinite(n)) apply({type:'pose', id:selected, value:{yaw_rad:n}});
             }}
             slotProps={{ htmlInput: { step: 0.1 } }}
           />
@@ -551,29 +453,18 @@ export default function ProjectEditor({
               <Checkbox
                 checked={instance.programs === null}
                 disabled={editDisabled}
-                onChange={(_, all) =>
-                  patch({
-                    programs: all ? null : [...(template?.programs || [])],
-                  })
-                }
+                onChange={(_, all) => apply({type:'programs', id:selected, all})}
               />
             }
             label="使用定义中的全部程序"
           />
           <ProgramControls robot={robot.runtime} run={run} definitions={template?.programs ?? []}
-            enabled={instance.programs} disabled={editDisabled} onChange={programs => patch({programs})}/>
+            enabled={instance.programs} disabled={editDisabled} onChange={(program, enabled) => apply({type:'program', id:selected, program, enabled})}/>
           </PropertySection>
           <Button
             color="error"
             disabled={editDisabled}
-            onClick={() => {
-              editor.setDraft((d) =>
-                d
-                  ? { ...d, robots: d.robots.filter((r) => r.id !== selected) }
-                  : d,
-              );
-              setSelected(null);
-            }}
+            onClick={() => apply({type:'remove', id:selected})}
           >
             移除实例
           </Button>
@@ -610,19 +501,7 @@ export default function ProjectEditor({
         onSelect={pick}
         partNames={robot&&motor?robot.parts[motor]:undefined}
         onObjectMenu={(id,left,top,mesh)=>{pick(id);setHierarchyMenu({left,top,target:id,mesh});}}
-        onChange={(id, pose) =>
-          editor.setDraft((d) =>
-            d
-              ? {
-                  ...d,
-                  robots: d.robots.map((r) =>
-                    r.id === id ? { ...r, ...pose } : r,
-                  ),
-                  objects:d.objects?.map(o=>o.id===id?{...o,...pose}:o),
-                }
-              : d,
-          )
-        }
+        onChange={(id, value) => apply({type:'pose', id, value})}
       />}
     </Suspense>
   );
@@ -656,8 +535,7 @@ export default function ProjectEditor({
           <IconButton
             aria-label="返回项目"
             onClick={() => {
-              if (simulation.locked) notify("请先停止仿真，再切换页面。","warning");
-              else if (editor.dirty)
+              if (editor.dirty && !simulation.locked)
                 notify("请先保存或放弃当前场景修改。", "warning");
               else onExit();
             }}
@@ -681,7 +559,7 @@ export default function ProjectEditor({
           ]:[]),
           {id:'load',label:'加载场景',icon:<FolderInput size={20}/>,
             disabled:disabled||editor.working||editor.dirty||editor.applied||!['configured','stopped'].includes(liveScene.phase),action:()=>void editor.load()},
-          {id:'refresh',label:'刷新',disabled:simulation.locked||editor.working,dividerBefore:true,icon:<RefreshCw size={20}/>,action:()=>void editor.retry(onRefresh)},
+          {id:'refresh',label:'刷新',disabled:simulation.locked||editor.working,dividerBefore:true,icon:<RefreshCw size={20}/>,action:()=>void editor.retry()},
           {id:'reset',label:'重置布局',icon:<PanelsTopLeft size={20}/>,action:()=>{
             const model=Model.fromJson(defaultLayout());setLayout(model);saveLayout(layoutKey,model);
           }},

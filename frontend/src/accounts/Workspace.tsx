@@ -2,32 +2,32 @@
 // workspace stylesheet so opening a card does not wait on a second CSS preload.
 import 'flexlayout-react/style/light.css';
 import '../style.css';
-import {lifetime} from '../core/lifetime';
+import {useServices} from '../ui/Application';
+import {useScoped} from '../ui/useScoped';
 import {useQuery} from '../ui/useQuery';
 import {openLibrary, restartIndex, watchRecovery} from '../downloads/access';
 import { LaunchProgress } from './LaunchProgress';
-import {useEffect} from 'react';
 import { Button, Stack, Typography } from '@mui/material';
 import { RefreshCw, Unplug } from 'lucide-react';
 import App from '../App';
-import {downloads} from '../downloads/library';
+import {DownloadService} from '../downloads/library';
 import {offlineMessage} from '../downloads/peer';
 import {useAccount} from './account';
 
 export default function Workspace({ index }: { index?: string }) {
   const { user } = useAccount()!;
+  const app = useServices();
+  const library = app.read(DownloadService);
   const {status, error: failure, reload} = useQuery(
     JSON.stringify([user.id, user.access, index]), () => openLibrary(user, index),
   );
-  const ready = status === 'success' || downloads.readyFor(user.id);
+  const ready = status === 'success' || library.readyFor(user.id);
   const error = failure && (failure.name === 'Error' ? failure.message : offlineMessage);
   function reconnect() {
-    restartIndex();
+    app.access(restartIndex);
     reload();
   }
-  useEffect(() => {
-    if (error) return lifetime(watchRecovery(reload));
-  }, [error, reload]);
+  useScoped(() => error ? watchRecovery(reload) : undefined, [error, reload]);
   // Account administration and sign-out stay available even when the
   // appliance's data channel is unreachable or its first index is pending.
   const loading = !ready && (error ? (

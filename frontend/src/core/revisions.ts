@@ -1,6 +1,8 @@
 import * as Effect from 'effect/Effect';
 import * as Equal from 'effect/Equal';
-import {DraftWriter} from './DraftWriter';
+import {RevisionWriter} from './DraftWriter';
+import type {Application} from './application';
+import {observe as watchTask} from './tasks';
 import {isConflict} from './http';
 
 interface Versioned {revision: string}
@@ -14,11 +16,11 @@ export interface DraftSnapshot<D, A> {
   failure?: Error;
 }
 
-export interface DraftRules<D extends Versioned, A> {
+export interface DraftRules<D extends Versioned, A, R = never> {
   value(document: D): A;
   decode(raw: unknown): (Versioned & {value: A}) | undefined;
   encode(value: A): object;
-  save(revision: string, draft: A): Effect.Effect<D, Error>;
+  save(revision: string, draft: A): Effect.Effect<D, Error, R>;
   valid(value: A): boolean;
   same?(left: A, right: A): boolean;
   readOnly?: boolean;
@@ -51,8 +53,15 @@ function restore<A>(raw: string | null, decode: DraftRules<Versioned, A>['decode
 export function openRevision<D extends Versioned, A>(
   initial: D, rules: DraftRules<D, A>, storage: DraftStorage, publish: (value: DraftSnapshot<D, A>) => void,
 ) {
+  return openRevisionIn(watchTask, initial, rules, storage, publish);
+}
+
+export function openRevisionIn<D extends Versioned, A, R>(
+  watch: Application<R>['observe'], initial: D, rules: DraftRules<D, A, R>,
+  storage: DraftStorage, publish: (value: DraftSnapshot<D, A>) => void,
+) {
   return Effect.gen(function*() {
-    const writer = new DraftWriter();
+    const writer = new RevisionWriter(watch);
     let live = true, edited = false;
     let cancel: (() => void) | undefined;
     let saved = initial, revision = saved.revision, draft = rules.value(saved);
@@ -175,7 +184,7 @@ export function openRevision<D extends Versioned, A>(
       report();
       schedule();
     }
-    function configure(next: DraftRules<D, A>) {
+    function configure(next: DraftRules<D, A, R>) {
       const before = !rules.paused && eligible();
       rules = next;
       if (before !== (!rules.paused && eligible())) schedule();

@@ -159,7 +159,11 @@ export class BrowserSimulation implements LiveView {
   private setClock() {
     if (this.closed) return;
     this.lastUpdate = performance.now();
-    this.worker.postMessage({type:'pause',paused:this.paused});
+    try {
+      this.worker.postMessage({type:'pause',paused:this.paused});
+    } catch {
+      return this.fail('浏览器仿真通信失败。');
+    }
     this.change();
   }
   get paused() {return this.manualPause || this.hidden;}
@@ -221,7 +225,7 @@ export class BrowserSimulation implements LiveView {
       throw Error('当前场景未绑定此机器人');
     if (this.paused && (type==='remote' || type==='program')) throw Error('浏览器仿真已暂停。');
     const seq = ++this.seq;
-    return new Promise<unknown>((resolve,reject)=>{
+    const result = await new Promise<unknown>((resolve,reject)=>{
       const abort = ()=>finish(undefined,signal.reason);
       const finish:Pending = (data,error)=>{
         this.pending.delete(seq);
@@ -237,6 +241,11 @@ export class BrowserSimulation implements LiveView {
         finish(undefined, error instanceof Error ? error : Error('浏览器仿真通信失败。'));
       }
     });
+    // Even a synchronous acknowledgement can race a stop, a project change
+    // or revocation of the account that owned this worker.
+    signal.throwIfAborted();
+    if (this.closed) throw Error('仿真已停止');
+    return result;
   }
   program = async(path:string, signal?: AbortSignal)=>{
     const match = /^robots\/([a-zA-Z0-9_-]+)\/programs\/(heavyctrl|roboctrl|navigation)\/(start|stop|restart)$/.exec(path);

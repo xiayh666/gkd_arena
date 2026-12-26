@@ -1,29 +1,36 @@
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as FiberHandle from 'effect/FiberHandle';
+import * as Layer from 'effect/Layer';
 import * as S from 'effect/Schema';
 import {contract, InvalidResponse, list} from '../core/contract';
-import {attempt, fromPromise, run, withDeadline} from '../core/tasks';
+import {attempt, withDeadline} from '../core/tasks';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { Pack } from './library';
-import { peer } from './peer';
+import {ResourceLink, type Connection} from './connection';
 
-let active: { user: number; hash: string; controller: AbortController; promise: Promise<Pack[]> } | undefined;
+type IndexStorage = Pick<Storage, 'getItem' | 'setItem'>;
+type Reading = {user: number; hash: string; fiber: Fiber.Fiber<Pack[], Error>};
+const cache: IndexStorage = {
+  getItem: key => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value),
+};
 
-function getIndex(user: number, hash: string) {
-  return Effect.gen(function*() {
-    const key = 'arena-model-index-v1.' + user;
-    const cached = yield* attempt(() => localStorage.getItem(key)).pipe(Effect.catch(() => Effect.succeed(null)));
-    if (cached && bytesToHex(sha256(new TextEncoder().encode(cached))) === hash)
-      return yield* parseIndex(cached);
-    const data = yield* withDeadline(fromPromise(signal => peer.buffer('/browser-index', {
-      hash, limit: 2 * 1024 * 1024, signal,
-    })), 12000);
-    const raw = new TextDecoder().decode(data);
-    const packs = yield* parseIndex(raw);
-    yield* Effect.ignore(attempt(() => localStorage.setItem(key, raw)));
-    return packs;
-  });
-}
+const getIndex = Effect.fn('Downloads.manifest')(function*(
+  link: Pick<Connection, 'bytes'>, storage: IndexStorage, user: number, hash: string,
+) {
+  const key = 'arena-model-index-v1.' + user;
+  const cached = yield* attempt(() => storage.getItem(key)).pipe(Effect.catch(() => Effect.succeed(null)));
+  if (cached && bytesToHex(sha256(new TextEncoder().encode(cached))) === hash)
+    return yield* parseIndex(cached);
+  const data = yield* withDeadline(link.bytes('/browser-index', {hash, limit: 2 * 1024 * 1024}), 12000);
+  const raw = new TextDecoder().decode(data);
+  const packs = yield* parseIndex(raw);
+  yield* Effect.ignore(attempt(() => storage.setItem(key, raw)));
+  return packs;
+});
 
 const digest = S.String.check(S.isPattern(/^[0-9a-f]{64}$/));
 const file = S.Struct({
@@ -52,19 +59,33 @@ function parseIndex(raw: string) {
   );
 }
 
-export function loadIndex(user: number, hash: string) {
-  if (active?.user === user && active.hash === hash) return active.promise;
-  cancelIndex();
-  const controller = new AbortController();
-  const promise = run(getIndex(user, hash), controller.signal);
-  active = { user, hash, controller, promise };
-  void promise.catch(() => {
-    if (active?.promise === promise) active = undefined;
+// The session prefetch and the first workspace render join one verified read.
+// A canceled view leaves the shared read intact. Only an account/version
+// change, explicit retry or session teardown retires its owning request.
+function makeIndex(storage: IndexStorage) {
+  return Effect.gen(function*() {
+    const link = yield* ResourceLink;
+    const start = yield* FiberHandle.makeRuntime<never, Error, Pack[]>();
+    let active: Reading | undefined;
+    function cancel() {
+      const previous = active;
+      active = undefined;
+      previous?.fiber.interruptUnsafe();
+    }
+    // A completed fiber still contains the authenticated manifest.
+    yield* Effect.addFinalizer(() => Effect.sync(cancel));
+    const read = Effect.fn('Downloads.index')(function*(user: number, hash: string) {
+      if (active?.user === user && active.hash === hash) return yield* Fiber.join(active.fiber);
+      const fiber = start(getIndex(link, storage, user, hash));
+      active = {user, hash, fiber};
+      fiber.addObserver(exit => {
+        if (exit._tag === 'Failure' && active?.fiber === fiber) active = undefined;
+      });
+      return yield* Fiber.join(fiber);
+    });
+    return {read, cancel};
   });
-  return promise;
 }
 
-export function cancelIndex() {
-  active?.controller.abort();
-  active = undefined;
-}
+export class BrowserIndex extends Context.Service<BrowserIndex, Effect.Success<ReturnType<typeof makeIndex>>>()('arena/BrowserIndex') {}
+export const indexLayer = (storage: IndexStorage = cache) => Layer.effect(BrowserIndex, makeIndex(storage));

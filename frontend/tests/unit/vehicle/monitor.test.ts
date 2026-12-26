@@ -3,7 +3,7 @@ import {afterEach, expect, test, vi} from 'vitest';
 import {lifetime} from '@/core/lifetime';
 import type {AgentEvent} from '@/vehicle/agent';
 import {frameKey} from '@/vehicle/can';
-import {openMonitor, type MonitorPort, type MonitorState} from '@/vehicle/monitor';
+import {openMonitor, type MonitorPort} from '@/vehicle/monitor';
 import type {CaptureLink} from '@/vehicle/simulation';
 
 const frame = {us:1, bus:'can0', id:1, data:'AB'};
@@ -27,13 +27,21 @@ function fixture(accept = true, response = 'connected') {
       return accept;
     },
   };
-  let port!: MonitorPort;
-  let view!: MonitorState;
+  let monitor!: MonitorPort;
   const close = lifetime(Effect.gen(function*() {
-    port = yield* openMonitor(link, state => {view = state;}, events);
+    monitor = yield* openMonitor(link, events, (_, name) => Effect.succeed(name));
   }));
+  const port = {
+    connect:(buses:string[]) => Effect.runSync(monitor.connect(buses)),
+    clear:() => Effect.runSync(monitor.clear),
+    freeze:() => Effect.runSync(monitor.freeze),
+    togglePlay:() => Effect.runSync(monitor.togglePlay),
+    scrub:(position:number) => Effect.runSync(monitor.scrub(position)),
+    openLog:(file: Parameters<MonitorPort['openLog']>[0]) => Effect.runPromise(monitor.openLog(file)),
+    series:monitor.series,
+  };
   stops.push(close);
-  return {port, close, sent, events, view: () => view, listening: () => !!listener,
+  return {port, close, sent, events, view: () => Effect.runSync(monitor.snapshot), listening: () => !!listener,
     packet: (seq: number, dropped = 0, bus = 'can0') =>
       listener?.({type:'frames', seq, dropped, invalid:0, rows:[{...frame, us:seq, bus}]})};
 }
@@ -113,4 +121,22 @@ test('only the latest log can publish, and backward seeking rebuilds a bounded t
   m.port.clear();
   expect(m.view().record).toBeUndefined();
   expect(m.sent).toEqual([]);
+});
+
+test('export uses the injected destination and releases an unfinished export on page exit', async () => {
+  const cancelled = vi.fn(), events = new EventTarget();
+  const download = vi.fn((_blob:Blob,_name:string) => Effect.ensuring(Effect.never, Effect.sync(cancelled)));
+  const link: CaptureLink = {listen:() => () => {}, send:vi.fn()};
+  await Effect.runPromise(Effect.scoped(Effect.gen(function*() {
+    const monitor = yield* openMonitor(link, events, download);
+    yield* monitor.openLog({name:'example', size:20, text:async () => '(0.000000) can0 001#AB'});
+    yield* monitor.save;
+    expect(download).toHaveBeenCalledOnce();
+    const [blob, name] = download.mock.calls[0];
+    expect(name).toMatch(/^arena-can-\d+\.log$/);
+    expect(yield* Effect.promise(() => blob.text())).toBe('(0.000000) can0 001#AB\n');
+    events.dispatchEvent(new Event('pagehide'));
+    expect(cancelled).toHaveBeenCalledOnce();
+  })));
+  expect(link.send).not.toHaveBeenCalled();
 });

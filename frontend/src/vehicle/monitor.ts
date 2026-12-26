@@ -1,12 +1,16 @@
+import * as Clock from 'effect/Clock';
+import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
 import * as FiberHandle from 'effect/FiberHandle';
-import {browserDownload} from '../core/browserDownload';
+import * as FiberSet from 'effect/FiberSet';
+import * as Layer from 'effect/Layer';
+import * as SubscriptionRef from 'effect/SubscriptionRef';
 import {listen, subscribe} from '../core/lifetime';
-import {TaskSlot} from '../core/TaskSlot';
 import {attempt, fromPromise, poll} from '../core/tasks';
 import type {AgentEvent} from './agent';
 import {busName, emptySnapshot, maxFileBytes, parseTrace, Trace, traceLine, validPacket, type Frame, type Snapshot} from './can';
-import type {CaptureLink} from './simulation';
+import type {CaptureLink, CaptureSource} from './simulation';
 
 type State='idle'|'connecting'|'connected'|'stopped'|'replay';
 type Replay={file:string;frames:Frame[];invalid:number;duration:number};
@@ -47,17 +51,20 @@ const readLog = Effect.fn('Monitor.readLog')(function*(file: Log) {
 // Keep packet validation and the bounded trace synchronous. Only snapshots
 // cross the UI boundary, at most once per tick during a continuous capture.
 export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
-  link: CaptureLink, publish: (view: MonitorState) => void, events?: EventTarget,
+  link: CaptureLink, events: EventTarget, download: (blob:Blob, name:string) => Effect.Effect<string, Error>,
 ) {
   const timer = yield* FiberHandle.makeRuntime<never>();
   const deliver = yield* FiberHandle.makeRuntime<never>();
-  const loading = new TaskSlot();
+  const loading = yield* FiberHandle.makeRuntime<never>();
+  const callback = yield* FiberSet.makeRuntime();
+  const clock = yield* Clock.Clock;
   let view = idleMonitor();
+  const state = yield* SubscriptionRef.make(view);
   let trace = new Trace(), held: Trace | undefined;
   let stream: Capture | undefined;
   let index = 0, closed = false;
   function update(patch: Partial<MonitorState>) {
-    if (!closed) publish(view = {...view, ...patch});
+    if (!closed) callback(SubscriptionRef.set(state, view = {...view, ...patch}));
   }
   const error = (error: string) => update({error});
   function finish(reason = '', requestStop = false) {
@@ -67,7 +74,7 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
     timer(Effect.void);
     if (requestStop) link.send({type:'can.stop'});
     update({state:'stopped', paused:false, playing:false, record:undefined, cursor:0,
-      snapshot:trace.snapshot(performance.now()), error:reason});
+      snapshot:trace.snapshot(clock.currentTimeMillisUnsafe()), error:reason});
   }
   const stop = () => finish('', true);
   function receive(packet: AgentEvent) {
@@ -82,7 +89,7 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
       trace = new Trace();
       update({...idleMonitor(), state:'connected', record:undefined});
       timer(Effect.delay(poll(Effect.sync(() => {
-        if (stream === current && !held) update({snapshot:trace.snapshot(performance.now())});
+        if (stream === current && !held) update({snapshot:trace.snapshot(clock.currentTimeMillisUnsafe())});
       }), 100), 100));
       return;
     }
@@ -94,7 +101,7 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
     current.seq = packet.seq;
     current.dropped = trace.dropped = packet.dropped;
     current.invalid = trace.invalid = packet.invalid;
-    const now = performance.now();
+    const now = clock.currentTimeMillisUnsafe();
     for (const frame of packet.rows) trace.add(frame, now);
   }
   function connect(buses: string[]) {
@@ -108,7 +115,7 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
       stream = undefined;
       return error('当前数据来源暂不可用，请重新选择。');
     }
-    loading.cancel();
+    loading(Effect.void);
     if (stream !== pending || pending.ready) return;
     timer(Effect.void);
     update({state:'connecting', error:'', playing:false, record:undefined, cursor:0});
@@ -120,10 +127,10 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
       held = new Trace();
       for (const frame of trace.frames()) held.add(frame, 0);
     }
-    update({paused:!!held, snapshot:trace.snapshot(performance.now())});
+    update({paused:!!held, snapshot:trace.snapshot(clock.currentTimeMillisUnsafe())});
   }
   function clear() {
-    loading.cancel();
+    loading(Effect.void);
     if (!stream) timer(Effect.void);
     trace = new Trace();
     held = undefined;
@@ -163,47 +170,56 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
     if (!record?.duration || closed) return;
     if (playing) return stopReplay();
     const offset = cursor >= record.duration ? 0 : cursor;
-    const start = performance.now() - offset;
+    const start = clock.currentTimeMillisUnsafe() - offset;
     seek(record, offset, true);
     const tick = Effect.delay(Effect.sync(() => {
-      if (view.playing && view.record === record) seek(record, performance.now() - start, true);
+      if (view.playing && view.record === record) seek(record, clock.currentTimeMillisUnsafe() - start, true);
       return view.playing && view.record === record;
     }), 50);
     timer(Effect.repeat(tick, {while: active => active}));
   }
-  async function openLog(file: Log) {
+  const openLog = Effect.fn('Vehicle.openLog')(function*(file: Log) {
     if (stream || closed) return;
-    await loading.start(readLog(file), {
-      success(record) {
+    const job = Effect.match(readLog(file), {
+      onSuccess(record) {
         timer(Effect.void);
         held = undefined;
         index = 0;
         view = idleMonitor();
         seek(record, record.duration);
       },
-      failure: reason => error(reason.message || '无法读取日志'),
-    }, 'latest');
-  }
+      onFailure: reason => error(reason.message || '无法读取日志'),
+    });
+    yield* Fiber.await(loading(job));
+  });
   function save() {
     const rows = view.record?.frames ?? (held ?? trace).frames();
     if (!rows.length || closed) return;
     const exportLog = attempt(() => new Blob([rows.map(traceLine).join('\n') + '\n'], {type:'text/plain'}));
     deliver(exportLog.pipe(
-      Effect.flatMap(blob => browserDownload(blob, 'arena-can-' + Date.now() + '.log')),
+      Effect.flatMap(blob => download(blob, 'arena-can-' + clock.currentTimeMillisUnsafe() + '.log')),
       Effect.catch(reason => Effect.sync(() => error(reason.message))),
     ));
   }
 
   yield* Effect.addFinalizer(() => Effect.sync(() => {
     closed = true;
-    loading.cancel();
+    loading(Effect.void);
     if (stream) link.send({type:'can.stop'});
     stream = held = undefined;
   }));
   yield* subscribe(() => link.listen(receive));
-  if (events) yield* listen(events, 'pagehide', () => { loading.cancel(); stop(); stopReplay(); });
-  publish(view);
-  return {connect, stop, stopReplay, freeze, clear, openLog, save, scrub, togglePlay,
-    dismiss:() => error(''), series:(key: string) => (held ?? trace).series(key)};
+  yield* listen(events, 'pagehide', () => { loading(Effect.void); deliver(Effect.void); stop(); stopReplay(); });
+  return {
+    changes:SubscriptionRef.changes(state), snapshot:SubscriptionRef.get(state),
+    connect:(buses: string[]) => Effect.sync(() => connect(buses)),
+    stop:Effect.sync(stop), stopReplay:Effect.sync(stopReplay), freeze:Effect.sync(freeze), clear:Effect.sync(clear),
+    save:Effect.sync(save), togglePlay:Effect.sync(togglePlay), dismiss:Effect.sync(() => error('')),
+    openLog, scrub:(position: number) => Effect.sync(() => scrub(position)),
+    series:(key: string) => closed ? [] : (held ?? trace).series(key),
+  };
 });
 export type MonitorPort = Effect.Success<ReturnType<typeof openMonitor>>;
+export class CanMonitor extends Context.Service<CanMonitor, MonitorPort>()('arena/CanMonitor') {}
+export const monitorLayer = (source: CaptureSource, events: EventTarget, download: Parameters<typeof openMonitor>[2]) =>
+  Layer.effect(CanMonitor, Effect.flatMap(source, link => openMonitor(link, events, download)));

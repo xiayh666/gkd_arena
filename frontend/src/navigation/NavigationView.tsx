@@ -1,13 +1,12 @@
 import {useStorageKey} from '../accounts/account';
 import {currentRoute, writeRoutes} from './routes';
 import {browserDownload} from '../core/browserDownload';
-import {observe} from '../core/tasks';
+import {useServices} from '../ui/Application';
 import {useNotifications} from '../ui/notifications';
-import {sample} from '../core/sampling';
-import {navigationFeedback} from './feedback';
+import {useScoped} from '../ui/useScoped';
+import {observeNavigation} from './feedback';
 import {offlineEditor} from '../simulation/engine';
 import type {SimResponse} from '../simulation/runtime';
-import {workspaceResponse} from '../downloads/workspace';
 import {lazy,Suspense,useEffect,useMemo,useRef,useState} from 'react';
 import {Box,Chip,Checkbox,FormControlLabel,IconButton,Menu,MenuItem,Select,Stack,ToggleButton,ToggleButtonGroup,Typography} from '@mui/material';
 import {Box as Cube,Grid2X2,Columns2,MoreVertical,Sparkles,Download} from 'lucide-react';
@@ -28,6 +27,7 @@ export default function NavigationView({robots,sceneId,active=true,embedded=fals
  const [editing,setEditing]=useState(false),[draft,setDraft]=useState<{key:string;route:[number,number][]}>({key:'',route:[]});
  const [selected,setSelected]=useState(''),[mode,setMode]=useState(denoise?'denoise':'map'),[result,setResult]=useState<{key:string;value:NavigationResult}|null>(null);
  const robot=candidates.some(r=>r.instance_id===selected)?selected:candidates[0]?.instance_id||'',key=sceneId+':'+robot;
+ const {observe} = useServices();
  const notify = useNotifications();
  const saveCanvas = () => {
   const canvas = canvasArea.current?.querySelector('canvas');
@@ -44,21 +44,18 @@ export default function NavigationView({robots,sceneId,active=true,embedded=fals
    success: route => setDraft({key:routeKey, route}),
    failure: () => setDraft({key:routeKey, route:[]}),
   });
- }, [routeKey]);
+ }, [routeKey, observe]);
  const route = draft.key === routeKey ? draft.route : [];
  const setRoute = (route: [number, number][]) => {
   setDraft({key:routeKey, route});
   observe(writeRoutes(routeKey, route), {success:() => {}, failure:() => notify('无法保留当前路线。', 'warning')});
  };
- useEffect(()=>{
-  if (!robot || !active) { setResult(null); return; }
-  return sample<NavigationResult>({
-   interval: 100, timeout: 1500, enabled: () => !document.hidden,
-   read: navigationFeedback(response ?? workspaceResponse, robot),
-   accept: value => setResult({key, value}),
-   unavailable: () => setResult(null),
-  });
- },[key,robot,active,response]);
+ useScoped(() => {
+  setResult(null);
+  if (!robot || !active) return;
+  return observeNavigation(robot, response, () => !document.hidden,
+    value => setResult(value ? {key, value} : null));
+ }, [key, robot, active, response]);
  const value=result?.key===key?result.value:null,snapshot=value?.available?value.snapshot:null;
  const actualCost=snapshot?.planning?.inflation_cost_grid??null;
  const previewCost=useMemo(()=>showInflation&&!actualCost?previewInflation(snapshot,previewConfig):null,[showInflation,actualCost,snapshot,previewConfig]);

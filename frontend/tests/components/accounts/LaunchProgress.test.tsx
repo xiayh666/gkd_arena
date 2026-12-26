@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '../../fixtures/render';
 import { pageSession } from '@/accounts/account';
-import { peer } from '@/downloads/peer';
+import {ResourcePeer} from '@/downloads/peer';
 import { LaunchProgress } from '@/accounts/LaunchProgress';
 
 afterEach(() => {
@@ -28,7 +28,7 @@ test('a fresh page consumes its account state once without storing it', () => {
 });
 
 test('launch progress reports real stages with no countdown or duration', () => {
-  const step = vi.spyOn(peer, 'openingStep').mockReturnValue(3);
+  const step = vi.spyOn(ResourcePeer.prototype, 'openingStep').mockReturnValue(3);
   const { rerender } = render(<LaunchProgress done={2} label="正在加载工作空间" />);
   const meter = screen.getByRole('progressbar', { name: '启动进度' });
   expect(meter).toHaveAttribute('aria-valuenow', '2');

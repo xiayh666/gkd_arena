@@ -1,10 +1,11 @@
+import * as Effect from 'effect/Effect';
 import { afterEach, expect, test, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '../fixtures/render';
 import { AccountContext, passwordIssue, type Access, type Account, type Member } from '@/accounts/account';
 import { SignIn, Waiting } from '@/accounts/SignIn';
 import { Members } from '@/accounts/Members';
 import App from '@/App';
-import { peer } from '@/downloads/peer';
+import {ResourcePeer} from '@/downloads/peer';
 
 afterEach(() => {
   cleanup();
@@ -27,7 +28,10 @@ function member(access: Access = 'pending', owner = false): Member {
 }
 
 function viewer(access: Access = 'pending', owner = false): Account {
-  return { user: member(access, owner), pending: owner ? 1 : 0, refresh: vi.fn(async () => {}), signOut: vi.fn(async () => {}) };
+  return {
+    user: member(access, owner), pending: owner ? 1 : 0,
+    refresh: vi.fn(() => Effect.void), signOut: Effect.void,
+  };
 }
 
 function reply(data: unknown) {
@@ -38,7 +42,7 @@ test('registration checks password confirmation and posts only the two account f
   history.replaceState({}, '', '/register');
   const request = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
   vi.stubGlobal('fetch', request);
-  const onSuccess = vi.fn(async () => {});
+  const onSuccess = vi.fn(() => Effect.void);
   const { container } = render(<SignIn onSuccess={onSuccess} />);
   const type = (name: string, value: string) =>
     fireEvent.change(container.querySelector('[name="' + name + '"]')!, { target: { value } });
@@ -65,7 +69,8 @@ test('registration checks password confirmation and posts only the two account f
 });
 
 test('waiting account can check for a grant, change password and sign out', async () => {
-  const account = viewer();
+  const loggedOut = vi.fn();
+  const account = {...viewer(), signOut: Effect.sync(loggedOut)};
   render(
     <AccountContext.Provider value={account}>
       <Waiting />
@@ -81,7 +86,7 @@ test('waiting account can check for a grant, change password and sign out', asyn
   fireEvent.click(within(dialog).getByText('取消'));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: '退出登录' }));
-  expect(account.signOut).toHaveBeenCalledOnce();
+  await waitFor(() => expect(loggedOut).toHaveBeenCalledOnce());
 });
 
 test('administrator can grant download access without changing workspace permissions or the owner', async () => {
@@ -143,7 +148,7 @@ test.each(['view', 'download'] as const)(
   '%s can browse the library but only download grants expose save actions',
   async (access) => {
     const request = vi
-      .spyOn(peer, 'buffer')
+      .spyOn(ResourcePeer.prototype, 'buffer')
       .mockImplementation(
         async (url) =>
           new TextEncoder().encode(

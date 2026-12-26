@@ -1,34 +1,24 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { Alert, Snackbar, type AlertColor } from "@mui/material";
-type Notification = { id: number; message: string; severity: AlertColor };
-const Context = createContext<(message: string, severity?: AlertColor) => void>(
-  () => {},
-);
-export const useNotifications = () => useContext(Context);
-export function Notifications({ children }: { children: ReactNode }) {
-  const [queue, setQueue] = useState<Notification[]>([]),
-    next = useRef(0);
-  const notify = useCallback(
-    (message: string, severity: AlertColor = "info") => {
-      setQueue((items) =>
-        items.some((n) => n.message === message)
-          ? items
-          : [...items, { id: ++next.current, message, severity }].slice(-8),
-      );
-    },
-    [],
-  );
-  const current = queue[0];
-  const close = () => setQueue((items) => items.slice(1));
+import {useCallback, type ReactNode} from 'react';
+import {Alert, Snackbar} from '@mui/material';
+import {Notices, type Severity} from '../core/notices';
+import {usePlatform} from './Application';
+import {useSnapshot} from './useService';
+
+export function useNotifications() {
+  const app = usePlatform();
+  const notices = app.read(Notices);
+  return useCallback((message: string, severity?: Severity) => {
+    app.dispatch(notices.post(message, severity));
+  }, [app, notices]);
+}
+
+export function Notifications({children}: {children: ReactNode}) {
+  const app = usePlatform();
+  const notices = app.read(Notices);
+  const [current] = useSnapshot(app, notices.changes, []);
+  const close = () => { if (current) app.dispatch(notices.dismiss(current.id)); };
   return (
-    <Context.Provider value={notify}>
+    <>
       {children}
       <Snackbar
         key={current?.id}
@@ -51,6 +41,6 @@ export function Notifications({ children }: { children: ReactNode }) {
           </Alert>
         ) : undefined}
       </Snackbar>
-    </Context.Provider>
+    </>
   );
 }

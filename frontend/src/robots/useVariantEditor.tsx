@@ -1,15 +1,16 @@
 import {robotKey} from './robot-definition';
-import {resolveInterfaceDefinition} from "./robot-interfaces";
+import {canLeaveVariant, configuredRobot, createVariant as createProto, patchVariant, removeVariant, variantRules} from './editing';
 import {useLayoutEffect,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Box,Button,Chip,Menu,MenuItem,ListItemIcon,TextField,Popover,Typography,IconButton,List,ListItem,ListItemButton,ListItemText,Divider,InputAdornment} from '@mui/material';
 import {Copy,Pencil,RefreshCw,Trash2,ChevronDown,Layers,Check,MoreHorizontal,Plus,Search} from 'lucide-react';
+import {useServices} from '../ui/Application';
+import {StorageAccess} from '../core/storage';
 import {useStorageKey} from '../accounts/account';
-import {useRevision} from '../ui/useRevision';
+import {useDocument} from './useDocument';
 import {useQuery} from '../ui/useQuery';
-import {variantRepository, isVariantDraft} from './repository';
+import {variantRepository} from './repository';
 import {useCommand} from '../ui/useCommand';
-import {workspaceTask} from '../application/workspace';
-import {type Definition,type RobotVariant,type RobotVariantSpec,type DeviceModel} from '../api';
+import {type Definition,type RobotVariantSpec,type DeviceModel} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProtoCreateDialog from './ProtoCreateDialog';
 const protoRowStyle={borderRadius:'8px',pr:6,gap:1.5,minHeight:52};
@@ -19,55 +20,52 @@ function ProtoRowContent({icon,label,selected=false}:{icon:ReactNode;label:strin
   <ListItemText primary={label} slotProps={{primary:{variant:'body2',noWrap:true,sx:{fontWeight:selected?600:400}}}}/>
  </>;
 }
-export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:DeviceModel[]=[],assembling=false){
+export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],assembling=false){
  const notify=useNotifications();
+ const storage = useServices().read(StorageAccess);
  const key = robotKey(definition);
  const repository = useMemo(() => variantRepository(key), [key]);
  const selectionKey = useStorageKey(repository.selectionKey);
- const listing = useQuery(selectionKey, () => workspaceTask(repository.read));
+ const listing = useQuery(selectionKey, () => repository.read);
  const mutation = useCommand(selectionKey);
  const variants = listing.data ?? [];
  const [choice, select] = useState<{key:string; id:string}>();
  const initial = useMemo(() => {
   if (assembling) return 'assembly';
-  try { return localStorage.getItem(selectionKey) || 'default'; } catch { return 'default'; }
- }, [selectionKey, assembling]);
+  try { return storage.device().getItem(selectionKey) || 'default'; } catch { return 'default'; }
+ }, [storage, selectionKey, assembling]);
  const requested = choice?.key === selectionKey ? choice.id : initial;
  const id = listing.data && !variants.some(v => v.id === requested) ? 'default' : requested;
  const selected = variants.find(v => v.id === id), base = variants.find(v => v.id === 'default');
  const cacheKey = useStorageKey(repository.draftKey(id));
- const discard = useRef<string>();
  const [menu,setMenu]=useState<{left:number;top:number}|null>(null),[naming,setNaming]=useState<'copy'|'rename'|null>(null),[name,setName]=useState(''),[creating,setCreating]=useState(false);
  const pendingName=useRef<'copy'|'rename'|null>(null),trigger=useRef<HTMLButtonElement|null>(null),cancelName=useRef(false);
  const [anchor,setAnchor]=useState<HTMLElement|null>(null),[search,setSearch]=useState('');
  const trimmedName = name.trim(), nameTooLong = [...trimmedName].length > 64;
  useEffect(() => {
-  if (selected) try { localStorage.setItem(selectionKey, id); } catch { /* Optional. */ }
- }, [selectionKey, id, selected]);
+  if (selected) try { storage.device().setItem(selectionKey, id); } catch { /* Optional. */ }
+ }, [storage, selectionKey, id, selected]);
  useEffect(() => {
   if (listing.error) notify('PROTO 加载失败：' + listing.error, 'error');
  }, [listing.error, notify]);
 
- const edit = useRevision<RobotVariant, RobotVariantSpec>(cacheKey, selected, {
-  value: variant => variant.spec,
-  decode: raw => isVariantDraft(raw) ? {revision:raw.revision, value:raw.spec} : undefined,
-  encode: spec => ({spec}),
-  valid: spec => !!spec.name.trim(),
-  readOnly: id === 'default',
-  paused: !!naming || mutation.busy || listing.loading,
-  save: (revision, spec) => workspaceTask(repository.save(id, revision, spec)),
-  committed(saved) {
-   listing.update(values => values.map(v => v.id === saved.id ? saved : v));
-   onSaved?.();
+ const edit = useDocument({
+  key:cacheKey, query:listing, source:selected, read:repository.read, mutating:mutation.busy,
+  select:values => values.find(v => v.id === id),
+  replace:(values, saved) => values.map(v => v.id === saved.id ? saved : v),
+  failed:reason => notify('PROTO 加载失败：' + reason.message, 'error'),
+  rules:{
+   ...variantRules(key, id), paused:!!naming,
+   rejected:reason => notify('自动保存失败：' + reason.message + '，本地修改已保留', 'error'),
   },
-  rejected(error) { notify('自动保存失败：' + error + '，本地修改已保留', 'error'); },
  });
+ const draft = edit.draft ?? null, dirty = edit.dirty, syncing = edit.busy;
+ const selection = {selected, dirty, busy:syncing};
+ const canLeave = canLeaveVariant(selection);
  useLayoutEffect(() => {
-  if (discard.current !== cacheKey || listing.status === 'pending') return;
-  discard.current = undefined;
-  if (listing.status === 'success' && selected) edit.discard(selected);
- }, [cacheKey, listing.status, selected]);
- const draft = edit.draft ?? null, dirty = edit.dirty, syncing = edit.saving || mutation.busy;
+  setMenu(null); setNaming(null); setAnchor(null); setCreating(false); setSearch('');
+  pendingName.current = null;
+ }, [selectionKey]);
  const error = listing.error?.message || edit.failure?.message ||
   (edit.blocked ? '配置已更新或尚未确认，本地修改已保留。右键重新载入可放弃本地修改。' : '');
  useEffect(()=>{
@@ -79,37 +77,19 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
    notify('打开 PROTO 管理面板，添加或复制 PROTO 后即可编辑', 'info');
    return;
   }
-  edit.modify(previous => {
-   const next = {...previous, ...value};
-   if (value.motors || value.entries) {
-    const names = new Set([...Object.values(next.motors),
-     ...Object.values(next.entries ?? {}).flatMap(e => e.motor ? [e.motor.model] : [])]);
-    const frozen = [...(next.device_models ?? [])];
-    for (const name of names) {
-     const model = models.find(m => m.name === name && m.read_only === false);
-     if (model && !frozen.some(m => m.name === name)) {
-      const {read_only: _, ...definition} = model;
-      frozen.push(definition);
-     }
-    }
-    if (frozen.length) next.device_models = frozen;
-   }
-   return next;
-  });
+  if (mutation.busy || edit.reading) return;
+  edit.modify(previous => patchVariant(previous, value, models));
  }
  function choose(next: string) {
-  if (dirty || syncing) return notify('当前 PROTO 有待保存的修改', 'warning');
+  if (!canLeave) return notify('当前 PROTO 有待保存的修改', 'warning');
   select({key:selectionKey, id:next});
  }
  async function createVariant(spec: RobotVariantSpec) {
-  if (syncing || dirty) throw new Error('当前 PROTO 有待保存的修改');
-  const create = repository.save('variant-' + crypto.randomUUID(), null, spec);
-  await mutation.submit(workspaceTask(create), {
+  await mutation.submit(createProto(key, selection, spec), {
    success(saved) {
     listing.update(values => [...values, saved]);
     select({key:selectionKey, id:saved.id});
     setSearch('');
-    onSaved?.();
    },
    failure(error) { throw error; },
   });
@@ -124,27 +104,24 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
  };
  async function remove() {
   setMenu(null);
-  if (!selected || id === 'default' || syncing || dirty) return;
-  await mutation.submit(workspaceTask(repository.remove(selected)), {
+  if (!canLeave || id === 'default') return;
+  await mutation.submit(removeVariant(key, selection, cacheKey), {
    success() {
     listing.update(values => values.filter(v => v.id !== id));
     select({key:selectionKey, id:'default'});
     setNaming(null);
     setSearch('');
-    try { localStorage.removeItem(cacheKey); } catch { /* Optional. */ }
-    onSaved?.();
     notify('PROTO 已删除', 'success');
    },
    failure(error) { notify('删除 PROTO 失败：' + error, 'error'); },
   });
  }
- const removed=draft?.removed_components||[];
- const effective:Definition=resolveInterfaceDefinition({...definition,programs:draft?.programs||definition.programs,visual:selected?.visual?{...definition.visual,...selected.visual}:definition.visual,motors:definition.motors.filter(m=>!removed.includes('motor:'+m.name)).map(m=>({...m,model:draft?.motors[m.name]||m.model})),imus:definition.imus.filter(m=>!removed.includes('imu:'+m.name)),remotes:definition.remotes.filter(m=>!removed.includes('remote:'+m.name))},draft);
+ const effective = configuredRobot(definition, selected, draft);
  const startName=(mode:'copy'|'rename')=>{cancelName.current=false;setName(mode==='copy'?(draft?.name||'配置')+' 副本':draft?.name||'');setNaming(mode);};
   const nameEditor=<TextField autoFocus fullWidth size="small" label="PROTO 名称" value={name} error={nameTooLong} onChange={e=>setName(e.target.value)} onBlur={()=>void finishName()} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void finishName();}if(e.key==='Escape'){e.stopPropagation();cancelName.current=true;setNaming(null);}}}/>;
  const context=(event:React.MouseEvent,target?:string)=>{
   event.preventDefault();event.stopPropagation();
-  if(target&&target!==id){if(dirty||syncing){notify('当前 PROTO 有待保存的修改','warning');return;}choose(target);}
+  if(target&&target!==id){if(!canLeave){notify('当前 PROTO 有待保存的修改','warning');return;}choose(target);}
   const bounds=event.currentTarget.getBoundingClientRect();
   setMenu({left:event.clientX||bounds.right,top:event.clientY||bounds.bottom});
  };
@@ -179,10 +156,10 @@ export function useVariantEditor(definition:Definition,onSaved?:()=>void,models:
    <MenuItem disabled={!selected||dirty||syncing} onClick={()=>{setMenu(null);pendingName.current='copy';}}><ListItemIcon><Copy size={18}/></ListItemIcon>复制为新 PROTO</MenuItem>
    <MenuItem disabled={id==='default'||syncing} onClick={()=>{setMenu(null);pendingName.current='rename';}}><ListItemIcon><Pencil size={18}/></ListItemIcon>重命名</MenuItem>
    <MenuItem disabled={!selected||id==='default'||dirty||syncing} onClick={()=>void remove()} sx={{color:'error.main'}}><ListItemIcon sx={{color:'inherit'}}><Trash2 size={18}/></ListItemIcon>删除 PROTO</MenuItem>
-   {edit.blocked && edit.blocked !== 'conflict' && <MenuItem disabled={syncing || listing.loading}
+   {edit.canRetry && <MenuItem disabled={syncing || listing.loading}
      onClick={() => { setMenu(null); edit.retry(); }}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>重试同步</MenuItem>}
-   <MenuItem disabled={syncing} onClick={()=>{setMenu(null);discard.current = cacheKey; listing.reload();}}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>放弃本地修改并重新载入</MenuItem>
+   <MenuItem disabled={syncing} onClick={()=>{setMenu(null);edit.discardChanges();}}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>放弃本地修改并重新载入</MenuItem>
   </Menu>
  </Box>;
- return {id,reload:listing.reload,toolbar,definition:effective,spec:draft,patch,ready:!!selected&&!!draft,modelKey:robotKey(definition)+':'+id+':'+(definition.visual?.source_sha256||definition.visual?.url||''),readOnly:id==='default'||!selected,error,dirty};
+ return {id,reload:edit.reload,toolbar,definition:effective,spec:draft,patch,ready:!!selected&&!!draft,modelKey:robotKey(definition)+':'+id+':'+(definition.visual?.source_sha256||definition.visual?.url||''),readOnly:id==='default'||!selected||mutation.busy||edit.reading,error,dirty};
 }

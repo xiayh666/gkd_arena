@@ -2,6 +2,7 @@ import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import {afterTask, resolve, task, type Resource} from './preparation';
 import {observe} from './tasks';
+import type {Application} from './application';
 
 export interface Preparation {
   onReady: () => void;
@@ -9,19 +10,25 @@ export interface Preparation {
   onLoadError: (message: string) => void;
 }
 
-export type Plan<T> = (ready: Resource<void>) => {
-  content: Resource<T>;
-  ready: Resource<unknown>;
+export type Plan<T, R = never> = (ready: Resource<void>) => {
+  content: Resource<T, R>;
+  ready: Resource<unknown, R>;
 };
 
 /** Stage content first, then publish once every condition passes. The scope
  * stays alive through use, including the transition from staging to active. */
-export function activate<T>(plan: Plan<T>, events: {
+type Events<T> = {
   waiting: (callbacks: Preparation) => void;
   stage: (content: T, callbacks: Preparation) => void;
   publish: (content: T) => void;
   cancel: (message?: string) => void;
-}): () => void {
+};
+
+export function activate<T>(plan: Plan<T>, events: Events<T>) {
+  return activateIn(observe, plan, events);
+}
+
+export function activateIn<T, R>(watch: Application<R>['observe'], plan: Plan<T, R>, events: Events<T>): () => void {
   const gate = Deferred.makeUnsafe<void>();
   let phase: 'preparing' | 'active' | 'closed' = 'preparing';
   let interrupt = () => {};
@@ -50,7 +57,7 @@ export function activate<T>(plan: Plan<T>, events: {
     events.publish(content);
     yield* Effect.never;
   }));
-  interrupt = observe(program, {
+  interrupt = watch(program, {
     success: () => {},
     failure: error => cancel(error.message),
   });

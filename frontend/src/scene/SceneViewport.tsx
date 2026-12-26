@@ -1,3 +1,4 @@
+import {useServices} from '../ui/Application';
 import {DownloadGate} from '../downloads/DownloadGate';
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -41,6 +42,7 @@ export default function SceneViewport(props: Props) {
   </DownloadGate>;
 }
 function LocalScene(props: Props) {
+  const app = useServices();
   const theme = useTheme();
   const notify=useNotifications();
   const host = useRef<HTMLDivElement>(null),
@@ -76,6 +78,7 @@ function LocalScene(props: Props) {
           ready:()=>current.current.onReady?.(),
           onObjectMenu:(...args)=>current.current.onObjectMenu?.(...args),
         },
+        app.consume,
       );
       view.current = scene;
       scene.sync(
@@ -98,7 +101,7 @@ function LocalScene(props: Props) {
       scene.dispose();
       view.current = null;
     };
-  }, [props.realtime, failed, worldFailed]);
+  }, [app, props.realtime, failed, worldFailed]);
   // A WebGL failure is recoverable once the 2D fallback is mounted.
   useEffect(() => {
     if (error) current.current.onReady?.();

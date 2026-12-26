@@ -1,4 +1,5 @@
-import {downloads} from '../downloads/library';
+import {DownloadService} from '../downloads/library';
+import {useServices} from '../ui/Application';
 import {robotKey} from './robot-definition';
 import {lazy,useCallback,useEffect,useState,type ReactNode} from 'react';
 import {AppBar,Box,Button,Card,CardActionArea,Chip,Toolbar,Typography} from '@mui/material';
@@ -21,6 +22,7 @@ interface Props {
 const RobotDetails=lazy(()=>import('./RobotDetails'));
 export default function RobotWorkspace(props:Props){
  const notify=useNotifications();
+ const downloads = useServices().read(DownloadService);
  const [assembly,setAssembly]=useState<string|null>(null);
  const [created,setCreated]=useState<string|null>(null);
  const [preparedKeys,setPreparedKeys]=useState<string[]>([]);
@@ -49,7 +51,7 @@ export default function RobotWorkspace(props:Props){
   {!props.selected&&<AppBar position="fixed" elevation={0} className="app-bar" sx={{width:`calc(100% - ${props.expanded?240:80}px)`,ml:props.expanded?'240px':'80px'}}><Toolbar><Layers size={24}/><Typography variant="h6" sx={{ml:1.5,flexGrow:1}}>GKD Arena</Typography><Chip size="small" label={props.connected?'已连接':'未连接'} color={props.connected?'success':'default'}/></Toolbar></AppBar>}
   {props.navigation}
   <Box component="main" className={props.selected?undefined:'main-content'} sx={props.selected?{height:'100dvh',flex:1,minWidth:0,display:'flex',flexDirection:'column',overflow:'hidden'}:undefined}>
-   {!props.selected&&<RobotLibraryMenu onAssembly={setCreated} robots={robots} busy={props.busy} onRefresh={props.onRefresh}>{(context,newRobot)=><><Toolbar/><Box className="page-content" onContextMenu={e=>context(e,null)}>
+   {!props.selected&&<RobotLibraryMenu onAssembly={setCreated} robots={robots} busy={props.busy}>{(context,newRobot)=><><Toolbar/><Box className="page-content" onContextMenu={e=>context(e,null)}>
     <Box sx={{display:'flex',justifyContent:'flex-end',gap:1,mb:2}}><Button variant="outlined" startIcon={<Plus size={17}/>} disabled={props.busy} onClick={newRobot}>新建机器人</Button><Button variant="outlined" startIcon={<RefreshCw size={17}/>} disabled={props.busy} onClick={props.onRefresh}>刷新</Button></Box>
     <Box className="card-grid" sx={{gridTemplateColumns:'repeat(auto-fill, minmax(min(100%, 340px), 1fr))'}}>
      {robots.map(r=>{const key=robotKey(r),loading=view.opening===key;return <Card key={key} onContextMenu={e=>context(e,key)} elevation={0} sx={{border:0,position:'relative'}}>
@@ -63,7 +65,7 @@ export default function RobotWorkspace(props:Props){
     {definition&&<RobotDetails key={id} definition={definition} active={view.visible}
       assembling={!!assembly&&assembly===id} finishAssembly={()=>setAssembly(null)}
       category={props.category} onCategoryChange={props.onCategoryChange} deviceModels={props.models}
-      onBack={()=>{setAssembly(null);props.onBack();}} onProgramsSaved={props.onRefresh}
+      onBack={()=>{setAssembly(null);props.onBack();}}
       onModelReady={modelReady} onModelError={failed} onDefer={preparation?.onDefer}/>}
    </PreparedView>
   </Box>

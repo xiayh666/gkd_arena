@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,within,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,within,waitFor} from '../../fixtures/render';
 import NavigationRouteLibrary from '@/navigation/NavigationRouteLibrary';
 import type {NavigationResult} from '@/navigation/navigation-view';
 

@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
   cleanup,
-} from "@testing-library/react";
+} from "../../fixtures/render";
 import { Notifications, useNotifications } from "@/ui/notifications";
 function Trigger() {
   const notify = useNotifications();

@@ -1,15 +1,14 @@
 import {robotKey} from './robot-definition';
 import ModuleTree from "./ModuleTree";
-import {programValidation} from "./program-validation";
+import {changeProgram, programRules, validNewProgram} from './editing';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {Box,ListItemIcon,Menu,MenuItem,TextField,Typography} from '@mui/material';
 import {Plus,RefreshCw,Pencil,Trash2,Terminal,Code} from 'lucide-react';
 import {useStorageKey} from '../accounts/account';
-import {useRevision} from '../ui/useRevision';
-import {programRepository, isProgramDraft} from './repository';
+import {useDocument} from './useDocument';
+import {programRepository} from './repository';
 import {useQuery} from '../ui/useQuery';
-import {workspaceTask} from '../application/workspace';
-import {type Definition,type ProgramDocument,type ProgramSpec} from '../api';
+import {type Definition,type ProgramSpec} from '../api';
 import {useNotifications} from '../ui/notifications';
 import ProgramProperties from './ProgramProperties';
 export function useProgramEditor(definition:Definition,active:boolean,selected:string|null,onSelect:(id:string|null)=>void,onSaved?:()=>void,variantId?:string){
@@ -21,53 +20,45 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
  const repository = useMemo(() => programRepository(key, variantId), [key, variantId]);
  const cacheKey = useStorageKey(repository.draftKey);
  const [requested, setRequested] = useState('');
- const discard = useRef<string>();
  useLayoutEffect(() => {
   if (active) setRequested(cacheKey);
  }, [cacheKey, active]);
- const query = useQuery(cacheKey, () => workspaceTask(repository.read), requested === cacheKey);
- const {loading: busy, error} = query;
+ const query = useQuery(cacheKey, () => repository.read, requested === cacheKey);
+ const error = query.error;
+ const failed = (reason: Error) => notify('程序配置加载失败：' + reason.message, 'error');
  useEffect(() => {
-  if (error) notify('程序配置加载失败：' + error.message, 'error');
+  if (error) failed(error);
  }, [error, notify]);
-
- const edit = useRevision<ProgramDocument, ProgramSpec[]>(cacheKey, query.data, {
-  value: doc => doc.programs,
-  decode: raw => isProgramDraft(raw) ? {revision:raw.revision, value:raw.programs} : undefined,
-  encode: programs => ({programs}),
-  valid: programs => !programValidation(programs, definition),
-  paused: adding || !!renaming || busy,
-  delay: 500,
-  save: (revision, programs) => workspaceTask(repository.save(revision, programs)),
-  committed: onSaved,
-  rejected: error => notify('自动保存失败：' + error.message + '。本地内容已保留。', 'error'),
+ const edit = useDocument({
+  key:cacheKey, query, source:query.data, read:repository.read, select:doc => doc, replace:(_, saved) => saved, failed,
+  rules:{
+   ...programRules(key, variantId || 'default', definition),
+   paused:adding || !!renaming,
+   committed:onSaved,
+   rejected:reason => notify('自动保存失败：' + reason.message + '。本地内容已保留。', 'error'),
+  },
  });
- useLayoutEffect(() => {
-  if (discard.current !== cacheKey || query.status === 'pending') return;
-  discard.current = undefined;
-  if (query.status === 'success') edit.discard(query.data);
- }, [cacheKey, query.status, query.data]);
+ const busy = edit.reading;
  useLayoutEffect(() => {
   pendingEdit.current = null;
   setMenu(null);
   setAdding(false);
   setRenaming(null);
   setName('');
-  discard.current = undefined;
+  cancelEdit.current = false;
  }, [cacheKey]);
- const {saved, dirty, saving:syncing, blocked:syncError, change:setDraft} = edit;
+ const {saved, dirty, saving:syncing, blocked:syncError} = edit;
+ const change = (action: Parameters<typeof changeProgram>[2]) => {
+  if (saved && !busy) edit.modify(previous => changeProgram(previous, saved, action));
+ };
  const draft = edit.draft ?? [];
  const program=draft.find(p=>'program:'+p.id===selected);
- const invalidName=!/^[a-zA-Z0-9_-]{1,64}$/.test(name)||draft.some(p=>p.id===name&&p.id!==renaming);
+ const invalidName = !validNewProgram(draft, name, renaming);
  const finishEdit=()=>{
   if(cancelEdit.current){cancelEdit.current=false;return;}
   if(!name.trim()){setAdding(false);setRenaming(null);return;}
-  if(invalidName)return;
-  if(renaming){
-   setDraft(draft.map(p=>({...p,id:p.id===renaming?name:p.id,depends_on:p.depends_on.map(id=>id===renaming?name:id)})));
-  }else{
-   setDraft([...draft,{id:name,purpose:'other',execution:{kind:'native'},command:[''],interfaces:[],depends_on:[],critical:false,restart:{mode:'never'},ready_file:null,startup_timeout_ms:3000}]);
-  }
+  if (invalidName || busy || !saved) return;
+  change({type:'name', name, rename:renaming});
   onSelect('program:'+name);setAdding(false);setRenaming(null);setName('');
  };
  const context=(event:React.MouseEvent,id:string|null)=>{
@@ -93,12 +84,12 @@ export function useProgramEditor(definition:Definition,active:boolean,selected:s
    <MenuItem disabled={!saved||busy||adding||!!renaming} onClick={editAction(()=>{cancelEdit.current=false;setName('');setAdding(true);})}><ListItemIcon><Plus size={20}/></ListItemIcon>添加程序</MenuItem>
    {target&&<MenuItem disabled={busy} onClick={action(()=>onSelect('program:'+target.id))}><ListItemIcon><Pencil size={20}/></ListItemIcon>编辑属性</MenuItem>}
    {target&&!saved?.programs.some(p=>p.id===target.id)&&<MenuItem disabled={busy} onClick={editAction(()=>{cancelEdit.current=false;setName(target.id);setRenaming(target.id);})}><ListItemIcon><Pencil size={20}/></ListItemIcon>重命名</MenuItem>}
-   {target?.command===null&&!target.native_launch&&<MenuItem disabled={busy} onClick={action(()=>{setDraft(draft.map(p=>p.id===target.id?{...p,command:['']}:p));onSelect('program:'+target.id);})}><ListItemIcon><Terminal size={20}/></ListItemIcon>修改启动入口</MenuItem>}
-   {target&&<MenuItem disabled={busy} onClick={action(()=>{setDraft(draft.filter(p=>p.id!==target.id));if(selected==='program:'+target.id)onSelect(null);})} sx={{color:'error.main'}}><ListItemIcon sx={{color:'inherit'}}><Trash2 size={20}/></ListItemIcon>删除程序</MenuItem>}
-   {(syncError||error)&&<MenuItem onClick={action(()=>{if(error) query.reload(); else edit.retry();})}><ListItemIcon><RefreshCw size={20}/></ListItemIcon>重试同步</MenuItem>}
-   {(syncError||error)&&<MenuItem onClick={action(()=>{setAdding(false);setRenaming(null);discard.current=cacheKey;query.reload();})}>放弃本地更改并重新加载</MenuItem>}
+   {target?.command===null&&!target.native_launch&&<MenuItem disabled={busy} onClick={action(()=>{change({type:'customize', id:target.id});onSelect('program:'+target.id);})}><ListItemIcon><Terminal size={20}/></ListItemIcon>修改启动入口</MenuItem>}
+   {target&&<MenuItem disabled={busy} onClick={action(()=>{change({type:'remove', id:target.id});if(selected==='program:'+target.id)onSelect(null);})} sx={{color:'error.main'}}><ListItemIcon sx={{color:'inherit'}}><Trash2 size={20}/></ListItemIcon>删除程序</MenuItem>}
+   {edit.canRetry&&<MenuItem disabled={edit.busy} onClick={action(edit.retry)}><ListItemIcon><RefreshCw size={20}/></ListItemIcon>重试同步</MenuItem>}
+   {(syncError||error)&&<MenuItem disabled={edit.busy} onClick={action(()=>{setAdding(false);setRenaming(null);edit.discardChanges();})}>放弃本地更改并重新加载</MenuItem>}
   </Menu>
  </Box>;
- const properties=program?<ProgramProperties program={program} programs={draft} definition={definition} disabled={busy} onChange={p=>setDraft(draft.map(old=>old.id===p.id?p:old))} onVisit={id=>onSelect('program:'+id)}/>:null;
+ const properties=program?<ProgramProperties program={program} programs={draft} definition={definition} disabled={busy} onChange={value=>change({type:'properties', value})} onVisit={id=>onSelect('program:'+id)}/>:null;
  return {list,properties,dirty,hasDocument:!!saved};
 }

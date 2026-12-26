@@ -1,6 +1,11 @@
-import {afterEach, beforeEach, expect, test, vi} from 'vitest';
+import {afterEach, beforeEach, expect, onTestFinished, test, vi} from 'vitest';
+import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import {ResourceLink, connectionFor} from '@/downloads/connection';
+import {ResourcePeer} from '@/downloads/peer';
 import {lifetime} from '@/core/lifetime';
-import {bytes, DownloadLibrary, downloads, type Asset} from '@/downloads/library';
+import {run} from '@/core/tasks';
+import {bytes, DownloadService, downloadLayer, readBinary, type Asset, type Pack} from '@/downloads/library';
 import type {FileStore} from '@/downloads/storage';
 
 const model = {url:'/assets/robots/base.glb', size:3,
@@ -20,13 +25,22 @@ function memory(): FileStore {
   };
 }
 
+async function openLibrary(packs?: Pack[], store = memory(), transfer?: Parameters<typeof downloadLayer>[2]) {
+  const runtime = ManagedRuntime.make(Layer.provide(downloadLayer(packs, {
+    files:name => name.startsWith('arena-card-models') ? memory() : store, watch:() => undefined,
+  }, transfer), Layer.succeed(ResourceLink, connectionFor(new ResourcePeer()))));
+  onTestFinished(() => runtime.dispose());
+  return runtime.runPromise(DownloadService);
+}
+
 beforeEach(()=>{
   vi.stubGlobal('window', {location:new URL('https://arena.example/projects')});
 });
 afterEach(()=>vi.unstubAllGlobals());
 
-test('the web catalog includes only browser assets, with aliases collapsed by content', ()=>{
-  const files=downloads.packs.flatMap(pack=>pack.files);
+test('the web catalog includes only browser assets, with aliases collapsed by content', async()=>{
+  const library = await openLibrary();
+  const files=library.packs.flatMap(pack=>pack.files);
   expect(files.length).toBeGreaterThan(0);
   expect(files.every(f=>/^\/(assets|experiments)\//.test(f.url))).toBe(true);
   expect(files.some(f=>f.url.endsWith('.obj'))).toBe(false);
@@ -35,31 +49,31 @@ test('the web catalog includes only browser assets, with aliases collapsed by co
 
 test('looking up assets, reopening the app or removing a file never initiates a transfer', async()=>{
   const store=memory(), transfer=vi.fn(async()=>data());
-  const lib=new DownloadLibrary(catalog,store,transfer);
-  await lib.start();
+  const lib=await openLibrary(catalog,store,transfer);
+  await run(lib.initialize());
   const selection=lib.resolve([model.url+'?appearance=2',null,alias.url]);
   expect(selection).toHaveLength(1);
   expect(lib.resolve(['https://elsewhere.example'+model.url])).toHaveLength(0);
-  await expect(lib.read(model)).rejects.toThrow('本机缺少');
+  await expect(run(lib.readFile(model))).rejects.toThrow('本机缺少');
   expect(transfer).not.toHaveBeenCalled();
   lib.enqueue(selection);
   lib.enqueue([model,alias]);
   await vi.waitFor(()=>expect(lib.installed.has(model.sha256)).toBe(true));
-  const reopened=new DownloadLibrary(catalog,store,transfer);
-  await reopened.start();
+  const reopened=await openLibrary(catalog,store,transfer);
+  await run(reopened.initialize());
   expect(reopened.missing([model,alias,other])).toEqual([other]);
-  expect(await reopened.read(alias)).toEqual(data());
+  expect(await run(reopened.readFile(alias))).toEqual(data());
   reopened.enqueue([model]);
-  await reopened.remove([alias]);
+  await run(reopened.discard([alias]));
   expect(await store.keys()).toEqual([]);
   expect(transfer).toHaveBeenCalledTimes(1);
 });
 
 test('verified updates wait for all editors and never reuse a previous model at the same URL', async () => {
   const transfer = vi.fn(async () => data());
-  const lib = new DownloadLibrary([], memory(), transfer);
+  const lib = await openLibrary([], memory(), transfer);
   lib.accept(8, 'one', catalog);
-  await lib.start();
+  await run(lib.initialize());
   expect(lib.readyFor(8)).toBe(true);
   expect(lib.readyFor(9)).toBe(false);
   const before = lib.cacheKey(model.url);
@@ -79,9 +93,9 @@ test('verified updates wait for all editors and never reuse a previous model at 
 });
 
 test('a later manifest can cancel a staged update without replacing an active index', async () => {
-  const lib = new DownloadLibrary([], memory());
+  const lib = await openLibrary([], memory());
   lib.accept(8, 'one', catalog);
-  await lib.start();
+  await run(lib.initialize());
   const release = lifetime(lib.hold);
   lib.accept(8, 'two', []);
   lib.accept(8, 'one', catalog);
@@ -93,8 +107,8 @@ test('a bad file does not poison the local copy or block other downloads, retry 
   const store=memory();
   const transfer=vi.fn(async(file:Asset)=>file===model?data():new ArrayBuffer(0));
   transfer.mockResolvedValueOnce(new Uint8Array([1,2,3]).buffer);
-  const lib=new DownloadLibrary(catalog,store,transfer);
-  await lib.start();
+  const lib=await openLibrary(catalog,store,transfer);
+  await run(lib.initialize());
   lib.enqueue([model,other]);
   await vi.waitFor(()=>expect(lib.installed.has(other.sha256)).toBe(true));
   expect(lib.jobs.get(model.sha256)?.error).toMatch(/校验失败/);
@@ -109,8 +123,8 @@ test('canceling a batch stops queued items and aborts the in-flight transfer bef
   const transfer=vi.fn((_file:Asset,signal:AbortSignal)=>new Promise<ArrayBuffer>((_,reject)=>{
     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
   }));
-  const lib=new DownloadLibrary(catalog,store,transfer);
-  await lib.start();
+  const lib=await openLibrary(catalog,store,transfer);
+  await run(lib.initialize());
   lib.enqueue([model,other]);
   await vi.waitFor(()=>expect(transfer).toHaveBeenCalledTimes(1));
   lib.cancel([model,other]);
@@ -127,8 +141,8 @@ test('canceling after a verified transaction began still publishes a completed c
   const commit = new Promise<void>(done => {finish = done;});
   const writing = vi.fn(async (hash: string, blob: Blob) => { await commit; await put(hash, blob); });
   store.put = writing;
-  const lib = new DownloadLibrary(catalog, store, async () => data());
-  await lib.start();
+  const lib = await openLibrary(catalog, store, async () => data());
+  await run(lib.initialize());
   lib.enqueue([model]);
   await vi.waitFor(() => expect(writing).toHaveBeenCalledOnce());
   lib.cancel([model]);
@@ -140,13 +154,13 @@ test('canceling after a verified transaction began still publishes a completed c
 
 test('a slow inventory cannot overwrite a more recent commit', async () => {
   const store = memory();
-  const lib = new DownloadLibrary(catalog, store, async () => data());
-  await lib.start();
+  const lib = await openLibrary(catalog, store, async () => data());
+  await run(lib.initialize());
   let release!: () => void;
   const slow = new Promise<string[]>(done => {release = () => done([]);});
   const keys = store.keys;
   store.keys = vi.fn(keys).mockReturnValueOnce(slow);
-  const scan = lib.refresh();
+  const scan = run(lib.scan);
   lib.enqueue([model]);
   await vi.waitFor(() => expect(lib.installed.has(model.sha256)).toBe(true));
   release();
@@ -158,8 +172,8 @@ test('a slow inventory cannot overwrite a more recent commit', async () => {
 test('a rolled-back write is not marked installed',async()=>{
   const store=memory();
   store.put=async()=>{throw new DOMException('quota','QuotaExceededError');};
-  const lib=new DownloadLibrary(catalog,store,async()=>data());
-  await lib.start();
+  const lib=await openLibrary(catalog,store,async()=>data());
+  await run(lib.initialize());
   lib.enqueue([model]);
   await vi.waitFor(()=>expect(lib.jobs.get(model.sha256)?.error).toContain('空间不足'));
   expect(lib.installed.size).toBe(0);
@@ -170,9 +184,84 @@ test('a missing optional model can be read by digest through the same origin pre
   const request=vi.fn(async()=>new Response(data()));
   request.mockResolvedValueOnce(new Response(null,{status:404}));
   vi.stubGlobal('fetch',request);
-  const lib=new DownloadLibrary(catalog,store);
-  await lib.start();
+  const lib=await openLibrary(catalog,store);
+  await run(lib.initialize());
   lib.enqueue([model]);
   await vi.waitFor(()=>expect(lib.installed.size).toBe(1));
   expect(request.mock.calls.map(call=>call.at(0))).toEqual([model.url,'/api/v1/resources/objects/'+model.sha256]);
+});
+
+test('a scoped library isolates stores and cancels its queue and tab channel on release', async () => {
+  const close = vi.fn();
+  const files = vi.fn(() => memory());
+  const watch = vi.fn(() => ({close, postMessage:vi.fn()}));
+  const pending = vi.fn((_file: Asset, _signal: AbortSignal) => new Promise<ArrayBuffer>(() => {}));
+  const runtime = ManagedRuntime.make(Layer.provideMerge(
+    downloadLayer(catalog, {files, watch}, pending),
+    Layer.succeed(ResourceLink, connectionFor(new ResourcePeer())),
+  ));
+  try {
+    const library = await runtime.runPromise(DownloadService);
+    const initial = library.snapshot();
+    await runtime.runPromise(library.initialize(true, 77));
+    expect(files).toHaveBeenCalledWith('arena-preview-user-77');
+    expect(files).toHaveBeenCalledWith('arena-card-models-77');
+    expect(watch).toHaveBeenCalledWith('arena-preview-user-77', expect.any(Function));
+    const direct = vi.fn(async () => data());
+    await expect(runtime.runPromise(readBinary(model.url, value => value, direct)))
+      .rejects.toMatchObject({_tag:'LocalAssetError', reason:'missing'});
+    expect(direct).not.toHaveBeenCalled();
+    expect(pending).not.toHaveBeenCalled();
+    library.enqueue([model, other]);
+    await vi.waitFor(() => expect(pending).toHaveBeenCalledOnce());
+    expect(library.snapshot().jobs.size).toBe(2);
+    expect(initial.jobs.size).toBe(0);
+    expect(initial.enabled).toBe(false);
+  } finally {
+    await runtime.dispose();
+  }
+  expect(close).toHaveBeenCalledOnce();
+  expect(pending).toHaveBeenCalledOnce();
+  expect(pending.mock.calls[0][1].aborted).toBe(true);
+});
+
+test('late progress cannot replace a retry and batch cancellation is independent of input order', async () => {
+  const pending = vi.fn((_file: Asset, _signal: AbortSignal, _progress: (n: number) => void) =>
+    new Promise<ArrayBuffer>(() => {}));
+  const library = await openLibrary(catalog, memory(), pending);
+  await run(library.initialize());
+  library.enqueue([model, other]);
+  await vi.waitFor(() => expect(pending).toHaveBeenCalledOnce());
+  library.cancel([other, model]);
+  library.enqueue([model]);
+  await vi.waitFor(() => expect(pending).toHaveBeenCalledTimes(2));
+  expect(pending.mock.calls[1][0]).toBe(model);
+  pending.mock.calls[0][2](3);
+  expect(library.jobs.get(model.sha256)?.done).toBe(0);
+  library.cancel([model]);
+});
+
+test('a disposed library erases its snapshot and stale actions cannot reopen its files', async () => {
+  const files = memory();
+  const get = vi.spyOn(files, 'get'), remove = vi.spyOn(files, 'remove');
+  const runtime = ManagedRuntime.make(Layer.provide(downloadLayer([], {
+    files:() => files, watch:() => undefined,
+  }), Layer.succeed(ResourceLink, connectionFor(new ResourcePeer()))));
+  const library = await runtime.runPromise(DownloadService);
+  library.accept(7, 'version', catalog);
+  await runtime.runPromise(library.initialize(false, 7));
+  expect(library.readyFor(7)).toBe(true);
+  const read = library.readFile(model);
+  const discard = library.discard([model]);
+  await runtime.dispose();
+  library.accept(7, 'late', catalog);
+  library.enqueue([model]);
+  expect(library.readyFor(7)).toBe(false);
+  expect(library.packs).toEqual([]);
+  expect(library.asset(model.url)).toBeUndefined();
+  expect(library.jobs.size).toBe(0);
+  await expect(run(read)).rejects.toBeDefined();
+  await expect(run(discard)).rejects.toBeDefined();
+  expect(get).not.toHaveBeenCalled();
+  expect(remove).not.toHaveBeenCalled();
 });

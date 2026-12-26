@@ -1,5 +1,5 @@
 import * as Effect from 'effect/Effect';
-import {act, cleanup, renderHook} from '@testing-library/react';
+import {act, cleanup, renderHook} from '../../fixtures/render';
 import {afterEach, expect, test, vi} from 'vitest';
 import {useRevision} from '@/ui/useRevision';
 

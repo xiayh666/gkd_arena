@@ -40,7 +40,7 @@ export function ProgramControls({robot, run, definitions, enabled, onChange, dis
   run: RunActions;
   definitions: string[];
   enabled: string[] | null;
-  onChange: (next: string[]) => void;
+  onChange: (program:string, enabled:boolean) => void;
   disabled: boolean;
 }) {
   const available = !run.disabled && run.online && robot?.environment_running && ['running','software_running'].includes(run.scene.phase);
@@ -57,7 +57,7 @@ export function ProgramControls({robot, run, definitions, enabled, onChange, dis
           {enabled !== null && definitions.includes(id) ?
             <FormControlLabel sx={{flex:1, mr:0, overflowWrap:'anywhere'}} label={id} control={
               <Checkbox checked={enabled.includes(id)} disabled={disabled} onChange={(_, checked) =>
-                onChange(checked ? [...enabled, id] : enabled.filter(name => name !== id))}/>
+                onChange(id, checked)}/>
             }/> :
             <Typography variant="body2" sx={{flex:1, overflowWrap:'anywhere'}}>{id}</Typography>}
           {robot && program && <Stack direction="row" sx={{gap:.25}}>

@@ -6,7 +6,7 @@ import {attempt, fromPromise} from './tasks';
 // The only capability required by workspace operations. Tests provide
 // an in-memory transport without a running gateway, robot or browser.
 export class WorkspaceTransport extends Context.Service<WorkspaceTransport, {
-  readonly send: (path: string, init: RequestInit) => Promise<Response>;
+  send(path: string, init?: RequestInit): Promise<Response>;
 }>()('arena/WorkspaceTransport') {}
 
 export class RequestError extends Data.TaggedError('RequestError')<{

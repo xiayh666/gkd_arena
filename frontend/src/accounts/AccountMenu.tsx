@@ -1,7 +1,5 @@
-import {useCommand} from '../ui/useCommand';
-import {messageFor} from './repository';
-import {updatePassword} from './browserSession';
-import {fromPromise} from '../core/tasks';
+import {passwordIssues} from './actions';
+import {useAccountActions} from './useAccountActions';
 import { useState, type FormEvent } from 'react';
 import {
   Alert,
@@ -28,10 +26,8 @@ import { ChevronUp, Eye, EyeOff, KeyRound, LogOut, ShieldCheck } from 'lucide-re
 import {
   accountLabel,
   passwordHint,
-  passwordIssue,
   useAccount,
 } from './account';
-import { useNotifications } from '../ui/notifications';
 
 export function PasswordField({
   label = '密码',
@@ -91,24 +87,17 @@ export function PasswordField({
   );
 }
 
-export function PasswordDialog({ close }: { close: (changed: boolean) => void }) {
+export function PasswordDialog({close, announce = false}: {close: (changed: boolean) => void; announce?: boolean}) {
   const [current, setCurrent] = useState(''),
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState('');
-  const [error, setError] = useState(''),
-    [checked, setChecked] = useState(false);
   const account = useAccount();
-  const issue = passwordIssue(password) || (password === current ? '新密码应与当前密码不同' : '');
-  const {busy, submit: change} = useCommand();
-  async function submit(event: FormEvent) {
+  const {busy, error, checked, changePassword} = useAccountActions();
+  const form = {current, password, confirm};
+  const issues = passwordIssues(form);
+  function submit(event: FormEvent) {
     event.preventDefault();
-    setChecked(true);
-    setError('');
-    if (!current || issue || password !== confirm || busy) return;
-    await change(updatePassword(current, password), {
-      success: () => close(true),
-      failure: error => setError(messageFor(error)),
-    });
+    changePassword(form, announce, () => close(true));
   }
   return (
     <Dialog
@@ -136,20 +125,23 @@ export function PasswordDialog({ close }: { close: (changed: boolean) => void })
               autoFocus
               value={current}
               onChange={setCurrent}
-              error={checked && !current ? '请填写当前密码' : ''}
+              disabled={busy}
+              error={checked ? issues.current : ''}
             />
             <PasswordField
               label="新密码"
               value={password}
               onChange={setPassword}
-              error={checked ? issue : ''}
+              disabled={busy}
+              error={checked ? issues.password : ''}
               hint={passwordHint}
             />
             <PasswordField
               label="确认密码"
               value={confirm}
               onChange={setConfirm}
-              error={checked && password !== confirm ? '两次密码输入不一致' : ''}
+              disabled={busy}
+              error={checked ? issues.confirm : ''}
             />
           </Stack>
         </DialogContent>
@@ -168,10 +160,9 @@ export function PasswordDialog({ close }: { close: (changed: boolean) => void })
 
 export function AccountMenu({ expanded = true }: { expanded?: boolean }) {
   const account = useAccount();
-  const notify = useNotifications();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [changing, setChanging] = useState(false);
-  const {busy: leaving, submit: logout} = useCommand();
+  const {busy: leaving, signOut:logout} = useAccountActions();
   if (!account) return null;
   const { user, signOut } = account;
   const label = '账号菜单，' + user.username;
@@ -257,11 +248,7 @@ export function AccountMenu({ expanded = true }: { expanded?: boolean }) {
         <MenuItem
           onClick={() => {
             setAnchor(null);
-            void logout(fromPromise(async () => signOut()), {
-              failure(error) {
-                notify(messageFor(error), 'error');
-              },
-            });
+            logout(signOut, true);
           }}
         >
           <ListItemIcon>
@@ -271,12 +258,7 @@ export function AccountMenu({ expanded = true }: { expanded?: boolean }) {
         </MenuItem>
       </Menu>
       {changing && (
-        <PasswordDialog
-          close={(changed) => {
-            setChanging(false);
-            if (changed) notify('密码已更新，其他设备已退出登录', 'success');
-          }}
-        />
+        <PasswordDialog announce close={() => setChanging(false)} />
       )}
     </>
   );

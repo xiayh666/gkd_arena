@@ -1,11 +1,8 @@
-import {missionClient, missionIdentity} from './mission';
-import {useCommand} from '../ui/useCommand';
+import {canStartMission} from './planner';
 import type {SimResponse} from '../simulation/runtime';
-import {workspaceResponse} from '../downloads/workspace';
 import {useEffect,useState} from 'react';
 import {ToggleButton,ToggleButtonGroup,Accordion,AccordionDetails,AccordionSummary,Box,Button,Chip,Divider,FormControlLabel,IconButton,InputAdornment,LinearProgress,Stack,Switch,Tab,Tabs,TextField,Tooltip,Typography} from '@mui/material';
 import {Activity,ChevronDown,MapPin,Play,RefreshCw,RotateCcw,Route,SlidersHorizontal,Square,Trash2,Undo2} from 'lucide-react';
-import {useNotifications} from '../ui/notifications';
 import type {NavigationResult} from './navigation-view';
 import {mppiGroups,type MppiConfig} from './navigation-tuning';
 import {useNavigationTuning} from './useNavigationTuning';
@@ -13,7 +10,7 @@ import {navigationStates as states,navigationReasons as reasons,astarStates} fro
 import NavigationRouteLibrary from './NavigationRouteLibrary';
 
 export default function NavigationRouteControls({robot,value,route,setRoute,editing,setEditing,storageKey='navigation',onPreviewConfig,response,paused=false}:{response?:SimResponse;paused?:boolean;robot:string;value:NavigationResult|null;route:[number,number][];setRoute:(route:[number,number][])=>void;editing:boolean;setEditing:(value:boolean)=>void;storageKey?:string;onPreviewConfig?:(config:MppiConfig)=>void}){
- const notify=useNotifications(),[tab,setTab]=useState('route');
+ const [tab,setTab]=useState('route');
  const snapshot=value?.available?value.snapshot:null,plan=snapshot?.planning;
  const sac=plan?.sampling==='sac_mecanum_pretrained';
  const [chosen,setController]=useState('mppi');
@@ -22,26 +19,11 @@ export default function NavigationRouteControls({robot,value,route,setRoute,edit
  const algorithm=sac?'SAC':astar?'A*':'MPPI';
  const groups=sac?mppiGroups.map(group=>({...group,fields:group.fields.filter(field=>['max_speed','acceleration','radius','tolerance','corridor'].includes(field.key))})).filter(group=>group.fields.length)
    :astar?mppiGroups.map(group=>({...group,fields:group.fields.filter(field=>!['samples','temperature','noise','noise_correlation_s','noise_forward_scale','noise_lateral_scale','smoothness_weight','path_weight','goal_weight'].includes(field.key))})).filter(group=>group.fields.length):mppiGroups;
- const tuning=useNavigationTuning(robot,value,storageKey,response),[accepted,setAccepted]=useState(false);
+ const tuning=useNavigationTuning(robot,value,storageKey,response,paused);
+ const {submitting:busy, accepted} = tuning;
  useEffect(()=>{onPreviewConfig?.(tuning.config);},[onPreviewConfig,tuning.config.radius,tuning.config.margin,tuning.config.obstacle_weight]);
- useEffect(()=>{setAccepted(false);},[robot,value?.runtime_generation,snapshot?.source_epoch,snapshot?.resets]);
- const {busy, submit: send} = useCommand(robot + ':' + missionIdentity(value));
- async function submit(enabled:boolean){
-  if(!snapshot?.generation||!value?.runtime_generation)return;
-  if(enabled&&Object.keys(tuning.errors).length){setTab('mppi');notify('请修正参数后再开始导航','warning');return;}
-  const request = missionClient(response ?? workspaceResponse, robot)(value, {
-   enabled, route, config: tuning.config, ...(response ? {controller} : {}),
-  });
-  await send(request, {
-   success(reply) {
-    setAccepted(enabled);
-    setEditing(false);
-    if (enabled) tuning.markStarted(reply);
-    notify(enabled ? '导航已启动并申请接管' : '导航已取消并释放接管', 'success');
-   },
-   failure: error => notify(error.message || '任务请求失败', 'error'),
-  });
- }
+ const submit = (enabled:boolean) => tuning.command(enabled, route, controller,
+   () => setEditing(false), () => setTab('mppi'));
  const metrics=[['剩余距离',plan?.remaining_distance==null?'—':`${plan.remaining_distance.toFixed(2)} m`],['计算耗时',plan?.compute_ms==null?'—':`${plan.compute_ms.toFixed(1)} ms`],['指令速度',plan?.command_world?`${Math.hypot(...plan.command_world.slice(0,2)).toFixed(2)} m/s`:'—'],['安全样本',plan?.valid_samples==null?'尚未采样':`${plan.valid_samples}（共 ${plan.total_samples}）`]];
  const ess=plan?.effective_samples,total=plan?.total_samples,essRatio=ess!=null&&total?Math.min(100,100*ess/total):null;
  const point=(p?:[number,number]|null)=>p?`${p[0].toFixed(2)}, ${p[1].toFixed(2)}`:'—';
@@ -58,7 +40,7 @@ export default function NavigationRouteControls({robot,value,route,setRoute,edit
       :snapshot?.localization_ready===false?<Typography variant="caption" color="text.secondary">正在等待雷达定位稳定…</Typography>:null}
    </Stack>}
    <Stack direction="row" spacing={1}>
-    <Button variant="contained" disableElevation startIcon={<Play size={16}/>} disabled={busy||paused||!!snapshot?.planner_error||snapshot?.planner_ready===false||snapshot?.localization_ready===false||snapshot?.state!=='tracking'||!snapshot?.support_grid||route.length<2} onClick={()=>void submit(true)} sx={{flex:1}}>开始导航</Button>
+    <Button variant="contained" disableElevation startIcon={<Play size={16}/>} disabled={busy||!canStartMission(value,route,paused)} onClick={()=>void submit(true)} sx={{flex:1}}>开始导航</Button>
     <Tooltip title="取消当前导航任务并释放导航接管"><span><IconButton aria-label="停止导航" disabled={busy||!snapshot||(!accepted&&(!plan||plan.state==='idle'))} onClick={()=>void submit(false)} sx={{border:1,borderColor:'divider',borderRadius:2}}><Square size={18}/></IconButton></span></Tooltip>
    </Stack>
    <Stack direction="row" spacing={1}><Chip size="small" variant="outlined" label={sac&&plan?.state==='following_route'?'前往目标':states[plan?.state??'idle']??'等待规划数据'} color={plan?.state==='reached'?'success':plan?.state==='blocked'?'warning':'default'}/>{sac&&<Chip size="small" color="primary" variant="outlined" label="SAC 策略"/>}</Stack>
@@ -94,7 +76,7 @@ export default function NavigationRouteControls({robot,value,route,setRoute,edit
    </Stack>}
    {tab==='mppi'&&<Box>
     <Stack spacing={1} sx={{p:2,pb:1}}>
-     <Stack direction="row" sx={{alignItems:'center',justifyContent:'space-between'}}><Chip size="small" variant="outlined" label={tuning.state} color={tuning.state==='已生效'?'success':tuning.state==='应用失败'||tuning.state==='参数有误'?'error':'default'}/><Box><Tooltip title="读取运行参数"><span><IconButton size="small" aria-label="读取运行参数" disabled={!plan?.config||tuning.busy} onClick={tuning.readRunning}><RefreshCw size={17}/></IconButton></span></Tooltip><Tooltip title="恢复默认参数"><IconButton size="small" aria-label="恢复默认参数" onClick={tuning.reset}><RotateCcw size={17}/></IconButton></Tooltip></Box></Stack>
+     <Stack direction="row" sx={{alignItems:'center',justifyContent:'space-between'}}><Chip size="small" variant="outlined" label={tuning.state} color={tuning.state==='已生效'?'success':tuning.state==='应用失败'||tuning.state==='参数有误'?'error':'default'}/><Box><Tooltip title="读取运行参数"><span><IconButton size="small" aria-label="读取运行参数" disabled={!plan?.config||tuning.busy||busy} onClick={tuning.readRunning}><RefreshCw size={17}/></IconButton></span></Tooltip><Tooltip title="恢复默认参数"><IconButton size="small" aria-label="恢复默认参数" onClick={tuning.reset}><RotateCcw size={17}/></IconButton></Tooltip></Box></Stack>
      <Typography variant="caption" color="text.secondary">运行中修改后自动应用，停止时用于下次导航。</Typography>
      {sac?<Tooltip title="开启时约束机器人中心与预测轨迹在给定路线两侧的走廊内"><FormControlLabel sx={{mx:0,justifyContent:'space-between'}} labelPlacement="start" label={<Typography variant="body2">限制路线走廊</Typography>} control={<Switch checked={tuning.config.corridor_enabled} onChange={(_,checked)=>tuning.change('corridor_enabled',String(checked))} slotProps={{input:{'aria-label':'限制路线走廊'}}}/>}/></Tooltip>:<Typography variant="caption" color="text.secondary">{astar?'根据栅格代价和车体足迹寻找通行路径。':'路线范围为软偏好，允许绕障和偏离后返回。'}</Typography>}
      {!sac&&<Tooltip title="开启后足迹重叠时立即停止；关闭时尝试安全低速脱离"><FormControlLabel sx={{mx:0,justifyContent:'space-between'}} labelPlacement="start" label={<Typography variant="body2">调试模式：重叠时停止</Typography>} control={<Switch checked={tuning.config.debug_overlap_stop} onChange={(_,checked)=>tuning.change('debug_overlap_stop',String(checked))} slotProps={{input:{'aria-label':'调试模式：重叠时停止'}}}/>}/></Tooltip>}

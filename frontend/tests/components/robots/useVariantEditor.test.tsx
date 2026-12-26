@@ -1,12 +1,12 @@
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '../../fixtures/render';
 import {useVariantEditor} from '@/robots/useVariantEditor';
 import {Notifications} from '@/ui/notifications';
 import type {Definition,RobotVariant} from '@/api';
 const definition={definition_id:'fixture',version:'1',motors:[],programs:[],imus:[],remotes:[],can_buses:[],serial_ports:[]} as unknown as Definition;
 const base:RobotVariant={id:'default',revision:'base',prototype:'Base.proto',visual:null,spec:{name:'默认配置',colors:{chassis:'#111111'},motors:{drive:'DJI_M3508'}}};
 const custom:RobotVariant={...base,id:'custom',revision:'r1',prototype:'Custom.proto',spec:{...base.spec,name:'自定义'}};
-function Harness(){const editor=useVariantEditor(definition);return <>{editor.toolbar}<input aria-label="颜色测试" value={editor.spec?.colors.chassis||''} onChange={e=>editor.patch({colors:{chassis:e.target.value}})}/></>}
+function Harness(){const editor=useVariantEditor(definition);return <>{editor.toolbar}<button onClick={editor.reload}>刷新程序</button><input aria-label="颜色测试" value={editor.spec?.colors.chassis||''} onChange={e=>editor.patch({colors:{chassis:e.target.value}})}/></>}
 beforeEach(()=>{const data=new Map<string,string>();Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>{data.set(key,value);},removeItem:(key:string)=>data.delete(key)}});});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 async function selectCustom(){await waitFor(()=>expect(screen.getByLabelText('PROTO')).toBeEnabled());fireEvent.click(screen.getByLabelText('PROTO'));fireEvent.click(await screen.findByRole('button',{name:'自定义'}));fireEvent.keyDown(screen.getByRole('dialog',{name:'PROTO 管理'}),{key:'Escape'});await waitFor(()=>expect(screen.queryByRole('dialog',{name:'PROTO 管理'})).not.toBeInTheDocument());}
@@ -176,6 +176,41 @@ test('freezes custom device parameters when selecting a model',async()=>{
  const model={name:'CustomDrive',protocol:'dji_grouped',command_mode:'torque',command_limit:1234,reduction:42,torque_nm_at_limit:6,parameter_source:'fixture',parameters:{encoder_counts:8192},read_only:false};
  let saved=custom;
  vi.spyOn(globalThis,'fetch').mockImplementation(async(_,options)=>{if(options?.method==='PUT'){saved={...custom,revision:'r2',spec:JSON.parse(String(options.body)).spec};return new Response(JSON.stringify(saved));}return new Response(JSON.stringify([base,saved]));});
- function ModelHarness(){const editor=useVariantEditor(definition,undefined,[model]);return <>{editor.toolbar}<button onClick={()=>editor.patch({motors:{drive:'CustomDrive'}})}>选择型号</button></>;}
+ function ModelHarness(){const editor=useVariantEditor(definition,[model]);return <>{editor.toolbar}<button onClick={()=>editor.patch({motors:{drive:'CustomDrive'}})}>选择型号</button></>;}
  render(<Notifications><ModelHarness/></Notifications>);await selectCustom();fireEvent.click(screen.getByRole('button',{name:'选择型号'}));await waitFor(()=>expect(saved.spec.device_models?.[0]).toMatchObject({name:'CustomDrive',reduction:42}),{timeout:3000});expect(saved.spec.device_models?.[0]).not.toHaveProperty('read_only');
+});
+
+
+test('program refresh waits for the outstanding PROTO save and keeps the server revision', async () => {
+  let latest = custom;
+  let finish!: () => void;
+  const saved = new Promise<void>(resolve => { finish = resolve; });
+  const writes: string[] = [];
+  let reads = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) => {
+    if (options?.method !== 'PUT') {
+      reads++;
+      return Response.json([base, latest]);
+    }
+    const body = JSON.parse(String(options.body));
+    writes.push(body.revision);
+    await saved;
+    latest = {...latest, spec:body.spec, revision:'r' + (writes.length + 1)};
+    return Response.json(latest);
+  });
+  render(<Notifications><Harness/></Notifications>);
+  await selectCustom();
+  const color = screen.getByLabelText('颜色测试');
+  fireEvent.change(color, {target:{value:'#abcdef'}});
+  await waitFor(() => expect(writes).toEqual(['r1']), {timeout:3000});
+  const initial = reads;
+  fireEvent.click(screen.getByText('刷新程序'));
+  expect(reads).toBe(initial);
+  expect(color).toHaveValue('#abcdef');
+  finish();
+  await waitFor(() => expect(reads).toBe(initial + 1));
+  await waitFor(() => expect(screen.queryByText('正在保存')).not.toBeInTheDocument());
+  expect(color).toHaveValue('#abcdef');
+  fireEvent.change(color, {target:{value:'#fedcba'}});
+  await waitFor(() => expect(writes).toEqual(['r1', 'r2']), {timeout:3000});
 });

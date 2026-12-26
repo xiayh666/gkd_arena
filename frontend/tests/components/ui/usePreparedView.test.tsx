@@ -1,5 +1,5 @@
 import {StrictMode} from 'react';
-import {act, cleanup, renderHook, waitFor} from '@testing-library/react';
+import {act, cleanup, renderHook, waitFor} from '../../fixtures/render';
 import {afterEach, expect, test, vi} from 'vitest';
 import {after, resource, when} from '@/core/preparation';
 import {usePreparedView} from '@/ui/usePreparedView';
@@ -54,4 +54,20 @@ test('leaving a workspace cancels pending work and ignores late results', async 
   await act(async () => { callbacks.onReady(); callbacks.onLoadError('late'); });
   expect(onOpen).not.toHaveBeenCalled();
   expect(onError).not.toHaveBeenCalled();
+});
+
+test('a stale directory click never disposes a new direct-link preparation', async () => {
+  const onOpen = vi.fn();
+  const {result, rerender} = renderHook(({selected}:{selected:string|null}) => usePreparedView({
+    selected, onOpen, onError:vi.fn(), onBack:vi.fn(),
+    plan:(id, ready) => ({content:resource(() => id), ready}),
+  }), {initialProps:{selected:null as string|null}});
+  const earlier = result.current.open;
+  rerender({selected:'current'});
+  await waitFor(() => expect(result.current.content).toBe('current'));
+  act(() => earlier('another'));
+  await act(async () => { result.current.preparation!.onReady(); });
+  expect(result.current.visible).toBe(true);
+  expect(result.current.content).toBe('current');
+  expect(onOpen).not.toHaveBeenCalled();
 });

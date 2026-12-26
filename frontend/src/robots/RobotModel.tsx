@@ -1,10 +1,7 @@
 import * as Effect from 'effect/Effect';
-import {consume, fromPromise} from '../core/tasks';
-import {SharedReads} from '../core/files';
-import {resourceTask} from '../downloads/resources';
+import {useServices} from '../ui/Application';
 import {useThumbnail} from '../downloads/thumbnail';
-import {binaryTask, downloads} from '../downloads/library';
-import {sceneModel} from '../downloads/loadModel';
+import {sceneModel, modelOutlines} from '../downloads/loadModel';
 import {displayMaterial,updateRobotColors} from "./robot-materials";
 import {createRobotSelectionOutline} from "./robot-selection-outline";
 import {Box as HeadIcon,Palette,Cpu,Radio,Camera,Video,Radar} from "lucide-react";
@@ -23,28 +20,6 @@ import {
   type Point,
 } from "../models/label-layout";
 import { visibleAnchors } from "../models/visible-anchors";
-type Edges = {
-  data: ArrayBuffer;
-  manifest: Record<string, { offset: number; count: number }>;
-};
-const edgeCache = new SharedReads<string, Edges>('success');
-
-function loadEdges(url: string) {
-  const base = url.split(/[?#]/)[0].replace(/\.glb$/, "-edges");
-  if (downloads.asset(url) && !downloads.asset(base + ".bin")) return Effect.succeed(null);
-  const data = binaryTask(base + ".bin", bytes => bytes, async signal => {
-    const response = await fetch(base + ".bin", {signal});
-    if (!response.ok) throw Error("edges");
-    return response.arrayBuffer();
-  });
-  const manifest = Effect.flatMap(resourceTask(base + ".json"), response =>
-    response.ok ? fromPromise<Edges['manifest']>(() => response.json()) : Effect.fail(Error("edges")));
-  // Missing optional outlines should not prevent the model from appearing.
-  const key = downloads.cacheKey(base + ".bin") + downloads.cacheKey(base + ".json");
-  return edgeCache.read(key, Effect.all({data, manifest}, {concurrency: 'unbounded'}))
-    .pipe(Effect.catch(() => Effect.succeed(null)));
-}
-
 function partOf(mesh:T.Mesh):string {return mesh.name;}
 export interface ModelMarker {
   id: string;
@@ -72,6 +47,7 @@ interface Props {
   onMeshParts?: (groups:Record<string,string[]>,colors:Record<string,string>)=>void;
 }
 export default function RobotModel(props: Props) {
+  const app = useServices();
   const poster=useThumbnail(props.visual);
   const host = useRef<HTMLDivElement>(null),
     current = useRef(props),
@@ -406,9 +382,9 @@ export default function RobotModel(props: Props) {
     setLoading(true);
     setError("");
     const inputs = Effect.all([
-      sceneModel(props.visual.url), loadEdges(props.visual.url),
+      sceneModel(props.visual.url), modelOutlines(props.visual.url),
     ], {concurrency: 'unbounded'});
-    const cancel = consume(inputs, ([source, edges]) => {
+    const cancel = app.consume(inputs, ([source, edges]) => {
         root = source.clone(true);
         const groups:Record<string,string[]>={};
         const sourceColors:Record<string,string>={};
@@ -501,7 +477,7 @@ export default function RobotModel(props: Props) {
       renderer.dispose();
       canvas.remove();
     };
-  }, [props.modelKey||props.visual?.url]);
+  }, [app, props.modelKey||props.visual?.url]);
   useEffect(() => {
     const canvas=host.current?.querySelector('canvas');
     if(canvas){canvas.dataset.modelSource=props.visual?.url||'';canvas.dataset.modelRevision=props.visual?.model_revision||'';canvas.dataset.selectedParts=JSON.stringify(props.selectedParts||[]);canvas.dataset.editingParts=String(!!props.editingParts);canvas.style.cursor=props.editingParts?'crosshair':'grab';}

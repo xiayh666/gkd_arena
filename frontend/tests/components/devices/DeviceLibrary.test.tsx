@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '../../fixtures/render';
 import {useEffect} from 'react';
 import DeviceLibrary,{type DeviceModelEntry} from '@/devices/DeviceLibrary';
 import {Notifications} from '@/ui/notifications';
@@ -8,7 +8,7 @@ import rawSchemas from '../../../../crates/arena-devices/src/profile_schema.json
 import builtins from '../../../../crates/arena-devices/src/models.json';
 vi.mock('@/devices/DeviceModelViewport',()=>({default:(props:any)=>{useEffect(()=>props.onReady(),[props.onReady]);return <canvas data-ready="true" data-testid="device-renderer"/>;}}));
 const model:DeviceModel={...builtins[0],name:'Builtin',product_key:'dji-m3508'};
-let records:DeviceModelEntry[],writes:number,conflict=false;const select=vi.fn(),changed=vi.fn();
+let records:DeviceModelEntry[],writes:number,conflict=false;const select=vi.fn();
 beforeEach(()=>{const data=new Map<string,string>();Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>data.set(key,value),removeItem:(key:string)=>data.delete(key)}});records=[{definition:model,revision:'r1',read_only:true},{definition:{...model,name:'Custom'},revision:'r1',read_only:false}];writes=0;conflict=false;
  vi.spyOn(globalThis,'fetch').mockImplementation(async(url,options)=>{
   const path=String(url);
@@ -19,8 +19,8 @@ beforeEach(()=>{const data=new Map<string,string>();Object.defineProperty(window
   return new Response(JSON.stringify({models:records}));
  });
 });
-afterEach(()=>{cleanup();vi.restoreAllMocks();select.mockReset();changed.mockReset();});
-function element(selected:string|null){return <Notifications><DeviceLibrary models={records.map(e=>e.definition)} selected={selected} onSelect={select} onModelsChanged={changed}/></Notifications>;}
+afterEach(()=>{cleanup();vi.restoreAllMocks();select.mockReset();});
+function element(selected:string|null){return <Notifications><DeviceLibrary models={records.map(e=>e.definition)} selected={selected} onSelect={select}/></Notifications>;}
 const setup=(selected:string|null)=>render(element(selected));
 test('a model without a 3D resource opens from its data without creating a renderer', async () => {
  const entry = records[1];

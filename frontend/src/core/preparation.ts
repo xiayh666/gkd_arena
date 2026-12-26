@@ -3,27 +3,34 @@ import * as Deferred from 'effect/Deferred';
 import type * as Scope from 'effect/Scope';
 import {asError, attempt, fromPromise, run} from './tasks';
 
-type Step<T> = Effect.Effect<T, Error, Scope.Scope>;
+type Step<T, R = never> = Effect.Effect<T, Error, R | Scope.Scope>;
 
 /** A plan is inert. Resources may hold leases until the caller closes its scope. */
-export interface Resource<T> {
-  readonly dependencies: readonly Resource<unknown>[];
-  readonly evaluate: (...inputs: unknown[]) => Step<T>;
+export interface Resource<T, R = never> {
+  readonly dependencies: readonly Resource<unknown, R>[];
+  readonly evaluate: (...inputs: unknown[]) => Step<T, R>;
 }
 
-export function task<T>(effect: Step<T>): Resource<T> {
+export function task<T, R = never>(effect: Step<T, R>): Resource<T, Exclude<R, Scope.Scope>>;
+export function task<T, R>(effect: Step<T, R>): Resource<T, R> {
   return {dependencies: [], evaluate: () => effect};
 }
 
-type Inputs<Steps extends readonly Resource<unknown>[]> = {
-  -readonly [K in keyof Steps]: Steps[K] extends Resource<infer Value> ? Value : never;
+type Nodes = readonly Resource<unknown, unknown>[];
+type Requirements<Steps extends Nodes> = Steps[number] extends Resource<unknown, infer R> ? R : never;
+type Inputs<Steps extends Nodes> = {
+  -readonly [K in keyof Steps]: Steps[K] extends Resource<infer Value, unknown> ? Value : never;
 };
 
-export function afterTask<const Steps extends readonly Resource<unknown>[], Output>(
+export function afterTask<const Steps extends Nodes, Output, R = never>(
   dependencies: Steps,
-  build: (...inputs: Inputs<Steps>) => Step<Output>,
-): Resource<Output> {
-  return {dependencies, evaluate: (...inputs) => build(...inputs as Inputs<Steps>)};
+  build: (...inputs: Inputs<Steps>) => Step<Output, R>,
+): Resource<Output, Requirements<Steps> | Exclude<R, Scope.Scope>>;
+export function afterTask<const Steps extends Nodes, Output, R>(
+  dependencies: Steps,
+  build: (...inputs: Inputs<Steps>) => Step<Output, R>,
+): Resource<Output, Requirements<Steps> | R> {
+  return {dependencies: dependencies as readonly Resource<unknown, Requirements<Steps>>[], evaluate: (...inputs) => build(...inputs as Inputs<Steps>)};
 }
 
 // At a browser boundary the signal belongs to the entire use of the resource,
@@ -42,10 +49,10 @@ export function resource<T>(load: (signal: AbortSignal) => T | Promise<T>): Reso
   return task(browserTask(load));
 }
 
-export function after<const Steps extends readonly Resource<unknown>[], Output>(
+export function after<const Steps extends Nodes, Output>(
   dependencies: Steps,
   load: (signal: AbortSignal, ...inputs: Inputs<Steps>) => Output | Promise<Output>,
-): Resource<Output> {
+): Resource<Output, Requirements<Steps>> {
   return afterTask(dependencies, (...inputs) => browserTask(signal => load(signal, ...inputs)));
 }
 
@@ -70,10 +77,10 @@ export function when(check: () => boolean, subscribe: (changed: () => void) => (
 }
 
 /** Validate the entire reachable graph before starting any side effects. */
-function order(target: Resource<unknown>) {
-  const visiting = new Set<Resource<unknown>>();
-  const sorted = new Set<Resource<unknown>>();
-  function visit(node: Resource<unknown>) {
+function order<R>(target: Resource<unknown, R>) {
+  const visiting = new Set<Resource<unknown, R>>();
+  const sorted = new Set<Resource<unknown, R>>();
+  function visit(node: Resource<unknown, R>) {
     if (visiting.has(node)) throw Error('准备任务存在循环依赖');
     if (sorted.has(node)) return;
     visiting.add(node);
@@ -86,10 +93,10 @@ function order(target: Resource<unknown>) {
 }
 
 /** One cache per execution, parallel dependencies, structured interruption. */
-export function resolve<T>(target: Resource<T>): Step<T> {
+export function resolve<T, R>(target: Resource<T, R>): Step<T, R> {
   return Effect.gen(function*() {
     const nodes = yield* attempt(() => order(target));
-    const steps = new Map<Resource<unknown>, Step<unknown>>();
+    const steps = new Map<Resource<unknown, R>, Step<unknown, R>>();
     for (const node of nodes) {
       const inputs = node.dependencies.map(dep => steps.get(dep)!);
       const step = Effect.flatMap(
@@ -98,7 +105,7 @@ export function resolve<T>(target: Resource<T>): Step<T> {
       );
       steps.set(node, yield* Effect.cached(step));
     }
-    return yield* (steps.get(target)! as Step<T>);
+    return yield* (steps.get(target)! as Step<T, R>);
   });
 }
 

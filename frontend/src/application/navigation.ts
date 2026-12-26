@@ -1,0 +1,57 @@
+import * as Context from 'effect/Context';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import type {Member} from '../accounts/identity';
+import {subscribe} from '../core/lifetime';
+import {robotKey} from '../robots/robot-definition';
+import type {Snapshot} from './workbench';
+
+export const sections = ['projects', 'robots', 'devices'] as const;
+export type Section = typeof sections[number];
+export type Page = Section | 'resources' | 'users';
+
+// UI access is derived from the same policy for menus, links and redirects.
+// Server-side authorization remains authoritative for each request.
+export function routesFor(user?: Pick<Member, 'access' | 'owner' | 'disabled'>) {
+  const admitted = !user || (!user.disabled && user.access !== 'pending');
+  const workspace = admitted && (!user || user.access === 'workspace');
+  const users = admitted && !!user?.owner;
+  const pages: Page[] = workspace ? [...sections] : [];
+  if (users) pages.push('users');
+  if (admitted) pages.push('resources');
+  return {workspace, users, pages, home:workspace ? '/projects' : admitted ? '/resources' : '/login'};
+}
+
+export function missingSelection(directory: Snapshot['directory'], page: Section, selected: string | null) {
+  if (!selected || !directory) return false;
+  switch (page) {
+    case 'projects': return directory.project.id !== selected && !directory.projects.some(p => p.id === selected);
+    case 'robots': return !directory.catalog.robots.some(robot => robotKey(robot) === selected);
+    case 'devices': return !directory.catalog.device_models.some(model => model.name === selected);
+  }
+}
+
+type Guard = () => string | undefined;
+
+const makeNavigation = Effect.sync(() => {
+  const guards = new Set<Guard>();
+  // Registration and the guarded service have the same scope. Each guard
+  // inspects live state at the instant the router wants to leave, including
+  // between a command being accepted and the next render.
+  const guard = (reason: Guard) => subscribe(() => {
+    const check = () => reason();
+    guards.add(check);
+    return () => { guards.delete(check); };
+  });
+  function blocked(from: string, to: string) {
+    if (from === to) return;
+    for (const check of guards) {
+      const reason = check();
+      if (reason) return reason;
+    }
+  }
+  return {guard, blocked};
+});
+
+export class Navigation extends Context.Service<Navigation, Effect.Success<typeof makeNavigation>>()('arena/Navigation') {}
+export const navigationLayer = Layer.effect(Navigation, makeNavigation);

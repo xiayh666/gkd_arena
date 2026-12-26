@@ -5,7 +5,7 @@ import {deviceModel} from '../application/contracts';
 import {contract, list} from '../core/contract';
 import {exchange} from '../core/http';
 import {fromPromise} from '../core/tasks';
-import {resourceTask} from '../downloads/resources';
+import {requestResource} from '../downloads/resources';
 
 const id = S.NonEmptyString;
 const names = list(S.String);
@@ -103,16 +103,17 @@ export function programRepository(key: string, variantId?: string) {
 export function variantRepository(key: string) {
   const root = definitionPath(key) + '/variants';
   const path = (id: string) => root + '/' + encodeURIComponent(id);
+  const readOnly = () => Effect.fail(Error('默认配置只读。'));
   return {
     draftKey: (id: string) => root + '/' + id,
     selectionKey: root + '.selected',
     read: Effect.flatMap(exchange(root), variantsResponse),
     save: (id: string, revision: string | null, spec: RobotVariantSpec) =>
-      exchange(path(id), 'PUT', {body: {revision, spec}}).pipe(
+      id === 'default' ? readOnly() : exchange(path(id), 'PUT', {body: {revision, spec}}).pipe(
         Effect.flatMap(variantResponse),
         Effect.filterOrFail(saved => saved.id === id, () => Error('装配保存标识不一致，请重新加载。')),
       ),
-    remove: ({id, revision}: RobotVariant) => exchange(path(id), 'DELETE', {body: {revision}}),
+    remove: ({id, revision}: RobotVariant) => id === 'default' ? readOnly() : exchange(path(id), 'DELETE', {body: {revision}}),
   };
 }
 
@@ -137,7 +138,7 @@ export const uploadModel = Effect.fn('Robots.uploadModel')(function*(file: File,
   if (!ext || !['stl', 'step', 'stp'].includes(ext)) return yield* Effect.fail(Error('请选择 STL、STEP 或 STP 文件'));
   if (!file.size || file.size > 320 * 1024 * 1024) return yield* Effect.fail(Error('请选择非空且不超过 320 MB 的文件'));
   const path = ext === 'stl' ? 'stl/' + encodeURIComponent(scale) : 'step/mm';
-  const response = yield* resourceTask('/api/v1/robot-models/upload/' + path, {
+  const response = yield* requestResource('/api/v1/robot-models/upload/' + path, {
     method: 'POST', body: file, headers: {'Content-Type': 'application/octet-stream'},
   });
   if (response.status === 413) return yield* Effect.fail(Error('模型超过上传限制'));

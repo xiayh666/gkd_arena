@@ -1,6 +1,9 @@
 import {afterEach, expect, test, vi} from 'vitest';
-import {install, watchInstallation} from '@/downloads/installer';
-import {run} from '@/core/tasks';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import {HostInstaller, InstallationTransport, installerLayer, install, watchInstallation} from '@/downloads/installer';
+import {fromPromise, run} from '@/core/tasks';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -41,4 +44,36 @@ test('read through the final status, stop polling when idle and reject invalid p
   expect(send).toHaveBeenCalledTimes(2);
   await expect(run(load)).rejects.toMatchObject({_tag:'InvalidResponse'});
   expect(states).toEqual(['queued', 'installed']);
+});
+
+test('refresh can replace a read while an unconfirmed host write remains exclusive', async () => {
+  let answer!: (reply: unknown) => void;
+  let writes = 0;
+  const reads: AbortSignal[] = [];
+  const request = (options: RequestInit) => fromPromise<unknown>(signal => {
+    if (options.method === 'POST') {
+      writes++;
+      return new Promise<unknown>(resolve => { answer = resolve; });
+    }
+    reads.push(signal);
+    if (reads.length === 1) return Promise.resolve({configured:true, packages:[]});
+    return new Promise<never>(() => {});
+  });
+  const runtime = ManagedRuntime.make(Layer.provide(installerLayer, Layer.succeed(InstallationTransport, {request})));
+  try {
+    const owner = await runtime.runPromise(HostInstaller);
+    await vi.waitFor(async () => expect((await runtime.runPromise(owner.snapshot)).catalog).toBeDefined());
+    await runtime.runPromise(owner.install(['world']));
+    await runtime.runPromise(owner.refresh);
+    await runtime.runPromise(owner.refresh);
+    expect(reads[1].aborted).toBe(true);
+    await runtime.runPromise(owner.install(['world']));
+    expect(writes).toBe(1);
+    answer({queued:false});
+    await vi.waitFor(async () => expect((await runtime.runPromise(owner.snapshot)).error).toContain('未确认'));
+    expect(writes).toBe(1);
+  } finally {
+    await runtime.dispose();
+  }
+  expect(reads[2].aborted).toBe(true);
 });
