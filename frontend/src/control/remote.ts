@@ -1,8 +1,16 @@
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
+import * as S from 'effect/Schema';
 import {subscribe} from '../core/lifetime';
+import {feedback} from '../core/sampling';
 import type {SimResponse} from '../simulation/runtime';
 import {remoteLease} from './lease';
+
+const magnets = feedback(S.Record(S.String, S.Struct({
+  powered:S.Boolean, aligned:S.Boolean, attached:S.Boolean,
+})), '电磁铁反馈不可用');
+export const magnetFeedback = (response: SimResponse, robot: string) =>
+  magnets(signal => response('/api/v1/robots/' + encodeURIComponent(robot) + '/electromagnets', {signal}));
 
 type Request = {action:'claim'} | {action:'release'; lease:string}
   | {action:'send'; lease:string; sequence:number; values:number[]};

@@ -1,8 +1,10 @@
 import * as Effect from 'effect/Effect';
+import type * as S from 'effect/Schema';
+import {contract} from './contract';
 import {attempt, fromPromise, poll, withDeadline} from './tasks';
 
 interface Sampling<A> {
-  read: (signal: AbortSignal) => Promise<A>;
+  read: Effect.Effect<A, Error>;
   interval: number;
   timeout: number;
   enabled?: () => boolean;
@@ -10,15 +12,26 @@ interface Sampling<A> {
   unavailable: (reason: Error) => void;
 }
 
-/** Pull one observation at a time. An interrupted read cannot publish into a
- * different selection. Each observer chooses what a missing sample means. */
-export function sample<A>(source: Sampling<A>) {
-  const read = withDeadline(fromPromise(source.read), source.timeout).pipe(
+export function feedback<A>(schema: S.Schema<A>, message: string) {
+  const validate = contract(schema, message);
+  return (request: (signal: AbortSignal) => Promise<Response>) =>
+    fromPromise<unknown>(async signal => {
+      const reply = await request(signal);
+      if (!reply.ok) throw Error(message);
+      return reply.json();
+    }).pipe(Effect.flatMap(validate));
+}
+
+/** Pull one observation at a time. Interruption stops the body and the
+ * interval. Each observer chooses what to do with a failed or stale sample. */
+export function observations<A>(source: Sampling<A>) {
+  const read = withDeadline(source.read, source.timeout).pipe(
     Effect.flatMap(value => attempt(() => source.accept(value))),
     Effect.catch(reason => Effect.sync(() => source.unavailable(reason))),
   );
-  return Effect.runCallback(poll(
-    Effect.suspend(() => source.enabled && !source.enabled() ? Effect.void : read),
-    source.interval,
-  ));
+  return poll(Effect.suspend(() => source.enabled && !source.enabled() ? Effect.void : read), source.interval);
+}
+
+export function sample<A>(source: Sampling<A>) {
+  return Effect.runCallback(observations(source));
 }

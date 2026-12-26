@@ -2,6 +2,7 @@ import {browserDownload} from '../core/browserDownload';
 import {observe} from '../core/tasks';
 import {useNotifications} from '../ui/notifications';
 import {sample} from '../core/sampling';
+import {navigationFeedback} from './feedback';
 import {offlineEditor} from '../simulation/engine';
 import type {SimResponse} from '../simulation/runtime';
 import {workspaceResponse} from '../downloads/workspace';
@@ -41,12 +42,7 @@ export default function NavigationView({robots,sceneId,active=true,embedded=fals
   if (!robot || !active) { setResult(null); return; }
   return sample<NavigationResult>({
    interval: 100, timeout: 1500, enabled: () => !document.hidden,
-   async read(signal) {
-    const path = '/api/v1/robots/' + encodeURIComponent(robot) + '/navigation';
-    const reply = await (response ?? workspaceResponse)(path, {cache:'no-store', signal});
-    if (!reply.ok) throw Error('navigation unavailable');
-    return reply.json();
-   },
+   read: navigationFeedback(response ?? workspaceResponse, robot),
    accept: value => setResult({key, value}),
    unavailable: () => setResult(null),
   });

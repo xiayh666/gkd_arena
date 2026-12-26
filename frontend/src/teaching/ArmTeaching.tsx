@@ -1,6 +1,7 @@
 import {useScoped} from '../ui/useScoped';
 import {benchPost, motionSettings, openBench} from './bench';
 import {sample as watchSamples} from '../core/sampling';
+import {axes, teachingFeedback, type Calibration} from './feedback';
 import {workspaceResponse} from '../downloads/workspace';
 import {headGoal,headPose,seat} from './heavy-head';
 import {useEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
@@ -11,7 +12,7 @@ import {referenceAngle,teachingTarget,errorAt,fk,interpolate,limits,rad,solvePos
 import {distance,obstacles,route,segment} from './arm-clearance';
 import {grasp,closure,pairedPlan,pairedFrame,pairAt,type PairPath} from './paired-arm';
 import {LeftTrajectory,teachingDefaults,type MotionLimits} from './heavy-trajectory';
-import {encoderBounds,encoderTargets,encoderVelocity,setRealAxes} from './heavy-limits';
+import {encoderBounds,encoderTargets,setRealAxes} from './heavy-limits';
 import ArmPoseScene from './ArmPoseScene';
 
 // Temporarily pause clearance checks across Heavy simulation teaching entry points.
@@ -32,12 +33,10 @@ export function teachingFrame(run:TeachingRun,now:number,values:number[]){
  const command=teachingTarget(q,run.side);
  [0,1,4,8].forEach((channel,i)=>values[channel]=Math.round(command[i]*660/Math.PI));
 }
-type DampingState={enabled:boolean;kd:number;last:{speed:number;kd:number;flatMs?:number;std:number}|null};
 type Props={response?:typeof workspaceResponse;real?:boolean;robot:string;enabled:boolean;connected:boolean;side:number;choose:(n:number)=>void;gain:number;
  run:MutableRefObject<TeachingRun|null>;controls:ReactNode;accessories?:ReactNode;close?:()=>void;unlockUntil:()=>number};
 const labels=['X','Y','Z','Rx','Ry','Rz'];
 const names=['基座','肩','肘','腕'];
-const axes=['base','shoulder','elbow','wrist'];
 const zero=[0,0,0,0];
 function vector(pose:Pose){
  const a=new Euler().setFromQuaternion(pose.r,'ZYX');
@@ -93,7 +92,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
  const [motion,setMotion]=useState<{speed:number;maxSpeed:number;acceleration:number;minAcceleration:number;maxAcceleration:number;velocities:number[]|null}|null>(null);
  const settings=real?motion:simLimits;
  const velocities=real?motion?.velocities:simVelocity;
- const [calibration,setCalibration]=useState<{message:string;rows:number[][];enabled?:boolean;adrcStatus?:string;ripple?:Record<string,{enabled:boolean;nm:number;weight?:number;brake?:{enabled:boolean;std:number}}>;friction?:Record<string,{enabled:boolean;nm:number}>;damping?:Record<string,DampingState>;wristDamping?:boolean;wristKd?:number;homeEnablesAdrc?:boolean;phase?:string;bandwidth?:number;adrc?:Record<string,number[]>}|null>(null);
+ const [calibration,setCalibration] = useState<Calibration | null>(null);
  const activeTrials = [
   ['波动抑制',calibration?.ripple],
   ['摩擦前馈',calibration?.friction],
@@ -128,29 +127,21 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
   }
   const cancel = watchSamples({
    interval: 80, timeout: 220,
-   async read(signal) {
-    const reply = await (real ? fetch('/state', {signal})
-      : response('/api/v1/robots/' + encodeURIComponent(robot) + '/arm-positions', {signal}));
-    return {reply, data: await reply.json()};
-   },
-   accept({reply, data}) {
-    if(real&&(!Array.isArray(data.joints)||data.joints.length!==4))throw Error();
-    if(real){
-     setStatus(data.message);
-     setCalibration(data.calibration);
-     setMotion(data);
-     if(data.axes?.length===4){setRealAxes(data.axes);setFeedback(data);}
-    }
-    if(!real){
-     const v=axes.map(j=>data['arm_left_'+j+'_velocity_rad_s']);
-     setSimVelocity(v.every(Number.isFinite)?encoderVelocity(v):null);
-    }
-    const q=real?[data.joints,zero]:['left','right'].map(s=>axes.map(j=>data['arm_'+s+'_'+j]));
-    if(!reply.ok||!q.flat().every(Number.isFinite))throw Error();
+   read: teachingFeedback(response, robot, real),
+   accept({q, both, bench, measured, velocity}) {
+    if (bench) {
+     setStatus(bench.message ?? '');
+     setCalibration(bench.calibration ?? null);
+     setMotion(bench);
+     if (measured) {
+      setRealAxes(measured.axes);
+      setFeedback(measured);
+     } else setFeedback(null);
+    } else setSimVelocity(velocity);
     stamp.current=performance.now();
     setSample(q);
-    if(!real&&!!data.both_attached!==!!lockRef.current){
-     const attached=!!data.both_attached;
+    if(!real&&!!both!==!!lockRef.current){
+     const attached=!!both;
      lockRef.current=attached?grasp(q):null;
      setLock(lockRef.current);
      setPlan(null);setPairPreview(null);
@@ -161,7 +152,7 @@ export default function ArmTeaching({response=workspaceResponse,real=false,robot
      const e=closure(q,r.pair.lock);
      const elapsed=(stamp.current-r.time)/1000;
      const end=r.pair.points.at(-1)!;
-     if(stamp.current-r.fresh>240||!data.both_attached)stop('双臂反馈中断');
+     if(stamp.current-r.fresh>240||!both)stop('双臂反馈中断');
      else if(e.mm>8||e.degrees>2)stop('双臂相对偏差超限，已同时停止');
      else if(distance(q.flat(),pairAt(r.pair,elapsed).flat())>.10)stop('双臂跟踪滞后，已同时停止');
      else if(elapsed>=r.pair.duration&&distance(q.flat(),end.flat())<.025)stop('双臂已到位');

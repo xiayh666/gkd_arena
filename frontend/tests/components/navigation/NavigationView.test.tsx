@@ -4,7 +4,8 @@ import NavigationView from '@/navigation/NavigationView';
 import type {Robot}from '@/api';
 vi.mock('@/navigation/NavigationMap',()=>({default:({snapshot}:any)=><output aria-label="地图输出">{snapshot?.sequence??'empty'}</output>}));
 const robot=(id:string)=>({instance_id:id,programs:[{id:'navigation'}]}as Robot);
-const data={available:true,runtime_generation:'one',snapshot:{state:'tracking',sequence:12,grid:{resolution:.05},trajectory:[],pointcloud:[]}};
+const grid={origin:[0,0],width:1,height:1,resolution:.05,data:[0]};
+const data={available:true,reason:'',runtime_generation:'one',snapshot:{state:'tracking',sequence:12,grid:grid,trajectory:[],pointcloud:[]}};
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 // 切车后即使新请求尚未返回，也不能显示上一台机器人的地图。
 test('clears previous robot output immediately while next request is pending',async()=>{
@@ -40,7 +41,7 @@ test('withdraws output when the next HTTP request hangs',async()=>{
 
 // 对照展示真正的模型帧与耗时；停更后必须同步去掉模型统计。
 test('shows live denoise frame metadata and withdraws it when the source is stale',async()=>{
- const pair={sequence:11,time_ns:900000000,generation:[1],resets:0,source_epoch:1,raw_grid:{resolution:.05},grid:{resolution:.05},raw_hit_cells:100,kept_hit_cells:91,removed_cells:9,model_sha256:'e2eed92b'.padEnd(64,'0'),threshold:.2,evidence_points:4321,timings_ms:{features:11,network:3,total:15}};
+ const pair={sequence:11,time_ns:900000000,generation:[1],resets:0,source_epoch:1,raw_grid:grid,grid:grid,raw_hit_cells:100,kept_hit_cells:91,removed_cells:9,model_sha256:'e2eed92b'.padEnd(64,'0'),threshold:.2,evidence_points:4321,timings_ms:{features:11,network:3,total:15}};
  const fixture={...data,snapshot:{...data.snapshot,generation:[1],time_ns:1000000000,source_epoch:1,resets:0,denoise:{state:'ready',result:pair}}};
  vi.stubGlobal('fetch',vi.fn().mockResolvedValueOnce({ok:true,json:async()=>fixture}).mockResolvedValue({ok:true,json:async()=>({available:false,snapshot:null})}));
  render(<NavigationView sceneId="scene" robots={[robot('a')]}/>);

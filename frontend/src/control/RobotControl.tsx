@@ -1,5 +1,5 @@
 import * as Effect from 'effect/Effect';
-import {remoteClient, remoteSession, timedOut, type RemoteState} from './remote';
+import {magnetFeedback, remoteClient, remoteSession, timedOut, type RemoteState} from './remote';
 import {observe} from '../core/tasks';
 import {lifetime, listen} from '../core/lifetime';
 import {sample} from '../core/sampling';
@@ -39,11 +39,7 @@ export default function RobotControl({
   if (!magnetsEnabled || !enabled) { setMagnetStatus({}); return; }
   return sample<typeof magnetStatus>({
    interval: 250, timeout: 1500,
-   async read(signal) {
-    const reply = await response('/api/v1/robots/' + encodeURIComponent(robot) + '/electromagnets', {signal});
-    if (!reply.ok) throw Error('电磁铁反馈不可用');
-    return reply.json();
-   },
+   read: magnetFeedback(response, robot),
    accept: setMagnetStatus,
    unavailable: () => setMagnetStatus({}),
   });
