@@ -2,8 +2,9 @@ import {createRobotSelectionOutline} from '../robots/robot-selection-outline';
 import {bindPose} from '../simulation/pose';
 import {motionMaterial, motionModel, softwareGraphics} from '../simulation/display';
 import type {SimulationFrame} from '../simulation/runtime';
-import {loadBinary} from '../downloads/library';
-import {loadGLB} from '../downloads/loadModel';
+import {ViewResources} from '../core/ViewResources';
+import {binaryTask} from '../downloads/library';
+import {sceneModel} from '../downloads/loadModel';
 import {displayMaterial} from "../robots/robot-materials";
 import * as T from "three";
 import {primitiveGeometry} from "./scene-primitives";
@@ -11,12 +12,6 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import {STLLoader} from "three/addons/loaders/STLLoader.js";
 import type { SceneInstance, SceneObject, VisualModel, SceneWorld } from "../api";
-const modelCache=new Map<string,Promise<T.Group>>();
-function loadSceneModel(url:string){
- let promise=modelCache.get(url);
- if(!promise){promise=loadGLB(url).then(gltf=>gltf.scene);modelCache.set(url,promise);promise.catch(()=>modelCache.delete(url));}
- return promise;
-}
 export type Pose = Pick<SceneInstance, "translation_m" | "yaw_rad">;
 export class SceneView {
   readonly scene = new T.Scene();
@@ -26,8 +21,10 @@ export class SceneView {
   readonly transform: TransformControls;
   private environment: T.Mesh | null = null;
   private worldKey = "";
-  private pendingResources=0;
-  private resourceFailed=false;
+  private readonly worldLoad = new ViewResources<'world'>();
+  private readonly modelLoads = new ViewResources<T.Group>(pending => {
+    this.renderer.domElement.dataset.modelsLoading = String(pending);
+  });
   private synced=false;
   private worldAssigned=false;
   private readyReported=false;
@@ -164,8 +161,8 @@ export class SceneView {
           }
           this.renderer.domElement.dataset.renderCount=String(Number(this.renderer.domElement.dataset.renderCount||0)+1);}
       }
-      if(!this.readyReported && this.synced && this.worldAssigned && !this.pendingResources &&
-          !this.resourceFailed && (!visible || !this.renderNeeded)){
+      if(!this.readyReported && this.synced && this.worldAssigned && this.worldLoad.ready &&
+          this.modelLoads.ready && (!visible || !this.renderNeeded)){
         // A persisted layout may have another tab selected; still prepare its GPU resources.
         if(!visible)this.renderer.render(this.scene,this.camera);
         this.readyReported=true;this.renderer.domElement.dataset.ready="true";this.colors.ready?.();
@@ -365,6 +362,8 @@ export class SceneView {
     for (const [id, object] of this.objects)
       if (!ids.has(id)) {
         if (this.transform.object === object) this.transform.detach();
+        this.modelLoads.drop(object);
+        this.poseBindings.delete(object);
         this.scene.remove(object);
         this.release(object);
         this.objects.delete(id);
@@ -382,6 +381,8 @@ export class SceneView {
       const modelKey=primitive?JSON.stringify([primitive.geometry,primitive.color]):visual?.url || '';
       group.userData.modelRevision=visual?.model_revision;
       if(group.userData.modelKey!==modelKey){
+        this.modelLoads.drop(group);
+        this.poseBindings.delete(group);
         group.userData.modelKey=modelKey;
         if(primitive){
           this.release(group);group.clear();
@@ -413,15 +414,22 @@ export class SceneView {
     this.worldAssigned=true;
     const key=world?.fingerprint || '';
     if(key===this.worldKey)return;
+    this.worldLoad.drop('world');
     this.renderNeeded=true;this.worldKey=key;
     if(this.environment){this.scene.remove(this.environment);this.release(this.environment);this.environment=null;}
     const canvas=this.renderer.domElement;
     delete canvas.dataset.worldLoaded;
+    delete canvas.dataset.worldError;
     if(!world?.mesh_url)return;
-    this.pendingResources++;
-    const url = world.mesh_url, loader = new STLLoader();
-    loadBinary(url, data => loader.parse(data), () => loader.loadAsync(url)).then(geometry=>{
-      if(this.disposed||this.worldKey!==key){geometry.dispose();return;}
+    const url = world.mesh_url;
+    const bytes = binaryTask(url, data => data, async signal => {
+      const response = await fetch(url, {signal});
+      if (!response.ok) throw Error('场地加载失败');
+      return response.arrayBuffer();
+    });
+    this.worldLoad.load('world', bytes, data => {
+      // Decode only once this world still owns the result.
+      const geometry = new STLLoader().parse(data);
       // Already meters, Z-up, and in the exact Webots world frame.
       const mesh=new T.Mesh(geometry,this.software
         ? new T.MeshLambertMaterial({color:0x858d94,side:T.DoubleSide})
@@ -430,7 +438,7 @@ export class SceneView {
       canvas.dataset.worldLoaded=key;
       canvas.dataset.worldBounds=JSON.stringify(new T.Box3().setFromObject(mesh).getSize(new T.Vector3()).toArray());
       this.focus(!this.selected);
-    }).catch(()=>{if(!this.disposed){canvas.dataset.worldError='场地加载失败';this.resourceFailed=true;onError?.();}}).finally(()=>{this.pendingResources--;});
+    },()=>{canvas.dataset.worldError='场地加载失败';onError?.();});
   }
   mode(mode: "translate" | "rotate", snap: boolean) {
     this.renderNeeded=true;
@@ -518,10 +526,8 @@ export class SceneView {
   }
   private installModel(group:T.Group,visual:VisualModel){
     const canvas=this.renderer.domElement;
-    this.pendingResources++;
-    canvas.dataset.modelsLoading=String(Number(canvas.dataset.modelsLoading||0)+1);
-    (this.colors.realtime?motionModel(visual.url,this.software):loadSceneModel(visual.url)).then(source=>{
-      if(this.disposed||this.objects.get(group.userData.instanceId)!==group||group.userData.modelKey!==visual.url)return;
+    const task = this.colors.realtime ? motionModel(visual.url, this.software) : sceneModel(visual.url);
+    this.modelLoads.load(group, task, source => {
       const model=source.clone(true);
       model.traverse(object=>{
         if(object instanceof T.Mesh){
@@ -551,9 +557,10 @@ export class SceneView {
       canvas.dataset.modelKind=visual.source_kind || 'legacy_preview';
       canvas.dataset.modelBounds=JSON.stringify(group.userData.visualBounds);
       this.focus(!this.selected);
-    }).catch(()=>{
-      if(!this.disposed){canvas.dataset.modelError='模型加载失败';this.resourceFailed=true;this.colors.modelError?.();}
-    }).finally(()=>{this.pendingResources--;canvas.dataset.modelsLoading=String(Math.max(0,Number(canvas.dataset.modelsLoading||0)-1));});
+    },()=>{
+      canvas.dataset.modelError='模型加载失败';
+      this.colors.modelError?.();
+    });
   }
   private proxy(id: string) {
     const group = new T.Group();
@@ -608,13 +615,15 @@ export class SceneView {
       if (materials)
         for (const m of Array.isArray(materials) ? materials : [materials]) {
           const map = (m as T.MeshStandardMaterial).map;
-          map?.dispose();
+          if(!mesh.userData.sharedGeometry)map?.dispose();
           m.dispose();
         }
     });
   }
   dispose() {
     this.disposed = true;
+    this.worldLoad.clear();
+    this.modelLoads.clear();
     this.poseBindings.clear();
     this.simulation=undefined;
     if(this.fence)(this.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.fence);

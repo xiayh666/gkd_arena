@@ -1,7 +1,10 @@
-import {resourceResponse} from '../downloads/resources';
+import * as Effect from 'effect/Effect';
+import {consume, fromPromise} from '../core/tasks';
+import {SharedReads} from '../core/files';
+import {resourceTask} from '../downloads/resources';
 import {useThumbnail} from '../downloads/thumbnail';
-import {downloads, loadBinary} from '../downloads/library';
-import {loadGLB} from '../downloads/loadModel';
+import {binaryTask, downloads} from '../downloads/library';
+import {sceneModel} from '../downloads/loadModel';
 import {displayMaterial,updateRobotColors} from "./robot-materials";
 import {createRobotSelectionOutline} from "./robot-selection-outline";
 import {Box as HeadIcon,Palette,Cpu,Radio,Camera,Video,Radar} from "lucide-react";
@@ -20,47 +23,27 @@ import {
   type Point,
 } from "../models/label-layout";
 import { visibleAnchors } from "../models/visible-anchors";
-const edgeCache = new Map<
-  string,
-  Promise<{
-    data: ArrayBuffer;
-    manifest: Record<string, { offset: number; count: number }>;
-  }>
->();
+type Edges = {
+  data: ArrayBuffer;
+  manifest: Record<string, { offset: number; count: number }>;
+};
+const edgeCache = new SharedReads<string, Edges>('success');
+
 function loadEdges(url: string) {
-  let promise = edgeCache.get(url);
-  if (!promise) {
-    const base = url.split(/[?#]/)[0].replace(/\.glb$/, "-edges");
-    if (downloads.asset(url) && !downloads.asset(base + ".bin")) return Promise.resolve(null);
-    promise = Promise.all([
-      loadBinary(base + ".bin", data => data, async () => {
-        const response = await fetch(base + ".bin");
-        if (!response.ok) throw Error("edges");
-        return response.arrayBuffer();
-      }),
-      resourceResponse(base + ".json").then((r) => {
-        if (!r.ok) throw Error("edges");
-        return r.json();
-      }),
-    ]).then(([data, manifest]) => ({ data, manifest }));
-    edgeCache.set(url, promise);
-    promise.catch(() => edgeCache.delete(url));
-  }
-  return promise;
+  const base = url.split(/[?#]/)[0].replace(/\.glb$/, "-edges");
+  if (downloads.asset(url) && !downloads.asset(base + ".bin")) return Effect.succeed(null);
+  const data = binaryTask(base + ".bin", bytes => bytes, async signal => {
+    const response = await fetch(base + ".bin", {signal});
+    if (!response.ok) throw Error("edges");
+    return response.arrayBuffer();
+  });
+  const manifest = Effect.flatMap(resourceTask(base + ".json"), response =>
+    response.ok ? fromPromise<Edges['manifest']>(() => response.json()) : Effect.fail(Error("edges")));
+  // Missing optional outlines should not prevent the model from appearing.
+  return edgeCache.read(url, Effect.all({data, manifest}, {concurrency: 'unbounded'}))
+    .pipe(Effect.catch(() => Effect.succeed(null)));
 }
-const modelCache = new Map<
-  string,
-  Promise<import("three/addons/loaders/GLTFLoader.js").GLTF>
->();
-function loadModel(url: string) {
-  let promise = modelCache.get(url);
-  if (!promise) {
-    promise = loadGLB(url);
-    modelCache.set(url, promise);
-    promise.catch(() => modelCache.delete(url));
-  }
-  return promise;
-}
+
 function partOf(mesh:T.Mesh):string {return mesh.name;}
 export interface ModelMarker {
   id: string;
@@ -421,15 +404,11 @@ export default function RobotModel(props: Props) {
       });
     setLoading(true);
     setError("");
-    void Promise.all([
-      loadModel(props.visual.url),
-      loadEdges(props.visual.url).catch(() => null),
-    ])
-      .then(([gltf, edges]) => {
-        if (disposed) {
-          return;
-        }
-        root = gltf.scene.clone(true);
+    const inputs = Effect.all([
+      sceneModel(props.visual.url), loadEdges(props.visual.url),
+    ], {concurrency: 'unbounded'});
+    const cancel = consume(inputs, ([source, edges]) => {
+        root = source.clone(true);
         const groups:Record<string,string[]>={};
         const sourceColors:Record<string,string>={};
         const visual=props.visual!;
@@ -496,16 +475,14 @@ export default function RobotModel(props: Props) {
         canvas.dataset.ready = "true";
         setLoading(false);
         current.current.onReady?.();
-      })
-      .catch(() => {
-        if (!disposed) {
-          setLoading(false);
-          setError("模型加载失败，请刷新重试。");
-          current.current.onLoadError?.("模型加载失败，请刷新重试。");
-        }
+      }, () => {
+        setLoading(false);
+        setError("模型加载失败，请刷新重试。");
+        current.current.onLoadError?.("模型加载失败，请刷新重试。");
       });
     return () => {
       disposed = true;
+      cancel();
       renderRef.current = () => {};
       canvas.removeEventListener('robot-camera-flight',cameraFlight);
       observer.disconnect();

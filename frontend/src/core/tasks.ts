@@ -39,6 +39,12 @@ export function observe<A, E>(task: Effect.Effect<A, E>, handlers: {
   });
 }
 
+// Decode and attach in the same cancellable operation. A renderer can fail
+// synchronously even after its input has been loaded successfully.
+export function consume<A, E>(task: Effect.Effect<A, E>, attach: (value: A) => void, failure: (error: Error) => void) {
+  return observe(Effect.flatMap(task, value => attempt(() => attach(value))), {success: () => {}, failure});
+}
+
 // Wait between completed reads. Updates may run slowly without overlapping.
 // Failures must be dealt with at the call site before choosing to repeat.
 export function poll<A, R>(task: Effect.Effect<A, never, R>, milliseconds: number) {

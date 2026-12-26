@@ -1,6 +1,8 @@
 import {DownloadGate} from '../downloads/DownloadGate';
 import {motionModel,softwareGraphics} from '../simulation/display';
-import {loadGLB} from '../downloads/loadModel';
+import * as Effect from 'effect/Effect';
+import {consume} from '../core/tasks';
+import {sceneModel} from '../downloads/loadModel';
 import {downloads} from '../downloads/library';
 import {displayMaterial} from "../robots/robot-materials";
 import {armPoints} from './heavy-arm-drag';
@@ -16,14 +18,9 @@ import type {Pose} from './arm-se3';
 
 type Props={realtime?:boolean;children?:React.ReactNode;attached?:boolean;paired?:number[][];side:number;actual:number[][];solution:number[];goal:Pose;mode:'translate'|'rotate';disabled:boolean;onMove:(pose:Pose)=>void};
 const preview = '/assets/robots/heavy-teaching-1.0.7.glb';
-let model:Promise<T.Group>|undefined;
 function source(){
- if(!model){
-  const light = loadGLB(preview);
-  model=(downloads.enabled ? light : light.catch(()=>loadGLB('/assets/robots/heavy-1.0.7.glb'))).then(g=>g.scene);
-  model.catch(()=>{model=undefined;});
- }
- return model;
+ const light = sceneModel(preview);
+ return downloads.enabled ? light : Effect.catch(light, () => sceneModel('/assets/robots/heavy-1.0.7.glb'));
 }
 function joints(root:T.Object3D,side:number){
  return ['base','shoulder','elbow','wrist'].map(k=>root.getObjectByName('arm_'+(side?'right':'left')+'_'+k)!);
@@ -141,8 +138,8 @@ function LocalArm(props:Props){
    });
    draw();
   };
-  (props.realtime?motionModel(preview):source()).then(src=>{
-   if(disposed)return;
+  setError(false);
+  const cancel=consume(props.realtime?motionModel(preview):source(), src=>{
    const robot=src.clone(true);robot.rotation.x+=Math.PI/2;
 
    live=[joints(robot,0),joints(robot,1)];
@@ -174,10 +171,10 @@ function LocalArm(props:Props){
     return joints(copy,i);
    });
    scene.add(robot);key='';sync.current();canvas.dataset.ready='true';
-  }).catch(()=>{if(!disposed)setError(true);});
+  },()=>setError(true));
   sync.current();
   return ()=>{
-   disposed=true;observer.disconnect();cancelAnimationFrame(frame);orbit.dispose();tool.dispose();
+   disposed=true;cancel();observer.disconnect();cancelAnimationFrame(frame);orbit.dispose();tool.dispose();
    materials.forEach(m=>m.dispose());
    ghost.dispose();reference.dispose();grid.dispose();marker.geometry.dispose();marker.material.dispose();
    renderer.dispose();canvas.remove();

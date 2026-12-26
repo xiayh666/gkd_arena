@@ -1,13 +1,11 @@
-import {loadGLB} from '../downloads/loadModel';
+import {consume} from '../core/tasks';
+import {sceneModel} from '../downloads/loadModel';
 import {useEffect,useRef,useState} from 'react';
 import {Box,CircularProgress,Typography} from '@mui/material';
 import * as T from 'three';
-import type {GLTF} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {createModelDisplayGround} from '../models/model-display-ground';
-const cache=new Map<string,Promise<GLTF>>();
-function load(url:string){let pending=cache.get(url);if(!pending){pending=loadGLB(url);cache.set(url,pending);pending.catch(()=>cache.delete(url));}return pending;}
 interface Props {url:string;onReady:()=>void;onError:(message:string)=>void}
 // A single live renderer supplies both directory frames and the detail/route camera flight.
 export default function DeviceModelViewport(props:Props){
@@ -48,8 +46,8 @@ export default function DeviceModelViewport(props:Props){
    request.finish=()=>{if(finished)return;finished=true;apply(1);controls.enabled=true;};
   };
   canvas.addEventListener('robot-camera-flight',flight);
-  void load(props.url).then(gltf=>{
-   if(disposed)return;root=gltf.scene.clone(true);
+  const cancel=consume(sceneModel(props.url), source=>{
+   root=source.clone(true);
    // Clone authored part materials; retain the CAD presentation's black shell / exposed-metal split.
    root.traverse(object=>{if(object instanceof T.Mesh){object.material=Array.isArray(object.material)?object.material.map(material=>material.clone()):object.material.clone();}});
    scene.add(root);box=new T.Box3().setFromObject(root);const center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3()),diameter=size.length();
@@ -57,8 +55,8 @@ export default function DeviceModelViewport(props:Props){
    camera.position.copy(center).add(new T.Vector3(1.1,-1.4,.9).normalize().multiplyScalar(diameter*1.65));defaultPosition=camera.position.clone();defaultTarget=center.clone();
    ground=createModelDisplayGround(scene,box.min.z,diameter);
    controls.update();resize();draw();canvas.dataset.ready='true';setState('ready');current.current.onReady();
-  }).catch(()=>{if(!disposed){setState('error');current.current.onError('三维模型加载失败，请重试');}});
-  return()=>{disposed=true;observer.disconnect();controls.dispose();canvas.removeEventListener('robot-camera-flight',flight);root?.traverse(object=>{if(object instanceof T.Mesh){for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});ground?.dispose();environment.dispose();pmrem.dispose();renderer.dispose();canvas.remove();};
+  },()=>{setState('error');current.current.onError('三维模型加载失败，请重试');});
+  return()=>{disposed=true;cancel();observer.disconnect();controls.dispose();canvas.removeEventListener('robot-camera-flight',flight);root?.traverse(object=>{if(object instanceof T.Mesh){for(const material of Array.isArray(object.material)?object.material:[object.material])material.dispose();}});ground?.dispose();environment.dispose();pmrem.dispose();renderer.dispose();canvas.remove();};
  },[props.url]);
  return <Box ref={host} onDragStartCapture={event=>event.preventDefault()} sx={{height:'100%',width:'100%',position:'relative',overflow:'hidden',bgcolor:'background.default',userSelect:'none'}}>
   {state==='loading'&&<CircularProgress aria-label="加载电机模型" size={28} sx={{position:'absolute',top:'50%',left:'50%'}}/>}

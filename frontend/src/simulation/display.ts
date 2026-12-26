@@ -1,22 +1,27 @@
 import {BufferAttribute,BufferGeometry,Group,Mesh,MeshLambertMaterial,MeshStandardMaterial,Color,WebGLRenderer} from 'three';
-import {loadGLB} from '../downloads/loadModel';
+import * as Effect from 'effect/Effect';
+import {SharedReads} from '../core/files';
+import {fromPromise} from '../core/tasks';
+import {sceneModel} from '../downloads/loadModel';
 
 // The CAD meshes can have several million triangles. Keep the PROTO tree,
 // names and joint origins intact, and simplify each solid once per URL.
 // Authoring, collision data and the downloaded asset are never rewritten.
-const cache = new Map<string,Promise<Group>>();
+const cache = new SharedReads<string, Group>('success');
 export function softwareGraphics(renderer:WebGLRenderer) {
   const gl=renderer.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
   return !!debug && /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
 }
 export function motionModel(url:string,software=false) {
   const key=(software?'cpu:':'gpu:')+url;
-  const hit=cache.get(key);
-  if(hit)return hit;
-  const source=loadGLB(url).then(async({scene})=>{
-    const {MeshoptSimplifier:opt}=await import('meshoptimizer/simplifier');
-    if(!opt.supported)return scene;
-    await opt.ready;
+  return cache.read(key, Effect.gen(function*() {
+    const [originalScene, {MeshoptSimplifier:opt}] = yield* Effect.all([
+      sceneModel(url), fromPromise(() => import('meshoptimizer/simplifier')),
+    ], {concurrency: 'unbounded'});
+    if(!opt.supported)return originalScene;
+    yield* fromPromise(() => opt.ready);
+    // Replacing geometry must never change the authoring scene or the other GPU mode.
+    const scene = originalScene.clone(true);
     const parts:Mesh[]=[];
     let total=0;
     scene.traverse(node=>{
@@ -56,15 +61,12 @@ export function motionModel(url:string,software=false) {
         .setAttribute('position',new BufferAttribute(positions,3))
         .setIndex(new BufferAttribute(indices,1));
       if(performance.now()-start>12){
-        await new Promise(resolve=>setTimeout(resolve,0));
+        yield* Effect.sleep(0);
         start=performance.now();
       }
     }
     return scene;
-  });
-  cache.set(key,source);
-  source.catch(()=>cache.delete(key));
-  return source;
+  }));
 }
 
 const graphite=new Color('#737483');

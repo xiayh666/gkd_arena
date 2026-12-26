@@ -10,10 +10,14 @@ export function withFileLock<A>(key: string, work: Effect.Effect<A, Error>) {
   });
 }
 
-/** Deduplicate concurrent readers. Results live only as long as the operation.
- * Effect.cached interrupts the source when its last waiting fiber leaves. */
+/** Concurrent readers share one operation. Keep successful results only for
+ * immutable sources. The last departing reader interrupts a pending source. */
 export class SharedReads<K, A> {
   private readonly jobs = new Map<K, Effect.Effect<A, Error>>();
+
+  constructor(private readonly retain: 'pending' | 'success' = 'pending') {}
+
+  clear() { this.jobs.clear(); }
 
   read(key: K, source: Effect.Effect<A, Error>) {
     return Effect.suspend(() => {
@@ -22,7 +26,9 @@ export class SharedReads<K, A> {
       const clear = Effect.sync(() => {
         if (this.jobs.get(key) === shared) this.jobs.delete(key);
       });
-      const shared: Effect.Effect<A, Error> = Effect.runSync(Effect.cached(Effect.ensuring(source, clear)));
+      const shared: Effect.Effect<A, Error> = Effect.runSync(Effect.cached(
+        Effect.onExit(source, exit => exit._tag === 'Success' && this.retain === 'success' ? Effect.void : clear),
+      ));
       this.jobs.set(key, shared);
       return shared;
     });

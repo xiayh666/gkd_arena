@@ -23,6 +23,18 @@ test('the last departing reader cancels a shared source and the next read starts
   await expect(run(shared.read('a', Effect.succeed(42)))).resolves.toBe(42);
 });
 
+test('a retained read shares successes, forgets failures and honors its owner lifetime', async () => {
+  const shared = new SharedReads<string, string>('success');
+  let calls = 0;
+  const read = shared.read('robot', Effect.suspend(() =>
+    ++calls === 1 ? Effect.fail(Error('offline')) : Effect.succeed('model-' + calls)));
+  await expect(run(read)).rejects.toThrow('offline');
+  expect(await run(read)).toBe('model-2');
+  expect(await run(read)).toBe('model-2');
+  shared.clear();
+  expect(await run(read)).toBe('model-3');
+});
+
 test('a transaction that rolls back after a successful request is still a failure', async () => {
   const tx = {objectStore: vi.fn(), onabort: () => {}, error: new DOMException('full', 'QuotaExceededError')};
   const db = {transaction: () => tx} as unknown as IDBDatabase;

@@ -1,8 +1,7 @@
 // The small same-origin loader supplies the worker's CSP. The executable
 // payload uses the same authenticated transfer and storage as scene assets.
 import * as Effect from 'effect/Effect';
-import * as Duration from 'effect/Duration';
-import {withFileLock} from '../core/files';
+import {SharedReads, withFileLock} from '../core/files';
 import {fromPromise, run} from '../core/tasks';
 import manifest from '../../../deploy/site/simulation.json';
 import {peer} from '../downloads/peer';
@@ -16,7 +15,7 @@ export function workerURL(name:Module) {
 }
 
 export class ProjectModules {
-  private readonly programs = new Map<Module, Effect.Effect<Blob, Error>>();
+  private readonly programs = new SharedReads<Module, Blob>('success');
   private readonly controller = new AbortController();
   constructor(
     private readonly user = peer.accountId,
@@ -32,8 +31,6 @@ export class ProjectModules {
   }
 
   private program(name: Module) {
-    const existing = this.programs.get(name);
-    if (existing) return existing;
     const {user, files, controller} = this;
     const hash = manifest.workers[name], expected = manifest.sizes[name];
     const read = Effect.gen(function*() {
@@ -56,12 +53,7 @@ export class ProjectModules {
       yield* Effect.ignore(fromPromise(() => files.put(name, file)));
       return file;
     });
-    const program = Effect.runSync(Effect.cachedWithTTL(
-      withFileLock('arena-engine-' + user + '-' + name, read),
-      exit => exit._tag === 'Success' ? Duration.infinity : 0,
-    ));
-    this.programs.set(name, program);
-    return program;
+    return this.programs.read(name, withFileLock('arena-engine-' + user + '-' + name, read));
   }
 
   private preload(names: Module[]) {

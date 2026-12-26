@@ -1,3 +1,5 @@
+import * as Effect from 'effect/Effect';
+import {attempt, fromPromise, observe} from '../core/tasks';
 import { useEffect, useRef, useState } from 'react';
 import { Box, Skeleton } from '@mui/material';
 import { useDownloads } from '../downloads/DownloadGate';
@@ -27,8 +29,7 @@ export default function DeviceCardPreview({ url, name, frame }: Props) {
     const node = canvas.current;
     if (!node || typeof IntersectionObserver === 'undefined') return;
     setStatus('loading');
-    const controller = new AbortController();
-    const { signal } = controller;
+    let stop = () => {};
     let model: CardModel | undefined;
     let visible = false, started = false, tick = 0;
     const draw = () => {
@@ -49,34 +50,36 @@ export default function DeviceCardPreview({ url, name, frame }: Props) {
       if (model && visible && !tick) tick = requestAnimationFrame(draw);
     };
     redraw.current = schedule;
-    const load = async () => {
-      const [source, renderer] = await Promise.all([
-        devicePreview(url, signal), import('./device-card-renderer'),
-      ]);
-      if (signal.aborted) return;
-      if (!source) return setStatus('fallback');
-      model = await renderer.prepareCard(source, signal);
-      if (signal.aborted) return model.dispose();
-      draw();
-    };
+    const load = Effect.scoped(Effect.gen(function*() {
+      const [source, renderer] = yield* Effect.all([
+        fromPromise(signal => devicePreview(url, signal)),
+        fromPromise(() => import('./device-card-renderer')),
+      ], {concurrency: 'unbounded'});
+      if (!source) return yield* Effect.fail(Error('设备预览不可用'));
+      // GLTF parsing may finish after unmount. Always release the resulting
+      // instance, even when the directory lost its last visible card.
+      model = yield* Effect.acquireRelease(
+        fromPromise(signal => renderer.prepareCard(source, signal)),
+        card => Effect.sync(() => { model = undefined; card.dispose(); }),
+      );
+      yield* attempt(draw);
+      yield* Effect.never;
+    }));
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
       if (!visible) return;
       if (started) return schedule();
       started = true;
-      void load().catch(() => {
-        if (!signal.aborted) setStatus('fallback');
-      });
+      stop = observe(load, {success: () => {}, failure: () => setStatus('fallback')});
     });
     observer.observe(node);
     const resize = new ResizeObserver(schedule);
     resize.observe(node);
     return () => {
-      controller.abort();
+      stop();
       cancelAnimationFrame(tick);
       observer.disconnect();
       resize.disconnect();
-      model?.dispose();
     };
   }, [url, round, installedOnly]);
 
