@@ -1,4 +1,5 @@
 import type {ReactNode} from 'react';
+import {useStorageKey} from '../accounts/account';
 import {AppBar, Box, Button, Card, CardActionArea, CardContent, Chip, Toolbar, Typography} from '@mui/material';
 import {FolderOpen, Layers, RefreshCw} from 'lucide-react';
 import {CardProgress, PreparedView} from '../ui/PreparedView';
@@ -32,12 +33,13 @@ const editorModule = task(fromPromise(() => import('./ProjectEditor')));
 export default function ProjectWorkspace(props: Props) {
   const {selected, activeProjectId, onOpen, onBack, expanded, busy, navigation, projects, ...editor} = props;
   const notify = useNotifications();
+  const prefix = useStorageKey('');
   const view = usePreparedView<ProjectContent>({
     selected, onOpen, onBack,
     onError: message => notify('项目加载失败：' + message, 'error'),
     plan(id, firstFrame) {
       const browser = !!editor.browserSimulation || id !== activeProjectId;
-      const scene = sceneSource(id, browser && !offlineEditor);
+      const scene = sceneSource(id, browser && !offlineEditor, prefix);
       return {
         content: afterTask([editorModule, scene], (module, initial) => Effect.succeed({
           Editor: module.default, initial, browser,

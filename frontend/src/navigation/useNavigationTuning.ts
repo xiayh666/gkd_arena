@@ -1,4 +1,5 @@
 import {useLayoutEffect, useState} from 'react';
+import {useStorageKey} from '../accounts/account';
 import {useScoped} from '../ui/useScoped';
 import {workspaceResponse} from '../downloads/workspace';
 import type {SimResponse} from '../simulation/runtime';
@@ -11,7 +12,7 @@ import {initialTuning, openTuning} from './tuning-session';
 export function useNavigationTuning(robot: string, value: NavigationResult | null, storageKey: string,
                                     transport: SimResponse = workspaceResponse) {
   const notify = useNotifications();
-  const key = 'arena.navigation.tuning.' + storageKey + ':' + robot;
+  const key = useStorageKey('arena.navigation.tuning.' + storageKey + ':' + robot);
   const [state, publish] = useState(initialTuning);
   const current = useScoped(() => openTuning({
     submit: missionClient(transport, robot), publish,

@@ -1,3 +1,5 @@
+import {useStorageKey} from '../accounts/account';
+import {currentRoute, writeRoutes} from './routes';
 import {browserDownload} from '../core/browserDownload';
 import {observe} from '../core/tasks';
 import {useNotifications} from '../ui/notifications';
@@ -35,9 +37,19 @@ export default function NavigationView({robots,sceneId,active=true,embedded=fals
    observe(browserDownload(blob, filename), {success: () => {}, failure: error => notify(error.message, 'error')});
   }, 'image/png');
  };
- useEffect(()=>{let route:[number,number][]=[];try{const value=JSON.parse(localStorage.getItem('arena.navigation.route.'+key)||'[]');if(Array.isArray(value)&&value.length<=256&&value.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite)))route=value;}catch{}setDraft({key,route});setEditing(false);},[key]);
- const route=draft.key===key?draft.route:[];
- const setRoute=(route:[number,number][])=>{setDraft({key,route});try{localStorage.setItem('arena.navigation.route.'+key,JSON.stringify(route));}catch{}};
+ const routeKey = useStorageKey('arena.navigation.route.' + key);
+ useEffect(() => {
+  setEditing(false);
+  return observe(currentRoute(routeKey), {
+   success: route => setDraft({key:routeKey, route}),
+   failure: () => setDraft({key:routeKey, route:[]}),
+  });
+ }, [routeKey]);
+ const route = draft.key === routeKey ? draft.route : [];
+ const setRoute = (route: [number, number][]) => {
+  setDraft({key:routeKey, route});
+  observe(writeRoutes(routeKey, route), {success:() => {}, failure:() => notify('无法保留当前路线。', 'warning')});
+ };
  useEffect(()=>{
   if (!robot || !active) { setResult(null); return; }
   return sample<NavigationResult>({

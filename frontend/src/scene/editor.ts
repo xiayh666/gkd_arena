@@ -1,3 +1,4 @@
+import {equals} from 'effect/Equal';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
 import type {SceneDocument, SceneDraft, Workspace} from '../api';
@@ -29,7 +30,7 @@ const matches = (project: Workspace, doc: SceneDocument) =>
 export function sceneEditor(state: EditorState, publish: (change: SceneChange) => void) {
   const {workspace, saved, draft, scoped} = state;
   const api = sceneCommands(workspace.id, scoped);
-  const dirty = !!draft && (!saved.revision || JSON.stringify(draft) !== JSON.stringify(saved.document));
+  const dirty = !!draft && (!saved.revision || !equals(draft, saved.document));
   const applied = !!saved.revision && matches(workspace, saved);
   const clean = dirty ? warn('请先保存或放弃当前场景修改。') : Effect.void;
   const select = (value: SceneDocument) => publish({type: 'selected', value});

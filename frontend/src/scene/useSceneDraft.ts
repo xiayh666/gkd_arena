@@ -1,5 +1,5 @@
 import type * as Effect from 'effect/Effect';
-import {useEffect, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {workspaceTask} from '../application/workspace';
 import type {WorkspaceTransport} from '../core/http';
 import {run, observe} from '../core/tasks';
@@ -8,7 +8,7 @@ import {offlineEditor} from '../simulation/engine';
 import {useCommand} from '../ui/useCommand';
 import {useNotifications} from '../ui/notifications';
 import {sceneEditor, SceneWarning, type Operate} from './editor';
-import {draftKey, type SceneSource} from './scene-source';
+import {draftKey, sceneRecovery, type SceneSource} from './scene-source';
 import {useSceneHistory} from './useSceneHistory';
 
 export type {Operate} from './editor';
@@ -37,19 +37,20 @@ export function useSceneDraft(initial: SceneSource, onLoaded?: () => void) {
     }
   });
   const {dirty, applied} = editor;
+  const cacheKey = initial.cacheKey ?? draftKey(workspace);
+  const warned = useRef(false);
   useEffect(() => {
     if (!draft) return;
-    try {
-      const key = draftKey(workspace);
-      if ((scoped || offlineEditor) && saved.revision)
-        window.sessionStorage.setItem(key+'.scene',saved.key);
-      if (dirty)
-        window.sessionStorage.setItem(key, JSON.stringify({ saved, draft }));
-      else window.sessionStorage.removeItem(key);
-    } catch {
-      /* Browser draft recovery is optional. */
-    }
-  }, [workspace, saved, draft, dirty, scoped]);
+    return observe(sceneRecovery(cacheKey, scoped).remember(saved, draft, dirty), {
+      success: () => { warned.current = false; },
+      failure() {
+        if (!warned.current && dirty) {
+          warned.current = true;
+          notify('当前标签页无法保留草稿，请在离开前保存或导出场景。', 'warning');
+        }
+      },
+    });
+  }, [cacheKey, saved, draft, dirty, scoped, notify]);
 
   function submit<A>(task: Effect.Effect<A, Error, WorkspaceTransport>, message?: string) {
     return command.submit(workspaceTask(task), {

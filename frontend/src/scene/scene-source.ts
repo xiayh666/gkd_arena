@@ -1,53 +1,63 @@
 import * as Effect from 'effect/Effect';
-import {sceneCommands} from './scene-commands';
-import {isDraftCache} from './contracts';
+import type {SceneDocument, SceneDraft, Workspace} from '../api';
 import {workspaceTask} from '../application/workspace';
-import {type SceneDocument, type SceneDraft, type Workspace} from '../api';
-import {offlineEditor} from '../simulation/engine';
 import {afterTask, task, type Resource} from '../core/preparation';
+import {attempt} from '../core/tasks';
+import {offlineEditor} from '../simulation/engine';
+import {isDraftCache} from './contracts';
+import {sceneCommands} from './scene-commands';
 
 export interface SceneSource {
   scoped: boolean;
   workspace: Workspace;
   saved: SceneDocument;
   draft: SceneDraft;
+  cacheKey?: string;
 }
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-export function draftKey(project: Workspace) {
-  const key = 'arena.scene.draft.v1.' + project.id;
+export function draftKey(project: Workspace, prefix = '') {
+  const key = prefix + 'arena.scene.draft.v1.' + project.id;
   if (!offlineEditor) return key;
   return key + '.offline.' + project.templates.map(t => [t.key,t.model_revision,...t.programs].join(':')).sort().join('/');
 }
 
-function selectedScene(project: Workspace, scoped: boolean) {
-  if (scoped || offlineEditor) {
-    try {
-      const key = sessionStorage.getItem(draftKey(project) + '.scene');
+// A draft records its own base. The latest read may be a different scene
+// (the server is shared) and cannot silently provide a new write revision.
+export function sceneRecovery(cacheKey: string, scoped: boolean, store: () => Store = () => sessionStorage) {
+  const selected = (project: Workspace) => attempt(() => {
+    if (scoped || offlineEditor) {
+      const key = store().getItem(cacheKey + '.scene');
       if (key && project.scenes.some(scene => scene.key === key)) return key;
-    } catch { /* Storage may be disabled. */ }
-  }
-  return project.loaded_scene;
-}
-
-function restore(workspace: Workspace, scoped: boolean, saved: SceneDocument): SceneSource {
-  try {
-    const cached = JSON.parse(sessionStorage.getItem(draftKey(workspace)) || 'null');
-    if (isDraftCache(cached)) {
-      const draft: SceneDraft = cached.draft;
-      if (draft.world === undefined) draft.world = saved.document.world;
-      return {workspace, scoped, saved:cached.saved, draft};
     }
-  } catch { /* Ignore corrupt browser drafts. */ }
-  return {workspace, scoped, saved, draft:saved.document};
+    return project.loaded_scene;
+  }).pipe(Effect.catch(() => Effect.succeed(project.loaded_scene)));
+
+  const restore = (workspace: Workspace, saved: SceneDocument) => Effect.gen(function*() {
+    const cached = yield* attempt((): unknown => JSON.parse(store().getItem(cacheKey) || 'null'))
+      .pipe(Effect.catch(() => Effect.succeed(null)));
+    const context = {workspace, scoped, cacheKey};
+    if (!isDraftCache(cached)) return {...context, saved, draft:saved.document};
+    const {draft} = cached;
+    const world = cached.saved.key === saved.key ? saved.document.world : cached.saved.document.world;
+    return {...context, saved:cached.saved, draft:draft.world === undefined ? {...draft, world} : draft};
+  });
+
+  const remember = (saved: SceneDocument, draft: SceneDraft, dirty: boolean) => attempt(() => {
+    const storage = store();
+    if (dirty) storage.setItem(cacheKey, JSON.stringify({saved, draft}));
+    else storage.removeItem(cacheKey);
+    if ((scoped || offlineEditor) && saved.revision) storage.setItem(cacheKey + '.scene', saved.key);
+  });
+  return {selected, restore, remember};
 }
 
 // Never switch the running service just to inspect a different project.
-export function sceneSource(id: string, scoped: boolean): Resource<SceneSource> {
+export function sceneSource(id: string, scoped: boolean, prefix = ''): Resource<SceneSource> {
   const commands = sceneCommands(id, scoped);
   const workspace = task(workspaceTask(commands.project));
-  const document = afterTask([workspace], project => {
-    const key = selectedScene(project, scoped);
-    return workspaceTask(commands.read(key));
-  });
-  return afterTask([workspace, document], (project, saved) => Effect.sync(() => restore(project, scoped, saved)));
+  const recovery = afterTask([workspace], project => Effect.succeed(sceneRecovery(draftKey(project, prefix), scoped)));
+  const document = afterTask([workspace, recovery], (project, cache) =>
+    Effect.flatMap(cache.selected(project), key => workspaceTask(commands.read(key))));
+  return afterTask([workspace, document, recovery], (project, saved, cache) => cache.restore(project, saved));
 }
