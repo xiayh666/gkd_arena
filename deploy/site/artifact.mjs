@@ -15,6 +15,6 @@ try {
      url.href.length>8192)throw Error();
   process.stdout.write(url.href+'\n');
 } catch {
-  // No location. The receiver will signal that a stream is required.
-  console.error('Direct artifact link unavailable. Using the verified SSH stream.');
+  // The receiver reports a transfer error before activation.
+  console.error('GitHub did not return a usable artifact location.');
 }

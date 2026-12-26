@@ -1,12 +1,16 @@
+import gzip
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch, call
 
+import delta
 import publish
 from publish import PROGRAMS, INDEX, REPO_ID, WORKFLOW, activate, unpack, verify
 
@@ -73,7 +77,7 @@ class DeliveryTests(unittest.TestCase):
             data.status, data.length = status, length
             with patch.object(publish, "HTTPSConnection") as con:
                 con.return_value.getresponse.return_value = data
-                publish.fetch(io.BytesIO(address), self.root / file)
+                publish.fetch(io.BytesIO(address), self.root / file, length)
                 con.return_value.request.assert_called_once_with(
                     "GET", "/release?part=1", headers={"Accept-Encoding": "identity"})
 
@@ -88,7 +92,74 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             receive(200, 4, "extra")
         with self.assertRaises(publish.TransferUnavailable):
-            publish.fetch(io.BytesIO(), self.root / "empty")
+            publish.fetch(io.BytesIO(), self.root / "empty", 100)
+
+    def test_artifact_ranges_are_exact_and_ordered(self):
+        address = b"https://productionresultssa5.blob.core.windows.net/release?part=1\n"
+        content = bytes(range(255)) * 8000
+
+        class Connection:
+            wrong = False
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def request(self, method, endpoint, headers):
+                self.start, self.end = map(int, headers["Range"].removeprefix("bytes=").split("-"))
+
+            def getresponse(self):
+                result = io.BytesIO(content[self.start:self.end+1])
+                result.length = self.end + 1 - self.start
+                result.status = 206
+                value = f"bytes {self.start}-{self.end}/{len(content)}"
+                result.getheader = lambda _: "bytes 0-0/1" if self.wrong else value
+                return result
+
+            def close(self):
+                pass
+
+        with patch.object(publish, "HTTPSConnection", Connection):
+            target = self.root / "parallel"
+            publish.fetch(io.BytesIO(address), target, len(content))
+            self.assertEqual(target.read_bytes(), content)
+            Connection.wrong = True
+            with self.assertRaisesRegex(ValueError, "Wrong artifact range"):
+                publish.fetch(io.BytesIO(address), self.root / "wrong", len(content))
+
+    def test_delta_round_trip_reuses_only_verified_application_files(self):
+        prior = self.bundle().rename(self.root / "old.tar.gz")
+        for name, path in PROGRAMS.items():
+            (self.root / path).write_bytes(self.files[name])
+        for name, data in self.files.items():
+            if name.startswith("web/"):
+                (self.root / "site" / name).write_bytes(data)
+        self.files["arena-accounts"] += b"version 2"
+        self.files["web/" + WORKSPACE] += b" updated"
+        current, changes = self.bundle(), self.root / "changes"
+        base = delta.build(prior, SHA, current, changes, self.root)
+        self.assertEqual(base, publish.base_id())
+        self.stage.mkdir()
+        restored = publish.restore_delta(changes, self.stage)
+        self.assertEqual(restored.read_bytes(), gzip.decompress(current.read_bytes()))
+        unpack(restored, self.root / "expanded", SHA, raw=True)
+        self.assertEqual((self.root / "expanded/arena-accounts").read_bytes(), self.files["arena-accounts"])
+        (self.root / INDEX).write_bytes(b"other revision")
+        self.assertNotEqual(base, publish.base_id())
+        shutil.rmtree(self.stage)
+        self.stage.mkdir()
+        with self.assertRaisesRegex(ValueError, "Installed files changed"):
+            publish.restore_delta(changes, self.stage)
+
+    def test_delta_cannot_reference_private_or_arbitrary_files(self):
+        for i, name in enumerate(["web/../accounts", "../service", "/etc/hosts", "web/engines/program.js",
+                                  "web/site-app/arena-init-ABCD1234.js", "web/agents/program.bin"]):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                publish.reference(sorted([*PROGRAMS, "web/index.html", name]), self.root / f"invalid{i}")
+
+    def test_server_refuses_full_ssh_stream(self):
+        with patch.dict(os.environ, {"SSH_ORIGINAL_COMMAND": f"publish 123 456 {SHA} site 4096"}):
+            with self.assertRaisesRegex(ValueError, "full site cannot be streamed"):
+                publish.main()
 
     @patch.object(publish, "check_inputs")
     @patch.object(publish, "health")
@@ -158,16 +229,20 @@ class DeliveryTests(unittest.TestCase):
         jobs = [dict(name=n, conclusion="success", head_sha=SHA)
                 for n in ("frontend", "services", "backend", "resources", "deliver")]
 
-        def check(web=False):
+        def check(kind="site"):
             with patch.object(publish, "github", side_effect=[artifact, workflow, {"jobs": jobs}, {"object": head}]):
-                verify(27, 12, SHA, DIGEST, web_only=web)
+                verify(27, 12, SHA, DIGEST, kind=kind)
 
         head = {"sha": SHA}
         check()
         with patch.dict(artifact, {"name": f"arena-web-{SHA}.tar.gz"}):
-            check(True)
+            check("web")
             with self.assertRaises(ValueError):
                 check()
+        with patch.dict(artifact, {"name": f"arena-delta-{SHA}.patch"}):
+            check("delta")
+            with self.assertRaises(ValueError):
+                check("web")
         for d, k, bad in [(head, "sha", "c" * 40), (artifact, "digest", "sha256:" + "a" * 64),
                           (meta, "head_repository_id", 0), (workflow, "event", "pull_request"),
                           (workflow, "workflow_id", 0), (meta, "head_branch", "branch"),

@@ -19,6 +19,10 @@ import (
 var testWorker = strings.Repeat("/* fixture */", 4096)
 var testWorkerURL = "/engines/arena-mujoco-" + strings.Repeat("a", 64) + ".js"
 
+var testAgentBinary = strings.Repeat("agent fixture", 4096)
+var testAgentURL = "/agents/arena-agent-linux-amd64-" + strings.Repeat("a", 64) + ".bin"
+var testInstallURL = "/agents/arena-agent-linux-arm64-" + strings.Repeat("b", 64) + ".tar.gz"
+
 var cardGLB = "glTF\x02\x00\x00\x00\x14\x04\x00\x00\x00\x04\x00\x00JSON" + fmt.Sprintf("%-1024s", `{"asset":{"version":"2.0"}}`)
 
 func TestOverlayIsOptIn(t *testing.T) {
@@ -52,6 +56,14 @@ func TestPeerRoutePermissions(t *testing.T) {
 	}{
 		{resourceRequest{Path: "/previews"}, "view"},
 		{resourceRequest{Path: testWorkerURL}, "workspace"},
+		{resourceRequest{Path: testAgentURL}, "workspace"},
+		{resourceRequest{Path: testInstallURL}, "workspace"},
+		{resourceRequest{Path: testAgentURL, Offset: 1}, ""},
+		{resourceRequest{Path: testAgentURL, Upload: 1}, ""},
+		{resourceRequest{Path: testAgentURL + "?file=x"}, ""},
+		{resourceRequest{Path: strings.Replace(testAgentURL, "amd64", "other", 1)}, ""},
+		{resourceRequest{Path: strings.Replace(testAgentURL, ".bin", ".json", 1)}, ""},
+		{resourceRequest{Path: "/agents/../server"}, ""},
 		{resourceRequest{Path: testWorkerURL + "?version=x"}, ""},
 		{resourceRequest{Path: testWorkerURL, Offset: 2}, ""},
 		{resourceRequest{Path: testWorkerURL, Upload: 4}, ""},
@@ -308,7 +320,11 @@ func TestDirectTransferWithLivePermissions(t *testing.T) {
 	checkTransfer(t, pc, upload, nil, 403, "")
 	engine := resourceRequest{Path: testWorkerURL, Gzip: true}
 	checkTransfer(t, pc, engine, nil, 403, "")
+	agentFile := resourceRequest{Path: testAgentURL, Gzip: true}
+	checkTransfer(t, pc, agentFile, nil, 403, "")
 	change("workspace")
+	checkTransfer(t, pc, agentFile, nil, 200, testAgentBinary)
+	checkTransfer(t, pc, resourceRequest{Path: testInstallURL}, nil, 200, "installer")
 	checkTransfer(t, pc, engine, nil, 200, testWorker)
 	checkTransfer(t, pc, resourceRequest{Path: strings.Replace(testWorkerURL, strings.Repeat("a", 64), strings.Repeat("b", 64), 1)}, nil, 404, "")
 	checkTransfer(t, pc, preview, nil, 200, cardGLB)
@@ -347,6 +363,7 @@ func TestDirectTransferWithLivePermissions(t *testing.T) {
 	checkTransfer(t, pc, file, nil, 403, "")
 	checkTransfer(t, pc, upload, nil, 403, "")
 	checkTransfer(t, pc, engine, nil, 403, "")
+	checkTransfer(t, pc, agentFile, nil, 403, "")
 	call(t, g, m, "POST", "/api/account/logout", "", 204)
 	call(t, g, m, "POST", "/api/account/peer", "{}", 401)
 }

@@ -99,6 +99,8 @@ func setup(t *testing.T) (*gateway, *sql.DB) {
 	file("web/index.html", `<!--arena-preload:<link rel="modulepreload" href="/site-app/work.js">:arena-preload--><script type="application/json" id="arena-session"><!--arena-session--></script>`)
 	file("web/site-ui/index.js", "login")
 	file("web/site-app/work.js", "workbench")
+	file("web"+testAgentURL, testAgentBinary)
+	file("web"+testInstallURL, "installer")
 	for _, name := range []string{"mujoco", "navigation", "planner"} {
 		file("web/engines/arena-"+name+"-"+strings.Repeat("a", 64)+".js", testWorker)
 	}
@@ -197,6 +199,15 @@ func TestOwnerAndRegistration(t *testing.T) {
 	}
 	if json.Unmarshal(list.Body.Bytes(), &response) != nil || response.Counts["pending"] != 1 || len(response.Users) != 1 || response.Users[0].Username != "设计组_a" {
 		t.Fatal("member search mismatch")
+	}
+}
+
+func TestAgentDoesNotUseHTTP(t *testing.T) {
+	g, _ := setup(t)
+	admin := signin(t, g, "login", adminBody)
+	for _, path := range []string{testAgentURL, testInstallURL} {
+		call(t, g, nil, "GET", path, "", 401)
+		call(t, g, admin, "GET", path, "", 404)
 	}
 }
 

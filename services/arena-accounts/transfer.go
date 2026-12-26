@@ -30,6 +30,7 @@ const (
 )
 
 var (
+	agentPath  = regexp.MustCompile(`^/agents/arena-agent-linux-(?:amd64|arm64)-[0-9a-f]{64}\.(?:bin|tar\.gz)$`)
 	uploadPath = regexp.MustCompile(`^/api/v1/robot-models/upload/(?:stl/(?:mm|cm|m)|step/mm)$`)
 	workAsset  = regexp.MustCompile(`^/assets/(?:robots|devices|fields?|scenes?|worlds?|models|uploads)/[A-Za-z0-9_./-]+\.(?:glb|stl|bin|json|webp|png|jpg|jpeg)$`)
 )
@@ -71,8 +72,8 @@ func (g *gateway) routeResource(req resourceRequest) (resourceRoute, bool) {
 		return resourceRoute{}, false
 	}
 	switch {
-	case workerPath.MatchString(p) && req.Path == p && req.Offset == 0:
-		return resourceRoute{"workspace", strings.TrimPrefix(p, "/"), "engine"}, true
+	case (workerPath.MatchString(p) || agentPath.MatchString(p)) && req.Path == p && req.Offset == 0:
+		return resourceRoute{"workspace", strings.TrimPrefix(p, "/"), "program"}, true
 	case p == "/browser-index" && req.Offset == 0:
 		return resourceRoute{"download", "", "index"}, true
 	case g.devicePreviews[p] != nil && req.Offset == 0 && u.RawQuery == "":
@@ -240,7 +241,7 @@ func (u *uploadReader) Read(dst []byte) (int, error) {
 
 func (s *peerSession) stream(ctx context.Context, ch datachannel.ReadWriteCloserDeadliner, route resourceRoute, req resourceRequest) {
 	p := s.g.peers
-	if route.kind == "engine" {
+	if route.kind == "program" {
 		file, err := s.g.web.Open(route.endpoint)
 		if err != nil {
 			_ = writeFrame(ch, resourceReply{Status: 404})
@@ -252,7 +253,7 @@ func (s *peerSession) stream(ctx context.Context, ch datachannel.ReadWriteCloser
 			_ = writeFrame(ch, resourceReply{Status: 404})
 			return
 		}
-		s.send(ctx, ch, file, stat.Size(), req.Gzip)
+		s.send(ctx, ch, file, stat.Size(), req.Gzip && !strings.HasSuffix(route.endpoint, ".tar.gz"))
 		return
 	}
 	if route.kind == "index" {

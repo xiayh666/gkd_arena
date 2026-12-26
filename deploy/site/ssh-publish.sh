@@ -7,16 +7,15 @@ umask 077
 [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$ARTIFACT_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]
 [[ "$SITE_HOST" =~ ^[a-z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
 [[ "$SSH_HOST_KEY" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+$ ]]
-archive="arena-site-$GITHUB_SHA.tar.gz"
-test -s "$archive"
-[[ "$(sha256sum "$archive" | cut -d' ' -f1)" == "$SITE_DIGEST" ]]
+[[ "$ACCOUNTS_DIGEST" =~ ^[0-9a-f]{64}$ && "$RUNTIME_DIGEST" =~ ^[0-9a-f]{64}$ ]]
+[[ "${DELTA_BASE:-none}" =~ ^([0-9a-f]{64}|none)$ ]]
 # An old run may have finished building after another push.
 if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" != "$GITHUB_SHA" ]]; then
   echo "This commit has been superseded. Refusing to deploy it." >&2
   exit 1
 fi
 tmp=$(mktemp -d "$RUNNER_TEMP/arena-ssh.XXXXXXXX")
-trap 'rm -f -- "$tmp/key" "$tmp/hosts"; rmdir -- "$tmp"' EXIT
+trap 'rm -f -- "$tmp/key" "$tmp/hosts" "$tmp/changes"; rmdir -- "$tmp"' EXIT
 printf '%s\n' "$SSH_DEPLOY_KEY" > "$tmp/key"
 unset SSH_DEPLOY_KEY
 printf 'arena-delivery %s\n' "$SSH_HOST_KEY" > "$tmp/hosts"
@@ -28,29 +27,37 @@ delivery() {
     -o "ProxyCommand=node deploy/site/proxy.mjs wss://$SITE_HOST/.well-known/arena-delivery" \
     "$DEPLOY_USER@$SITE_HOST" "$@"
 }
-program_hash() { tar -xOf "$archive" "$1" | sha256sum | cut -d' ' -f1; }
-accounts=$(program_hash arena-accounts)
-runtime=$(program_hash arena-runtime)
-kind=$(delivery matches "$accounts" "$runtime" </dev/null)
+kind=$(delivery matches "$ACCOUNTS_DIGEST" "$RUNTIME_DIGEST" "${DELTA_BASE:-none}" </dev/null)
 case "$kind" in
-  web)
-    archive="arena-web-$GITHUB_SHA.tar.gz"
-    [[ "$WEB_ARTIFACT_ID" =~ ^[0-9]+$ && "$(sha256sum "$archive" | cut -d' ' -f1)" == "$WEB_DIGEST" ]]
-    ARTIFACT_ID=$WEB_ARTIFACT_ID
-    ;;
-  site) ;;
+  delta) ARTIFACT_ID=$DELTA_ARTIFACT_ID; checksum=$DELTA_DIGEST ;;
+  web) ARTIFACT_ID=$WEB_ARTIFACT_ID; checksum=$WEB_DIGEST ;;
+  site) checksum=$SITE_DIGEST ;;
   *) echo "Could not confirm installed programs" >&2; exit 1 ;;
 esac
-echo "Delivering $kind archive ($(stat -c %s "$archive") bytes)"
-args=("$GITHUB_RUN_ID" "$ARTIFACT_ID" "$GITHUB_SHA" "$kind")
+[[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$checksum" =~ ^[a-f0-9]{64}$ ]]
+artifact="repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
+size=$(gh api "$artifact" --jq '.size_in_bytes')
+[[ "$size" =~ ^[1-9][0-9]{0,7}$ ]] && ((size <= 67108864)) || exit 1
+case "$kind" in
+  delta) echo "Using changes against the installed revision ($size bytes)" ;;
+  web) echo "Reusing both installed services. Web files only ($size bytes)" ;;
+  site) echo "No matching base. Origin will fetch a complete build from GitHub ($size bytes)" ;;
+esac
+args=("$GITHUB_RUN_ID" "$ARTIFACT_ID" "$GITHUB_SHA" "$kind" "$size")
 if node deploy/site/artifact.mjs "$ARTIFACT_ID" | delivery fetch "${args[@]}"; then
-  echo "Origin fetched the artifact directly"
+  echo "Origin fetched the $kind artifact directly from GitHub"
 else
   result=${PIPESTATUS[1]}
-  # Refusals, SSH errors and activation failures must never replay a release.
+  # Network failure before verification is the only permissible retry.
   if [[ $result -ne 75 ]]; then exit 1; fi
-  echo "Direct download unavailable, sending the verified archive over SSH"
-  delivery publish "${args[@]}" < "$archive"
+  if [[ $kind == site ]]; then
+    echo "GitHub transfer failed. No full archive will be sent over SSH. The live revision is unchanged." >&2
+    exit 1
+  fi
+  echo "GitHub transfer unavailable. Relaying only the verified $kind changes ($size bytes)."
+  gh api "$artifact/zip" > "$tmp/changes" 2>/dev/null
+  [[ "$(stat -c %s "$tmp/changes")" == "$size" && "$(sha256sum "$tmp/changes" | cut -d' ' -f1)" == "$checksum" ]]
+  delivery publish "${args[@]}" < "$tmp/changes"
 fi
 unset GH_TOKEN
 curl -fsS --max-time 25 --retry 3 "https://$SITE_HOST/?revision=$GITHUB_SHA" \

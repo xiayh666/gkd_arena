@@ -1,4 +1,5 @@
 """Restricted SSH command. Installed separately from the application it updates."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -7,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import resource
 import select
 import shutil
 import signal
@@ -49,14 +51,14 @@ def worker_files(manifest):
         yield f"arena-{name}-{checksum}.js", checksum
 
 
-def unpack(archive, stage, sha, *, web_only=False):
+def unpack(archive, stage, sha, *, web_only=False, raw=False):
     require(archive.stat().st_size <= LIMIT, "Release is too large")
     required = {"web/index.html", "REVISION", "simulation.json", "catalog.sha256"}
     required.update({"programs.json"} if web_only else PROGRAMS)
     stage.mkdir()
     seen = set()
     total = 0
-    with tarfile.open(archive, "r:gz") as bundle:
+    with tarfile.open(archive, "r:" if raw else "r:gz") as bundle:
         for item in bundle:
             name = item.name
             web = name.startswith("web/") and assets.fullmatch(name[4:])
@@ -103,13 +105,14 @@ def github(path):
             time.sleep(2)
 
 
-def verify(run, artifact, sha, checksum, *, web_only=False):
+def verify(run, artifact, sha, checksum, *, kind="site"):
     # The SSH key only transports a published Actions artifact. It cannot
     # authorize an arbitrary executable, pull request, tag or old revision.
     a = github(f"actions/artifacts/{artifact}")
     meta = a["workflow_run"]
-    kind = "web" if web_only else "site"
-    require(a["id"] == artifact and a["name"] == f"arena-{kind}-{sha}.tar.gz" and not a["expired"]
+    extension = "patch" if kind == "delta" else "tar.gz"
+    require(kind in ("site", "web", "delta") and a["id"] == artifact
+            and a["name"] == f"arena-{kind}-{sha}.{extension}" and not a["expired"]
             and a["digest"] == "sha256:" + checksum and meta["id"] == run
             and meta["repository_id"] == meta["head_repository_id"] == REPO_ID
             and meta["head_sha"] == sha and meta["head_branch"] == "main", "Unverified artifact")
@@ -122,6 +125,62 @@ def verify(run, artifact, sha, checksum, *, web_only=False):
     passed = {job["name"] for job in jobs if job["conclusion"] == "success" and job["head_sha"] == sha}
     require({"frontend", "backend", "resources", "services", "deliver"} <= passed, "CI gates incomplete")
     require(github("git/ref/heads/main")["object"]["sha"] == sha, "A newer main revision exists")
+
+
+def base_id(root=None):
+    # The SHA of index.html covers the live revision and its asset references.
+    files = [root / name if root else ROOT / path for name, path in sorted(PROGRAMS.items())]
+    files.append(root / "web/index.html" if root else ROOT / INDEX)
+    return hashlib.sha256("".join(digest(p) for p in files).encode()).hexdigest()
+
+
+def reference(names, destination, *, stage=None):
+    # Only application files that were present in the public Actions build.
+    # Never use directories, private resources, service state or SSH files.
+    require(isinstance(names, list) and 0 < len(names) <= 512 and names == sorted(set(names))
+            and {*PROGRAMS, "web/index.html"} <= set(names), "Invalid reference file list")
+    with destination.open("xb") as output:
+        for name in names:
+            if name in PROGRAMS:
+                target = ROOT / PROGRAMS[name]
+            else:
+                require(name == "web/index.html" or name.startswith("web/") and assets.fullmatch(name[4:]),
+                        "Unexpected reference file")
+                target = ROOT / "site" / name
+            if stage:
+                target = stage / name
+            require(target.is_file() and not target.is_symlink() and output.tell() + target.stat().st_size <= LIMIT,
+                    "Missing or invalid reference file")
+            with target.open("rb") as source:
+                shutil.copyfileobj(source, output)
+
+
+def restore_delta(artifact, folder):
+    # Verify the GitHub artifact BEFORE parsing the patch or invoking zstd.
+    # Bound disk, memory and time even for malformed or incomplete input.
+    reference_file = folder / "previous"
+    result = folder / "site.tar"
+    with artifact.open("rb", buffering=0) as stream:
+        header = stream.readline(65536)
+        require(header.endswith(b"\n"), "Missing delta header")
+        meta = json.loads(header)
+        require(meta["format"] == 1 and 0 < meta["size"] <= LIMIT
+                and digest_re.fullmatch(meta["base"]) and digest_re.fullmatch(meta["target"]),
+                "Invalid delta metadata")
+        reference(meta["files"], reference_file)
+        require(digest(reference_file) == meta["base"], "Installed files changed since the base revision")
+
+        def file_limit():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (meta["size"], meta["size"]))
+
+        with result.open("xb") as output:
+            subprocess.run(["zstd", "-dq", "-M64MB", f"--patch-from={reference_file}", "-c"],
+                           stdin=stream, stdout=output, timeout=30, check=True,
+                           preexec_fn=file_limit, stderr=subprocess.DEVNULL)
+    require(result.stat().st_size == meta["size"] and digest(result) == meta["target"],
+            "Reconstructed site does not match the verified release")
+    print(f"Restored verified site ({meta['size']} bytes) from local files and delta", flush=True)
+    return result
 
 
 def replace(source, target):
@@ -299,39 +358,57 @@ def artifact_url(raw):
     return url
 
 
-def fetch(stream, archive):
-    def expired(*_):
+def fetch(stream, archive, size):
+    # Multiple bounded byte ranges avoid serializing a large download on
+    # a single cross-region connection. Small deltas require only one GET.
+    require(0 < size <= LIMIT, "Invalid artifact size")
+    raw = stream.readline(8194)
+    if not raw:
         raise TransferUnavailable()
+    require(raw.endswith(b"\n"), "Invalid artifact address")
+    url = artifact_url(raw[:-1])
+    parts = min(6, (size + 262143) // 262144)
+    deadline = time.monotonic() + max(38, min(420, size / 75000))
 
-    previous = signal.signal(signal.SIGALRM, expired)
-    signal.alarm(90)
-    try:
-        raw = stream.readline(8194)
-        if not raw:
-            raise TransferUnavailable()
-        require(raw.endswith(b"\n"), "Invalid artifact address")
-        url = artifact_url(raw[:-1])
-        connection = HTTPSConnection(url.netloc, timeout=15)
+    def copy_range(part):
+        start, stop = size * part // parts, size * (part + 1) // parts
+        headers = {"Accept-Encoding": "identity"}
+        if parts > 1:
+            headers["Range"] = f"bytes={start}-{stop - 1}"
+        connection = HTTPSConnection(url.netloc, timeout=12)
         try:
-            connection.request("GET", url.path + "?" + url.query, headers={"Accept-Encoding": "identity"})
+            connection.request("GET", url.path + "?" + url.query, headers=headers)
             with connection.getresponse() as response:
-                if response.status != 200:
+                if response.status != (206 if parts > 1 else 200):
                     raise TransferUnavailable()
-                require(response.length is not None and 0 < response.length <= LIMIT, "Invalid artifact size")
-                expected = response.length
-                with archive.open("xb") as out:
-                    while chunk := response.read(256 * 1024):
-                        require(out.tell() + len(chunk) <= expected, "Artifact exceeds its size")
-                        out.write(chunk)
-                    if out.tell() != expected:
+                if parts > 1:
+                    require(response.getheader("Content-Range") == f"bytes {start}-{stop - 1}/{size}",
+                            "Wrong artifact range")
+                require(response.length == stop - start, "Invalid artifact size")
+                pos = start
+                while pos < stop:
+                    if time.monotonic() >= deadline:
                         raise TransferUnavailable()
+                    chunk = response.read(min(65536, stop - pos))
+                    if not chunk:
+                        raise TransferUnavailable()
+                    require(pos + len(chunk) <= stop and os.pwrite(out.fileno(), chunk, pos) == len(chunk),
+                            "Cannot store artifact range")
+                    pos += len(chunk)
+                if response.read(1):
+                    raise ValueError("Artifact exceeds its size")
         except (OSError, HTTPException):
             raise TransferUnavailable() from None
         finally:
             connection.close()
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous)
+
+    with archive.open("xb") as out:
+        if parts == 1:
+            copy_range(0)
+        else:
+            with ThreadPoolExecutor(max_workers=parts) as pool:
+                list(pool.map(copy_range, range(parts)))
+    require(archive.stat().st_size == size, "Incomplete download")
 
 
 def main():
@@ -342,27 +419,40 @@ def main():
         health()
         print("Arena delivery ready")
         return
-    compare = re.fullmatch(r"matches ([0-9a-f]{64}) ([0-9a-f]{64})", command)
+    compare = re.fullmatch(r"matches ([0-9a-f]{64}) ([0-9a-f]{64})(?: ([0-9a-f]{64}|none))?", command)
     if compare:
-        expected = dict(zip(sorted(PROGRAMS), compare.groups()))
+        if compare[3] not in (None, "none") and shutil.which("zstd") and base_id() == compare[3]:
+            print("delta")
+            return
+        expected = dict(zip(sorted(PROGRAMS), compare.groups()[:2]))
         print("web" if installed() == expected else "site")
         return
-    match = re.fullmatch(r"(publish|fetch) ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) ([0-9a-f]{40})(?: (site|web))?", command)
+    match = re.fullmatch(r"(publish|fetch) ([1-9][0-9]{0,18}) ([1-9][0-9]{0,18}) ([0-9a-f]{40}) (site|web|delta) ([1-9][0-9]{0,7})", command)
     require(match, "Only a verified Arena release is accepted")
-    method, run, artifact, sha, kind = match.groups()
-    web_only = kind == "web"
+    method, run, artifact, sha, kind, length = match.groups()
+    size = int(length)
+    require(size <= LIMIT, "Invalid transfer length")
+    require(method == "fetch" or kind != "site", "A full site cannot be streamed over SSH")
     with locked(), tempfile.TemporaryDirectory(dir=ROOT / "delivery") as temp:
         # Disconnects during upload cannot affect the live site. Once
         # authenticated and verified, finish the transaction even on SSH EOF.
         archive = Path(temp) / "site.tar.gz"
         start = time.monotonic()
-        (fetch if method == "fetch" else receive)(sys.stdin.buffer, archive)
+        if method == "fetch":
+            if not select.select([sys.stdin.buffer], [], [], 20)[0]:
+                raise TransferUnavailable()
+            fetch(sys.stdin.buffer, archive, size)
+        else:
+            receive(sys.stdin.buffer, archive)
+        require(archive.stat().st_size == size, "Transferred size mismatch")
         elapsed = time.monotonic() - start
-        print(f"{method} {kind or 'site'}: {archive.stat().st_size} bytes in {elapsed:.2f}s", flush=True)
-        verify(int(run), int(artifact), sha, digest(archive), web_only=web_only)
+        print(f"{method} {kind}: {archive.stat().st_size} bytes in {elapsed:.2f}s", flush=True)
+        verify(int(run), int(artifact), sha, digest(archive), kind=kind)
         print("Verified artifact digest and main CI checks", flush=True)
         stage = Path(temp) / "stage"
-        paths = unpack(archive, stage, sha, web_only=web_only)
+        if kind == "delta":
+            archive = restore_delta(archive, Path(temp))
+        paths = unpack(archive, stage, sha, web_only=kind == "web", raw=kind == "delta")
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
         activate(stage, paths, sha)
 
