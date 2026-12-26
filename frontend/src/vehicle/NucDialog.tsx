@@ -1,4 +1,4 @@
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
 import {useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,Divider,TextField,Typography} from '@mui/material';
 import {saveDevice,validateDevice,type Nuc} from './registry';
@@ -7,21 +7,19 @@ type Props={scope:string;devices:Nuc[];device?:Nuc;onClose:()=>void;onSaved:(d:N
 export default function NucDialog({scope,devices,device,onClose,onSaved}:Props){
   const [entry,setEntry]=useState<Nuc>(()=>device??{id:crypto.randomUUID(),name:'',host:'',port:17904,user:'',revision:''});
   const [password,update]=useState('');
-  const [busy,disable]=useState(false);
+  const {busy, submit:save} = useCommand(scope);
   const [error,fail]=useState('');
   const patch=(change:Partial<Nuc>)=>{fail('');setEntry(prev=>({...prev,...change}));};
   const changed=device&&(device.user!==entry.user||device.host!==entry.host||device.port!==entry.port);
-  const save = useTaskSlot();
   async function submit(){
     if(busy)return;
     const d={...entry,name:entry.name.trim(),user:entry.user.trim(),host:entry.host.trim()};
     const issue=validateDevice(d);
     if(issue)return fail(issue);
     if(devices.some(n=>n.id!==entry.id&&n.name===d.name))return fail('已有同名 NUC，请更换名称');
-    disable(true);
-    await save.start(saveDevice(scope, d, password, device), {
+    await save(saveDevice(scope, d, password, device), {
       success: onSaved,
-      failure(error) { fail(error.message || '无法保存设备'); disable(false); },
+      failure(error) { fail(error.message || '无法保存设备'); },
     });
   }
   const heading={gridColumn:'1/-1',color:'primary.main',fontWeight:600};

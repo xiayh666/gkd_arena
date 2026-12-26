@@ -1,6 +1,6 @@
 import {binaries, initialExperiment, simulateExperiment} from './experiment';
 import {observe} from '../core/tasks';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
 import {DownloadGate} from '../downloads/DownloadGate';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Box,Button,Chip,CircularProgress,LinearProgress,Slider,TextField,IconButton,Stack,ToggleButton,ToggleButtonGroup,Tooltip,Typography} from '@mui/material';
@@ -67,8 +67,8 @@ export default function ObstacleExperiment(){
  return <DownloadGate urls={binaries} subject="避障实验"><LocalExperiment/></DownloadGate>;
 }
 function LocalExperiment(){
- const notify=useNotifications(),request=useTaskSlot();
- const [density,setDensity]=useState(40),[running,setRunning]=useState(false),[requestMs,setRequestMs]=useState<number|null>(null);
+ const notify=useNotifications(),request=useCommand();
+ const [density,setDensity]=useState(40),[requestMs,setRequestMs]=useState<number|null>(null);
  const [loaded,setLoaded]=useState<Loaded|null>(null),[error,setError]=useState(''),[selected,setSelected]=useState(-1),[view,setView]=useState(INITIAL),[mode,setMode]=useState('local'),[focus,setFocus]=useState(0);
  useEffect(() => observe(initialExperiment, {
   success({loaded, selected}) { setLoaded(loaded); setSelected(selected); },
@@ -79,17 +79,16 @@ function LocalExperiment(){
   if(!validNoiseDensity(nextDensity)){notify('噪点密度须在 0 至 200 点/平方米之间','error');return;}
   const seed=newRandom?crypto.getRandomValues(new Uint32Array(1))[0]:loaded.meta.generation?.seed??9811;
   const started = performance.now();
-  setRunning(true);
-  await request.start(simulateExperiment(nextDensity, seed), {
+  await request.submit(simulateExperiment(nextDensity, seed), {
    success(result) {
     setLoaded(result);
     setDensity(nextDensity);
     setRequestMs(performance.now() - started);
    },
    failure: error => notify(error.name === 'TimeoutError' ? '推演已超时，请重试' : error.message, 'error'),
-   settled: () => setRunning(false),
   });
  }
+ const running = request.busy;
  const cell=useMemo(()=>loaded?.meta.cells.find(c=>c.y*loaded.meta.width+c.x===selected),[loaded,selected]);
  const data=loaded?.meta,x=selected>=0&&data?selected%data.width:0,y=selected>=0&&data?Math.floor(selected/data.width):0;
 

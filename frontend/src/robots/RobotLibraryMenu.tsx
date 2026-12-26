@@ -5,7 +5,7 @@ import {Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,ListItemIcon,M
 import {Copy,Plus,Trash2} from 'lucide-react';
 import type * as Effect from 'effect/Effect';
 import type {WorkspaceTransport} from '../core/http';
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
 import {workspaceTask} from '../application/workspace';
 import {type Definition} from '../api';
 import {useNotifications} from '../ui/notifications';
@@ -13,17 +13,15 @@ import {useNotifications} from '../ui/notifications';
 import {createRobot, robotUsage, removeRobot, type Usage} from './repository';
 export default function RobotLibraryMenu({robots,busy,onRefresh,onAssembly,children}:{robots:Definition[];busy:boolean;onRefresh:()=>void;onAssembly?:(id:string)=>void;children:(context:(e:MouseEvent,key:string|null)=>void,newRobot:()=>void)=>React.ReactNode}){
  const notify=useNotifications(),pending=useRef<(()=>void)|null>(null);
- const [menu,setMenu]=useState<{left:number;top:number;key:string|null}|null>(null),[creating,setCreating]=useState(false),[working,setWorking]=useState(false);
+ const [menu,setMenu]=useState<{left:number;top:number;key:string|null}|null>(null),[creating,setCreating]=useState(false);
  const [source,setSource]=useState(''),[name,setName]=useState(''),[version,setVersion]=useState('1.0.0');
  const [deleting,setDeleting]=useState<{key:string;usage:Usage}|null>(null);
  const context=(e:MouseEvent,key:string|null)=>{e.preventDefault();e.stopPropagation();setMenu({left:e.clientX,top:e.clientY,key});};
  const begin=(key?:string)=>{setSource(key||'');setName('');setVersion('1.0.0');setCreating(true);};
- const operation = useTaskSlot();
+ const {busy:working, submit:runCommand} = useCommand();
  function submit<A>(task: Effect.Effect<A,Error,WorkspaceTransport>, label:string, success:(value:A) => void) {
-  if (operation.busy) return;
-  setWorking(true);
-  return operation.start(workspaceTask(task), {
-   success, failure: error => notify(label + '：' + error, 'error'), settled: () => setWorking(false),
+  return runCommand(workspaceTask(task), {
+   success, failure: error => notify(label + '：' + error, 'error'),
   });
  }
  const create = () => {

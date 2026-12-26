@@ -1,9 +1,10 @@
-import {useTaskSlot} from '../ui/useTaskSlot';
+import {useCommand} from '../ui/useCommand';
 import {useState,type ReactNode} from 'react';
 import {Alert,AppBar,Box,Button,Card,CardActionArea,CardContent,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,Stack,TextField,Toolbar,Tooltip,Typography} from '@mui/material';
 import {Cpu,Layers,Plus,Search,Trash2} from 'lucide-react';
 import WorkspaceModes from './WorkspaceModes';
-import {removeDevice,useDevices,type Nuc} from './registry';
+import {removeDevice,type Nuc} from './registry';
+import {useDevices} from './useDevices';
 import NucDialog from './NucDialog';
 import {AgentInstaller} from './AgentUpdatePanel';
 
@@ -13,9 +14,9 @@ export default function NucDevices({navigation,expanded}:{navigation:ReactNode;e
   const [remove,setRemove]=useState<Nuc>();
   const [query,search]=useState('');
   const [problem,setProblem]=useState('');
-  const removal = useTaskSlot();
+  const removal = useCommand(scope);
   const confirmRemove = () => {
-    if (remove) void removal.start(removeDevice(scope, remove), {
+    if (remove) void removal.submit(removeDevice(scope, remove), {
       failure: () => setProblem('无法移除设备'),
       settled: () => setRemove(undefined),
     });
@@ -59,11 +60,11 @@ export default function NucDevices({navigation,expanded}:{navigation:ReactNode;e
     </Box>
     {edit!==undefined&&<NucDialog scope={scope} devices={devices} device={edit??undefined} onClose={()=>setEdit(undefined)}
       onSaved={()=>{setEdit(undefined);search('');}}/>}
-    <Dialog open={!!remove} onClose={()=>setRemove(undefined)}>
+    <Dialog open={!!remove} onClose={()=>{if (!removal.busy) setRemove(undefined);}}>
       <DialogTitle>移除 {remove?.name}？</DialogTitle>
       <DialogContent>此浏览器上保存的设备和密码会一并移除。关联的机器人需要重新选择 NUC。</DialogContent>
-      <DialogActions><Button onClick={()=>setRemove(undefined)}>取消</Button>
-        <Button color="error" onClick={confirmRemove}>移除</Button>
+      <DialogActions><Button disabled={removal.busy} onClick={()=>setRemove(undefined)}>取消</Button>
+        <Button color="error" disabled={removal.busy} onClick={confirmRemove}>移除</Button>
       </DialogActions>
     </Dialog>
   </Box>;

@@ -1,10 +1,7 @@
 import * as Effect from 'effect/Effect';
 import {transaction as transact} from '../core/indexeddb';
-import {lifetime, listen} from '../core/lifetime';
+import {listen} from '../core/lifetime';
 import {fromPromise, run} from '../core/tasks';
-import {useTaskSlot} from '../ui/useTaskSlot';
-import {useEffect,useState} from 'react';
-import {useAccount} from '../accounts/account';
 
 // NUC records belong to an operator's browser. No URL, user or credential
 // travels through the project API. Bindings refer to opaque device IDs.
@@ -97,32 +94,16 @@ export function removeDevice(scope: string, device: Nuc) {
   });
 }
 
-export function useDevices(enabled=true){
-  const account=useAccount();
-  const scope=accountScope(account?.user.id);
-  const [result,setResult]=useState<{scope:string;devices:Nuc[];error?:string}>();
-  const listing = useTaskSlot();
-  useEffect(() => {
-    if (!enabled) return;
-    const devices = Effect.map(transaction<Row[]>('readonly', store => store.index('by-owner').getAll(scope)),
-      rows => rows.map(row => row.device).filter(device => !validateDevice(device))
-        .sort((a,b) => a.name.localeCompare(b.name)));
-    const reload = () => {
-      void listing.start(devices, {
-        success: devices => setResult({scope, devices}),
-        failure: () => setResult({scope, devices:[], error:'无法读取本机设备，请允许浏览器使用 IndexedDB。'}),
-      }, 'latest');
-    };
-    return lifetime(Effect.gen(function*() {
-      yield* Effect.addFinalizer(() => Effect.sync(listing.cancel));
-      yield* listen(updates, 'change', reload);
-      yield* listen(window, 'focus', reload);
-      yield* listen(window, 'storage', reload);
-      reload();
-    }));
-  }, [enabled, scope, listing]);
-  return {scope,devices:result?.scope===scope?result.devices:[],loading:result?.scope!==scope,error:result?.scope===scope?result.error:undefined};
-}
+export const listDevices = (scope: string) =>
+  Effect.map(transaction<Row[]>('readonly', store => store.index('by-owner').getAll(scope)),
+    rows => rows.map(row => row.device).filter(device => !validateDevice(device))
+      .sort((a, b) => a.name.localeCompare(b.name)));
+
+export const watchDevices = (events: EventTarget, reload: () => void) => Effect.gen(function*() {
+  yield* listen(updates, 'change', reload);
+  yield* listen(events, 'focus', reload);
+  yield* listen(events, 'storage', reload);
+});
 
 // A mount belongs to a shared robot definition, never a scene or project.
 export const mountKey=(scope:string,robot:string)=>'arena.robot.nuc.v1.'+JSON.stringify([scope,robot]);

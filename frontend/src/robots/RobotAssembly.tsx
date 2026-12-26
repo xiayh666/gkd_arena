@@ -1,7 +1,7 @@
 import {createRobot, modelChoices, uploadModel, type Choice} from './repository';
-import {observe} from '../core/tasks';
-import {useTaskSlot} from '../ui/useTaskSlot';
-import {Suspense,useEffect,useState} from 'react';
+import {useQuery} from '../ui/useQuery';
+import {useCommand} from '../ui/useCommand';
+import {Suspense,useState} from 'react';
 import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,LinearProgress,MenuItem,Stack,Step,StepLabel,Stepper,TextField,Typography} from '@mui/material';
 import {workspaceTask} from '../application/workspace';
 import type {Definition} from '../api';
@@ -19,43 +19,36 @@ export default function RobotAssembly({robots,onClose,onCreated,busy}:{
  robots:Definition[];onClose:()=>void;onCreated:(id:string,assembly:boolean)=>void;busy:boolean;
 }){
  const [step,setStep]=useState(0),[name,setName]=useState(''),[version,setVersion]=useState('1.0.0');
- const [choices,setChoices]=useState<Choice[]>(),[selected,setSelected]=useState<Choice>();
- const [working,setWorking]=useState(false),[error,setError]=useState(''),[loadError,setLoadError]=useState('');
+ const [selected,setSelected]=useState<Choice>();
+ const [error,setError]=useState('');
  const [stl,setStl]=useState<File>();
- const [unit,setUnit]=useState('mm'),[uploading,setUploading]=useState(false);
+ const [unit,setUnit]=useState('mm');
  const [part,setPart]=useState(''),[library,setLibrary]=useState(false);
  const inspect=selected?.visual.cad_format?'核对部件':'核对关节';
- const uploadSlot = useTaskSlot(), creation = useTaskSlot();
+ const {busy:uploading, submit:uploadFile} = useCommand();
+ const {busy:working, submit:createDefinition} = useCommand();
  async function upload(file:File,scale=unit){
   if(uploading||working)return;
   setError('');setSelected(undefined);setPart('');
-  setUploading(true);
-  await uploadSlot.start(uploadModel(file, scale), {
+  await uploadFile(uploadModel(file, scale), {
    success(data) {
     setStl(file.name.toLowerCase().endsWith('.stl') ? file : undefined);
     setSelected(data);
     setLibrary(false);
    },
    failure: error => setError(String(error)),
-   settled: () => setUploading(false),
   });
  }
  const id=name+':'+version;
  const duplicate=robots.some(r=>robotKey(r)===id);
  const valid=/^[a-zA-Z0-9_-]{1,48}$/.test(name)&&/^[a-zA-Z0-9_.-]{1,16}$/.test(version)&&!duplicate;
- useEffect(()=>{
-  if(step!==1||!library||choices)return;
-  setLoadError('');
-  return observe(workspaceTask(modelChoices), {
-   success: setChoices,
-   failure: error => setLoadError(String(error)),
-  });
- },[step,choices,library]);
+ const models = useQuery('robot-models', () => workspaceTask(modelChoices), step === 1 && library);
+ const choices = models.data, loadError = models.error?.message;
  async function create(model?:Choice){
-  setWorking(true);setError('');
-  await creation.start(workspaceTask(createRobot(name, version, model ? {model:model.id} : undefined)), {
+  setError('');
+  await createDefinition(workspaceTask(createRobot(name, version, model ? {model:model.id} : undefined)), {
    success: () => onCreated(id, !!model),
-   failure(error) { setError(String(error)); setWorking(false); },
+   failure(error) { setError(String(error)); },
   });
  }
  return <Dialog open fullWidth maxWidth="md" onClose={()=>{if(!working&&!uploading)onClose();}}>

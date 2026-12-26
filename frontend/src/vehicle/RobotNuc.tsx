@@ -3,7 +3,8 @@ import {Alert,IconButton,MenuItem,Stack,TextField,Tooltip,Typography} from '@mui
 import {Pencil,Plus} from 'lucide-react';
 import PropertySection from '../ui/PropertySection';
 import {PropertyRows,PropertyRow} from '../ui/PropertyRows';
-import {mountedId,mountDevice,useDevices,type Nuc} from './registry';
+import {mountedId,mountDevice,type Nuc} from './registry';
+import {useDevices} from './useDevices';
 import NucDialog from './NucDialog';
 import {AgentUpdate} from './AgentUpdatePanel';
 
