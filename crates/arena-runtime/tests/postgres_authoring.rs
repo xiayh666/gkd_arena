@@ -128,6 +128,126 @@ async fn sql(url: &str, query: &'static str) -> i64 {
     .await
     .unwrap()
 }
+// Keep the rollback check independent of private robot assets and live databases.
+#[test]
+#[ignore = "requires an empty disposable database via ARENA_MIGRATION_TEST_DATABASE_URL"]
+fn scene_transform_columns_round_trip() {
+    use arena_storage::{
+        Postgres,
+        authoring::{Identity, ProtoInput, Resource, SceneInput},
+    };
+
+    let url = std::env::var("ARENA_MIGRATION_TEST_DATABASE_URL").unwrap();
+    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    assert!(client.query_one(
+        "SELECT to_regnamespace('arena_catalog') IS NULL AND to_regclass('public.arena_schema_migration') IS NULL",
+        &[],
+    ).unwrap().get::<_, bool>(0));
+    let db = Postgres::connect(&url, &[]).unwrap();
+    assert_eq!(
+        client
+            .query_one(
+                "SELECT max(version) FROM public.arena_schema_migration",
+                &[],
+            )
+            .unwrap()
+            .get::<_, i32>(0),
+        9
+    );
+    let version = db
+        .register_version(Identity {
+            project: "arena-test".into(),
+            library: "test".into(),
+            robot: "rig".into(),
+            version: "1".into(),
+            alias: Some("rig".into()),
+            joints: vec![],
+            camera_mounts: vec![],
+            hardware_timing: None,
+        })
+        .unwrap();
+    let asset = Resource {
+        uri: "asset://test/rig".into(),
+        fingerprint: "1234567890abcdef".into(),
+    };
+    db.save_proto(ProtoInput {
+        version,
+        variant: json!({"id":"default","revision":"base","prototype":"Rig.proto","spec":{"name":"Rig","programs":[]}}),
+        source_models: vec![],
+        components: vec![],
+        programs: vec![],
+        interfaces: json!({}),
+        models: vec![],
+        model: asset.clone(),
+        prototype: asset,
+        meshes: vec![],
+    }, None, false).unwrap();
+    let mut input = SceneInput {
+        project: "arena-test".into(),
+        key: "main".into(),
+        revision: "old".into(),
+        document: json!({
+            "id":"main","world":null,"ground_friction":null,"ground_rolling_resistance":null,
+            "robots":[{"id":"a","template":"rig","model_revision":"base","translation_m":[1.,2.,3.],"yaw_rad":0.2,"programs":null}],
+            "objects":[{"id":"box","geometry":{"kind":"box","size_m":[1.,2.,3.]},
+                "translation_m":[0.,0.,0.],"yaw_rad":0.,"color":"#aabbcc","mass_kg":3.}]
+        }),
+        robots: vec![("a".into(), version, "default".into(), "base".into())],
+    };
+    let read = |store: &Postgres| store.scene("arena-test", "main").unwrap().unwrap();
+    let legacy = (input.revision.clone(), input.document.clone());
+    let mut identity = input.clone();
+    identity.document["robots"][0]["roll_rad"] = json!(-0.);
+    identity.document["objects"][0]["scale"] = json!([1., 1., 1.]);
+    db.save_scene(identity, None).unwrap();
+    assert_eq!(read(&db), legacy);
+    for (kind, field, value) in [
+        ("robots", "roll_rad", json!(0.1)),
+        ("objects", "pitch_rad", json!(-0.3)),
+        ("robots", "scale", json!([2., 2., 2.])),
+    ] {
+        let mut next = input.clone();
+        next.revision = "unsupported".into();
+        next.document[kind][0][field] = value;
+        let error = db.save_scene(next, Some(legacy.0.clone())).unwrap_err();
+        assert!(error.to_string().contains("0010"));
+        assert_eq!(read(&db), legacy);
+    }
+
+    // Simulate the next release applying its migration, then the compatibility
+    // binary restarting against that same database after a failed rollout.
+    let mut tx = client.transaction().unwrap();
+    tx.batch_execute(include_str!(
+        "../../arena-storage/migrations/0010_scene_transform.sql"
+    ))
+    .unwrap();
+    tx.execute(
+        "INSERT INTO public.arena_schema_migration(version) VALUES(10)",
+        &[],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    let reopened = Postgres::connect(&url, &[]).unwrap();
+    assert_eq!(read(&reopened), legacy);
+    input.revision = "transformed".into();
+    input.document["robots"][0]["roll_rad"] = json!(-0.125);
+    input.document["robots"][0]["pitch_rad"] = json!(0.25);
+    input.document["robots"][0]["scale"] = json!([1.5, 1.5, 1.5]);
+    input.document["objects"][0]["roll_rad"] = json!(0.3);
+    input.document["objects"][0]["pitch_rad"] = json!(-0.4);
+    input.document["objects"][0]["scale"] = json!([0.5, 2., 4.]);
+    reopened.save_scene(input.clone(), Some(legacy.0)).unwrap();
+    let saved = (input.revision.clone(), input.document.clone());
+    assert_eq!(read(&db), saved);
+    drop(reopened);
+    let restored = Postgres::connect(&url, &[]).unwrap();
+    assert_eq!(read(&restored), saved);
+    input.revision = "invalid".into();
+    input.document["objects"][0]["scale"] = json!([0., 1., 1.]);
+    assert!(restored.save_scene(input, Some(saved.0.clone())).is_err());
+    assert_eq!(read(&restored), saved);
+}
+
 // 整条作者配置链读写关系表；停止读旧索引，跨连接冲突、历史引用及加载配置保持。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a disposable authoring PostgreSQL database"]

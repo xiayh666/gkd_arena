@@ -23,6 +23,9 @@ impl ProjectStore {
                 program_environment: BTreeMap::new(),
                 translation_m: [0.; 3],
                 yaw_rad: 0.,
+                roll_rad: 0.,
+                pitch_rad: 0.,
+                scale: [1.; 3],
             }];
             let loaded = arena_config::load_scene(&self.source, None, Some(scene))?;
             let robot = &loaded.robots[0];
@@ -103,6 +106,9 @@ impl ProjectStore {
                     program_environment: BTreeMap::new(),
                     translation_m: [0.; 3],
                     yaw_rad: 0.,
+                    roll_rad: 0.,
+                    pitch_rad: 0.,
+                    scale: [1.; 3],
                 }];
                 let loaded = arena_config::load_bound_scene(
                     &self.source,
@@ -346,6 +352,9 @@ impl ProjectStore {
                         program_environment: BTreeMap::new(),
                         translation_m: [0.; 3],
                         yaw_rad: 0.,
+                        roll_rad: 0.,
+                        pitch_rad: 0.,
+                        scale: [1.; 3],
                     },
                     Template {
                         key: dep.alias,

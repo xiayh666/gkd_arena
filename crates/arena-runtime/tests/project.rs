@@ -55,6 +55,9 @@ async fn saved_scenes_are_separate_from_running_configuration() {
         model_revision: None,
         translation_m: [1., 2., 3.],
         yaw_rad: 0.5,
+        roll_rad: 0.,
+        pitch_rad: 0.,
+        scale: [1.; 3],
         programs: Some(vec!["controller".into()]),
     });
     o.validate_scene("second", draft.clone()).unwrap();
@@ -296,4 +299,67 @@ fn ground_friction_round_trips_and_rejects_invalid_values() {
     let mut invalid = saved;
     invalid.ground_rolling_resistance = Some(1.1);
     assert!(o.validate_scene("debug", invalid).is_err());
+}
+
+#[test]
+fn transforms_round_trip_and_identity_keeps_the_legacy_revision() {
+    let f = Fixture::new(json!([{"id":"controller","command":["/usr/bin/true"]}]), 1);
+    let o = service(&f);
+    let initial = o.scene_document("debug").unwrap();
+    let mut raw = serde_json::to_value(&initial.document).unwrap();
+    let original = raw.clone();
+    raw["robots"][0]["roll_rad"] = json!(0);
+    raw["robots"][0]["pitch_rad"] = json!(-0.);
+    raw["robots"][0]["scale"] = json!([1, 1, 1]);
+    let identity = o
+        .save_scene(
+            "debug",
+            Save {
+                revision: Some(initial.revision.clone()),
+                document: serde_json::from_value(raw.clone()).unwrap(),
+            },
+        )
+        .unwrap();
+    assert_eq!(identity.revision, initial.revision);
+    assert_eq!(serde_json::to_value(identity.document).unwrap(), original);
+
+    raw["robots"][0]["roll_rad"] = json!(-0.25);
+    raw["robots"][0]["pitch_rad"] = json!(0.5);
+    raw["robots"][0]["scale"] = json!([1.5, 1.5, 1.5]);
+    raw["objects"] = json!([{
+        "id":"crate","geometry":{"kind":"box","size_m":[1.,2.,3.]},
+        "translation_m":[4.,5.,1.5],"yaw_rad":0.25,"roll_rad":0.1,
+        "pitch_rad":0.3,"scale":[0.5,2.,4.],"color":"#806040","mass_kg":12.
+    }]);
+    let saved = o
+        .save_scene(
+            "debug",
+            Save {
+                revision: Some(identity.revision),
+                document: serde_json::from_value(raw.clone()).unwrap(),
+            },
+        )
+        .unwrap();
+    assert_ne!(saved.revision, initial.revision);
+    let reopened = service(&f).scene_document("debug").unwrap();
+    assert_eq!(reopened.revision, saved.revision);
+    assert_eq!(serde_json::to_value(&reopened.document).unwrap(), raw);
+    let store = arena_runtime::project::ProjectStore::new(
+        &arena_config::load(f.root.join("platform.json")).unwrap(),
+        &f.root.join("state"),
+    )
+    .unwrap();
+    let loaded = store.validate("debug", &reopened.document).unwrap();
+    assert_eq!(loaded.robots[0].instance.scale, [1.5; 3]);
+    assert_eq!(loaded.robots[0].instance.roll_rad, -0.25);
+    assert_eq!(loaded.robots[0].instance.pitch_rad, 0.5);
+    assert_eq!(loaded.scene.objects[0].scale, [0.5, 2., 4.]);
+
+    for scale in [[1., 1., 2.], [0.; 3], [101.; 3]] {
+        let mut invalid = reopened.document.clone();
+        invalid.robots[0].scale = scale;
+        assert!(o.validate_scene("debug", invalid).is_err());
+    }
+    raw["robots"][0]["scale"] = json!([1, 1]);
+    assert!(serde_json::from_value::<arena_runtime::project::Document>(raw).is_err());
 }

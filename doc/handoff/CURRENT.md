@@ -1,5 +1,7 @@
 # Arena 公开源码
 
+2026-12-27 场景存储兼容版本只自动迁移至 0009，能在已升级至 0010 的库上保留机器人和物体的横滚、俯仰与缩放。0009 拒绝保存非默认变换。先确认此版本在源站和公网发布成功，再部署启用 0010 的版本。升级后最低回退目标是这个兼容版本。详见 doc/frontend/scene-transform.md。Actions 使用独立临时库验证升级前后的读写，仅在本机编译检查，未操作正式数据库、启动仿真或验收真机。
+
 2026-12-27 refactor/effect 第三轮把主站入口、授权工作区、按需工作台和对象服务串在同一棵作用域树下。frontend/src/core/application.ts 持有运行时，frontend/src/application/workspace.ts 装配服务。账号撤销等待工作区清理，初次挂载在登记作用域后才执行。障碍图实验以快照状态决定能否立即重试和提交推演。模型、预览图、下载和设备目录变更按工作区隔离。目录入口保留轻量的模型服务，首次请求三维模型时并行加载解码器和模型数据。项目准备见 frontend/src/projects/open.ts。场景历史、装配与程序共用修订、型号编辑、仿真导航锁、调试和 Agent 更新可在无界面环境检查。独立资源站由 services/resource-store/web/src/application/store.ts 管理自己的运行时。接入示例及测试分组见 doc/frontend/effect.md、doc/frontend/preparation.md、tests/README.md。此分支仅执行 Actions，按提交核对结果，不合并或部署。未验收生产账号、私有模型、实车、原生出力和物理效果。
 
 2026-12-27 refactor/effect 第二轮将主站的账号和工作台服务、项目与场景编辑、装配和程序、设备、浏览器仿真、遥控、示教、导航、CAN 监视和 Agent 更新纳入 Effect 应用层。目录 frontend/src/core 提供通用能力，frontend/src/application 组织工作台，业务服务可脱离界面运行。项目、机器人和设备从准备起持有同一版清单，草稿保留账号和修订归属。独立资源站沿用单独的只读能力。新增契约、取消、重入和依赖方向回归用例。架构与接入见 doc/frontend/effect.md、doc/frontend/preparation.md 和 tests/README.md。分支仅跑 Actions，按最新提交核对结果，不合并或发布。未验收正式站、私有模型、实车或物理效果。

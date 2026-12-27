@@ -220,7 +220,7 @@ fn migrate(client: &mut Client) -> Result<()> {
         )
         .map_err(StorageError::from)?;
     ensure!(
-        rows.iter().all(|r| (1..=9).contains(&r.get::<_, i32>(0))),
+        rows.iter().all(|r| (1..=10).contains(&r.get::<_, i32>(0))),
         "unsupported Arena database schema version"
     );
     if rows.is_empty() {
@@ -313,6 +313,8 @@ fn migrate(client: &mut Client) -> Result<()> {
         )
         .map_err(StorageError::from)?;
     }
+    // This release is the rollback target for 0010. Install through 0009
+    // only, while accepting a database already upgraded by the next release.
     tx.commit().map_err(StorageError::from)?;
     Ok(())
 }
