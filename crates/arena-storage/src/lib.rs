@@ -220,7 +220,7 @@ fn migrate(client: &mut Client) -> Result<()> {
         )
         .map_err(StorageError::from)?;
     ensure!(
-        rows.iter().all(|r| (1..=9).contains(&r.get::<_, i32>(0))),
+        rows.iter().all(|r| (1..=10).contains(&r.get::<_, i32>(0))),
         "unsupported Arena database schema version"
     );
     if rows.is_empty() {
@@ -309,6 +309,15 @@ fn migrate(client: &mut Client) -> Result<()> {
             .map_err(StorageError::from)?;
         tx.execute(
             "INSERT INTO public.arena_schema_migration(version) VALUES(9)",
+            &[],
+        )
+        .map_err(StorageError::from)?;
+    }
+    if !rows.iter().any(|r| r.get::<_, i32>(0) == 10) {
+        tx.batch_execute(include_str!("../migrations/0010_scene_transform.sql"))
+            .map_err(StorageError::from)?;
+        tx.execute(
+            "INSERT INTO public.arena_schema_migration(version) VALUES(10)",
             &[],
         )
         .map_err(StorageError::from)?;

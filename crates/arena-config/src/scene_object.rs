@@ -1,4 +1,5 @@
 //! Primitive scene solids shared by authoring and Webots world generation.
+use crate::transform;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -17,6 +18,15 @@ pub struct SceneObject {
     pub geometry: Geometry,
     pub translation_m: [f64; 3],
     pub yaw_rad: f64,
+    #[serde(default, skip_serializing_if = "transform::is_zero")]
+    pub roll_rad: f64,
+    #[serde(default, skip_serializing_if = "transform::is_zero")]
+    pub pitch_rad: f64,
+    #[serde(
+        default = "transform::unit_scale",
+        skip_serializing_if = "transform::is_unit_scale"
+    )]
+    pub scale: [f64; 3],
     pub color: String,
     /// None is a fixed solid. Positive mass enables Webots dynamics.
     pub mass_kg: Option<f64>,
@@ -34,6 +44,12 @@ pub fn validate_objects(objects: &[SceneObject], ids: &mut BTreeSet<String>) -> 
                 && ids.insert(object.id.clone()),
             "invalid or duplicate scene object id"
         );
+        transform::validate(
+            object.roll_rad,
+            object.pitch_rad,
+            object.scale,
+            Some(&object.geometry),
+        )?;
         let dimension = |n: f64| n.is_finite() && n > 0. && n <= 1000.;
         ensure!(
             match object.geometry {
