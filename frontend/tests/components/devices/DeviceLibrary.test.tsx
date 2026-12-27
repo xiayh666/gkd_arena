@@ -33,7 +33,7 @@ test('Damiao profiles distinguish manufacturer specifications, output-shaft feed
  expect(panel.getByText('输出轴')).toBeVisible();
  expect(panel.getByLabelText('输出轴峰值（N·m）')).toHaveValue(7);
  expect(panel.getByLabelText('输出轴峰值（N·m）')).toHaveAttribute('readonly');
- expect(panel.getByLabelText('力矩反馈范围（N·m）')).toHaveValue(10);
+ expect(panel.getByLabelText('力矩反馈范围（N·m）')).toHaveValue('10');
  expect(panel.queryByText('速度')).toBeNull();
  expect(panel.getByLabelText('速度指令上限（rad/s）')).toHaveAttribute('readonly');
  expect(panel.getByRole('combobox',{name:'协议'})).toHaveTextContent('达妙 CAN');
@@ -53,7 +53,7 @@ test('custom Damiao shaft limits can be edited and cleared without rewriting the
  fireEvent.change(screen.getByLabelText('输出轴峰值（N·m）'),{target:{value:''}});
  await waitFor(()=>expect(records[0].definition.torque_nm_at_limit).toBeNull(),{timeout:3000});
  expect(records[0].definition.parameters).toEqual(base.parameters);
- expect(screen.getByLabelText('力矩反馈范围（N·m）')).toHaveValue(54);
+ expect(screen.getByLabelText('力矩反馈范围（N·m）')).toHaveValue('54');
 });
 test('a model without a 3D resource opens from its data without creating a renderer', async () => {
  const entry = records[1];
