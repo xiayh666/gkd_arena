@@ -32,6 +32,13 @@ export interface Connection {
 
 export class ResourceLink extends Context.Service<ResourceLink, Connection>()('arena/ResourceLink') {}
 
+// A direct WebRTC connection can use a public route, LAN or VPN. Only the
+// appliance's selected-candidate hint identifies a particular interface.
+export function connectionLabel(site: boolean, tailscale: boolean) {
+  if (site) return '已通过网站转发';
+  return tailscale ? '已连接一体机 · Tailscale' : '已直连一体机 · WebRTC';
+}
+
 export function connectionFor(port: ResourcePeer): Connection {
   return {
     get accountId() { return port.accountId; },

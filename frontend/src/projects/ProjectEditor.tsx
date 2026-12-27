@@ -131,7 +131,9 @@ export default function ProjectEditor({
   useEffect(()=>setDocks(visibleControls(layout)),[layout]);
   const [remoteHost,setRemoteHost]=useState<HTMLDivElement|null>(null);
   const [teachingHost,setTeachingHost]=useState<HTMLDivElement|null>(null);
-  const debug=useDebugTools(projectId,catalog,layout,graph.robots,target.kind==='robot'?target:undefined,
+  // The virtual board's addresses and drive presets belong to its instance.
+  // Starting a simulation must not replace a vehicle capture or a log replay.
+  const debug=useDebugTools(projectId,sharedCatalog,layout,graph.robots,target.kind==='robot'?target:undefined,
     browser ? simulation.session?.response : undefined);
   const tabMenu=useTabMenu(layout);
   const scene = {id:graph.root.label,robots:graph.robots};

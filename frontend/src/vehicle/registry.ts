@@ -6,28 +6,61 @@ import {fromPromise} from '../core/tasks';
 // NUC records belong to an operator's browser. No URL, user or credential
 // travels through the project API. Bindings refer to opaque device IDs.
 export type Nuc={id:string;name:string;host:string;port:number;user:string;revision:string};
+export type AgentAddress=Pick<Nuc,'host'|'port'>;
+export const defaultAgentPort=17904;
+const sessionPath='/v1/session';
 type Row={scope:string;device:Nuc;password:string};
 const table='devices';
 
-export function validHost(host:string) {
-  if(!host||host.length>253||host.trim()!==host||/[^\w.:\-[\]]/.test(host))return false;
+// Let the browser canonicalize IPv6, but never silently rewrite abbreviated,
+// octal or hexadecimal IPv4 addresses into a different destination.
+function hostName(host:string):string|undefined {
+  if(!host||host.length>253)return;
   try{
-    const url=new URL('https://'+host);
-    return url.hostname.toLowerCase()===host.toLowerCase()&&!url.port&&
-      (host.startsWith('[')||host.split('.').every(label=>/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)));
-  }catch{return false;}
+    if(host.includes(':')){
+      const address=host.startsWith('[')?host:'['+host+']';
+      if(!/^\[[0-9a-f:.]+\]$/i.test(address))return;
+      return new URL('https://'+address).hostname;
+    }
+    if(!host.split('.').every(label=>/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/i.test(label)))return;
+    const normalized=new URL('https://'+host).hostname;
+    if(normalized===host.toLowerCase())return normalized;
+  }catch{return;}
+}
+export function validHost(host:string) {
+  return !!hostName(host);
+}
+const validPort=(port:number)=>Number.isInteger(port)&&port>=1&&port<=65535;
+
+/** A plain host uses the selected Agent port. A pasted secure URL with no
+ * explicit port means 443. IPv6 must be bracketed to supply a port. */
+export function parseAgentAddress(text:string,port=defaultAgentPort):AgentAddress|undefined{
+  const input=text.trim();
+  if(!input||input.length>300)return;
+  const secure=/^(?:https|wss):\/\//i.exec(input);
+  const authority=secure?input.slice(secure[0].length).replace(/\/(?:v1\/session)?$/,''):input;
+  const pair=/^(\[[^\]]+\]|[^:]+)(?::(\d{1,5}))?$/.exec(authority);
+  if(!pair&&secure)return;
+  const host=hostName(pair?.[1]??authority);
+  const number=pair?.[2]?Number(pair[2]):secure?443:port;
+  if(host&&validPort(number))return {host,port:number};
+}
+export function agentEndpoint({host,port}:AgentAddress){
+  const hostname=hostName(host);
+  if(!hostname||!validPort(port))throw Error('请核对 Agent 地址和端口。');
+  return 'wss://'+hostname+':'+port+sessionPath;
 }
 export function validateDevice(d:Nuc){
   if(!d.name.trim()||d.name.length>64)return '请填写设备名称';
   if(!validHost(d.host))return '请输入 IP 或主机名，不含协议、路径和端口';
-  if(!Number.isInteger(d.port)||d.port<1||d.port>65535)return 'Agent 端口范围为 1 到 65535';
+  if(!validPort(d.port))return 'Agent 端口范围为 1 到 65535';
   if(!/^[a-zA-Z_][a-zA-Z0-9_.-]{0,62}$/.test(d.user)||d.user==='root')return '请填写 Agent 允许的普通 SSH 用户名';
   return '';
 }
 export function agentURL(device:Nuc){
   const error=validateDevice(device);
   if(error)throw Error(error);
-  return 'wss://'+device.host+':'+device.port+'/v1/session';
+  return agentEndpoint(device);
 }
 export function deviceIdentity(scope:string,d:Nuc) {
   return JSON.stringify([scope,d.id,d.user,agentURL(d)]);

@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {Alert,AppBar,Box,Button,Card,CardActionArea,CardContent,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,Stack,TextField,Toolbar,Tooltip,Typography} from '@mui/material';
 import {Cpu,Layers,Plus,Search,Trash2} from 'lucide-react';
 import WorkspaceModes from './WorkspaceModes';
-import type {Nuc} from './registry';
+import {agentEndpoint,type Nuc} from './registry';
 import {useDevices} from './useDevices';
 import NucDialog from './NucDialog';
 import {AgentInstaller} from './AgentUpdatePanel';
@@ -49,7 +49,8 @@ export default function NucDevices(){
                 <CardContent sx={{overflowWrap:'anywhere'}}>
                   <Cpu size={28} color="#6750a4"/>
                   <Typography variant="h6" sx={{mt:2}}>{d.name}</Typography>
-                  <Typography variant="body2" color="text.secondary">{d.user}@{d.host} · {d.port}</Typography>
+                  <Typography variant="body2" color="text.secondary">{agentEndpoint(d)}</Typography>
+                  <Typography variant="caption" color="text.secondary">SSH · {d.user}</Typography>
                 </CardContent>
               </CardActionArea>
               <Tooltip title="移除设备"><IconButton aria-label={'移除 '+d.name} onClick={()=>setRemove(d)} sx={{position:'absolute',top:8,right:8}}><Trash2 size={18}/></IconButton></Tooltip>

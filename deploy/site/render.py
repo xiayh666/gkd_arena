@@ -9,9 +9,16 @@ HERE = Path(__file__).resolve().parent
 
 
 def render(root: Path, hostname: str, tunnel: UUID, *, peer_interface: str = "",
-           peer_tcp: str = "", peer_tailscale: bool = False):
+           peer_interfaces: str = "", peer_tcp: str = "", peer_tailscale: bool = False):
     if peer_interface and not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", peer_interface):
         raise ValueError("Invalid interface name")
+    if peer_interfaces:
+        names = dict.fromkeys(peer_interfaces.split(","))
+        for name in names:
+            if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", name) or name in (".", "..")
+                    or name.startswith(("br-", "veth", "docker", "lo", "virbr", "podman"))):
+                raise ValueError("Invalid optional peer interface")
+        peer_interfaces = ",".join(names)
     if peer_tcp:
         host, _, port = peer_tcp.partition(":")
         address = IPv4Address(host)
@@ -34,6 +41,8 @@ def render(root: Path, hostname: str, tunnel: UUID, *, peer_interface: str = "",
         if filename == "accounts.env":
             if peer_interface:
                 content += f"ARENA_PEER_INTERFACE={peer_interface}\n"
+            if peer_interfaces:
+                content += f"ARENA_PEER_INTERFACES={peer_interfaces}\n"
             if peer_tcp:
                 content += f"ARENA_PEER_TCP={peer_tcp}\n"
             if peer_tailscale:
@@ -52,8 +61,11 @@ if __name__ == "__main__":
     parser.add_argument("tunnel", type=UUID)
     parser.add_argument("--root", type=Path, default=Path.home() / "services/arena")
     parser.add_argument("--peer-interface", default="")
+    parser.add_argument("--peer-interfaces", default="",
+                        help="additional optional ICE interfaces, comma-separated exact names")
     parser.add_argument("--peer-tcp", default="")
     parser.add_argument("--peer-tailscale", action="store_true")
     args = parser.parse_args()
     render(args.root, args.hostname, args.tunnel, peer_interface=args.peer_interface,
+           peer_interfaces=args.peer_interfaces,
            peer_tcp=args.peer_tcp, peer_tailscale=args.peer_tailscale)

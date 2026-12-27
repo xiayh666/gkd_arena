@@ -9,7 +9,9 @@ import * as SubscriptionRef from 'effect/SubscriptionRef';
 import {listen, subscribe} from '../core/lifetime';
 import {attempt, fromPromise, poll} from '../core/tasks';
 import type {AgentEvent} from './agent';
-import {busName, emptySnapshot, maxFileBytes, parseTrace, Trace, traceLine, validPacket, type Frame, type Snapshot} from './can';
+import {busName, emptySnapshot, maxFileBytes, parseTrace, Trace, traceLine, validPacket, type Frame} from './can';
+import type {Binding} from './feedback';
+import {MotorTrace} from './motorTrace';
 import type {CaptureLink, CaptureSource} from './simulation';
 
 type State='idle'|'connecting'|'connected'|'stopped'|'replay';
@@ -27,7 +29,7 @@ const failures:Record<string,string>={
 
 export interface MonitorState {
   state: State;
-  snapshot: Snapshot;
+  snapshot: ReturnType<MotorTrace['snapshot']>;
   paused: boolean;
   error: string;
   record?: Replay;
@@ -35,7 +37,7 @@ export interface MonitorState {
   playing: boolean;
 }
 export const idleMonitor = (): MonitorState => ({
-  state:'idle', snapshot:emptySnapshot(), paused:false, error:'', cursor:0, playing:false,
+  state:'idle', snapshot:{...emptySnapshot(),motors:new Map()}, paused:false, error:'', cursor:0, playing:false,
 });
 
 interface Capture {buses: Set<string>; seq: number; dropped: number; invalid: number; ready: boolean}
@@ -52,6 +54,7 @@ const readLog = Effect.fn('Monitor.readLog')(function*(file: Log) {
 // cross the UI boundary, at most once per tick during a continuous capture.
 export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
   link: CaptureLink, events: EventTarget, download: (blob:Blob, name:string) => Effect.Effect<string, Error>,
+  mapping:Binding[]=[],
 ) {
   const timer = yield* FiberHandle.makeRuntime<never>();
   const deliver = yield* FiberHandle.makeRuntime<never>();
@@ -60,7 +63,7 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
   const clock = yield* Clock.Clock;
   let view = idleMonitor();
   const state = yield* SubscriptionRef.make(view);
-  let trace = new Trace(), held: Trace | undefined;
+  let trace = new MotorTrace(mapping), held: Trace | undefined;
   let stream: Capture | undefined;
   let index = 0, closed = false;
   function update(patch: Partial<MonitorState>) {
@@ -73,6 +76,9 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
     stream = held = undefined;
     timer(Effect.void);
     if (requestStop) link.send({type:'can.stop'});
+    // A synchronous capture refusal can arrive before connect() returns.
+    // Never relabel an imported recording as the selected live source.
+    if(view.record)trace=new MotorTrace(mapping);
     update({state:'stopped', paused:false, playing:false, record:undefined, cursor:0,
       snapshot:trace.snapshot(clock.currentTimeMillisUnsafe()), error:reason});
   }
@@ -86,7 +92,7 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
         return finish(packet.state === 'stopped' ? '' : failures[packet.state] ?? failures.failed);
       current.ready = true;
       held = undefined;
-      trace = new Trace();
+      trace = new MotorTrace(mapping);
       update({...idleMonitor(), state:'connected', record:undefined});
       timer(Effect.delay(poll(Effect.sync(() => {
         if (stream === current && !held) update({snapshot:trace.snapshot(clock.currentTimeMillisUnsafe())});
@@ -118,7 +124,8 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
     loading(Effect.void);
     if (stream !== pending || pending.ready) return;
     timer(Effect.void);
-    update({state:'connecting', error:'', playing:false, record:undefined, cursor:0});
+    trace=new MotorTrace(mapping);
+    update({...idleMonitor(),state:'connecting',record:undefined});
   }
   function freeze() {
     if (!stream?.ready) return;
@@ -132,7 +139,7 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
   function clear() {
     loading(Effect.void);
     if (!stream) timer(Effect.void);
-    trace = new Trace();
+    trace = new MotorTrace(mapping);
     held = undefined;
     update({...idleMonitor(), state:stream ? view.state : 'idle', record:undefined});
   }
@@ -140,7 +147,7 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
   function seek(record: Replay, at: number, playing = false) {
     const cursor = Math.min(record.duration, Math.max(0, at));
     if (cursor < view.cursor || !index) {
-      trace = new Trace(record.frames.length);
+      trace = new MotorTrace(mapping,record.frames.length);
       trace.invalid = record.invalid;
       index = 0;
     }
@@ -221,5 +228,5 @@ export const openMonitor = Effect.fn('Vehicle.openMonitor')(function*(
 });
 export type MonitorPort = Effect.Success<ReturnType<typeof openMonitor>>;
 export class CanMonitor extends Context.Service<CanMonitor, MonitorPort>()('arena/CanMonitor') {}
-export const monitorLayer = (source: CaptureSource, events: EventTarget, download: Parameters<typeof openMonitor>[2]) =>
-  Layer.effect(CanMonitor, Effect.flatMap(source, link => openMonitor(link, events, download)));
+export const monitorLayer = (source: CaptureSource, events: EventTarget, download: Parameters<typeof openMonitor>[2],mapping:Binding[]) =>
+  Layer.effect(CanMonitor, Effect.flatMap(source, link => openMonitor(link, events, download,mapping)));

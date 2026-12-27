@@ -6,6 +6,7 @@ import type {RobotIssue} from '../robots/robot-issues';
 import {useMonitor,type Monitor} from './useMonitor';
 import type {DebugTools} from './useDebugTools';
 import {type DebugTool,debugTools} from './tools';
+import {agentEndpoint} from './registry';
 const TerminalPanel=lazy(()=>import('./TerminalPanel'));
 const ShortcutPanel=lazy(()=>import('./ShortcutPanel'));
 const MonitorPanel=lazy(()=>import('./MonitorPanel'));
@@ -18,7 +19,7 @@ export function useDebugMonitor() {
 }
 const DebugContext=createContext<DebugTools|null>(null);
 function Stream({v,children}:{v:DebugTools;children:ReactNode}){
-  const monitor=useMonitor(v.capture);
+  const monitor=useMonitor(v.capture,v.mapping,v.simulation?'仿真 CAN':v.fromNUC?'NUC 采集':'CAN');
   return <MonitorContext.Provider value={monitor}>{children}</MonitorContext.Provider>;
 }
 export function DebugProvider({v,children}:{v:DebugTools;children:ReactNode}){
@@ -57,11 +58,17 @@ function Connection({v}:{v:DebugTools}){
   const linking=v.status.phase==='connecting';
   if(!v.device)return null;
   return <>
+    <Stack sx={{flex:'1 1 180px',minWidth:0}}>
+      <Typography variant="caption" sx={{overflowWrap:'anywhere',userSelect:'all'}}>{agentEndpoint(v.device)}</Typography>
+      <Typography role="status" variant="caption" color={v.connected?'success.main':'text.secondary'} sx={{overflowWrap:'anywhere'}}>
+        {v.connected?'SSH 已登录 · '+v.device.user:linking?'正在连接…':'SSH 未登录'}
+      </Typography>
+    </Stack>
     <Button size="small" startIcon={v.connected||linking?<Unplug size={16}/>:<Plug size={16}/>}
       variant={v.connected?'outlined':'contained'} onClick={v.connected||linking?v.disconnect:v.connect}>
       {v.connected?'断开 SSH':linking?'取消连接':'连接 SSH'}
     </Button>
-    {v.status.error&&<Alert severity="warning">{v.status.error}</Alert>}
+    {v.status.error&&<Alert severity="warning" sx={{flexBasis:'100%',py:0}}>{v.status.error}</Alert>}
   </>;
 }
 

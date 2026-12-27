@@ -6,12 +6,16 @@ import {hosted} from '../downloads/peer';
 import {openAgent} from './agent';
 import {agentFile, checkAgent, installAgent, installers, type Arch} from './agentUpdate';
 import {AgentUpdateHost, agentUpdatesLayer, type UpdatePorts} from './agentUpdates';
-import {agentURL, credential, type Nuc} from './registry';
+import {agentURL, credential, type AgentAddress, type Nuc} from './registry';
+import {checkChannel} from './agentChannel';
 import {DebugHost, debugLayer} from './debug';
 
 export const browserConnection = (scope: string, device: Nuc) => openAgent({
   user:device.user, authorize:credential(scope, device), open:() => new WebSocket(agentURL(device)),
 });
+
+export const browserChannel = ({host,port}: AgentAddress) =>
+  checkChannel({host,port}, url => new WebSocket(url));
 
 export function browserDebug(scope: string, device: Nuc) {
   const host = Effect.map(browserConnection(scope, device), link => ({link, events:window}));

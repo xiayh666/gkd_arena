@@ -30,20 +30,52 @@ func TestOverlayIsOptIn(t *testing.T) {
 		cfg             options
 		allowed, denied []string
 	}{
-		{options{}, []string{"eth0"}, []string{"tailscale0", "docker0", "lo", "wg0"}},
+		{options{}, []string{"eth0", "wlan0"}, []string{"tailscale0", "docker0", "lo", "wg0", "tun0"}},
 		{options{iceInterface: "eth0"}, []string{"eth0"}, []string{"tailscale0", "wlan0", "lo"}},
 		{options{iceInterface: "eth0", tailscale: true}, []string{"eth0", "tailscale0"}, []string{"tailscale1", "wg0", "docker0", "wlan0"}},
 		{options{tailscale: true}, []string{"eth0", "tailscale0"}, []string{"tailscale1", "tun0", "veth1"}},
+		{options{iceInterfaces: "wg0,tun1,wg0"}, []string{"eth0", "wlan0", "wg0", "tun1"}, []string{"wg01", "tun0", "tailscale0", "docker0", "lo"}},
+		{options{iceInterface: "eth0", iceInterfaces: "wg0,tailscale0"}, []string{"eth0", "wg0", "tailscale0"}, []string{"wlan0", "tailscale1", "wg1", "tun0"}},
+		{options{iceInterface: "eth0", iceInterfaces: "tun0", tailscale: true}, []string{"eth0", "tun0", "tailscale0"}, []string{"wlan0", "tun1", "wg0"}},
 	} {
+		allowed, err := tc.cfg.peerInterfaceFilter()
+		if err != nil {
+			t.Fatal(err)
+		}
 		for _, name := range tc.allowed {
-			if !tc.cfg.allowPeerInterface(name) {
+			if !allowed(name) {
 				t.Errorf("%s omitted", name)
 			}
 		}
 		for _, name := range tc.denied {
-			if tc.cfg.allowPeerInterface(name) {
+			if allowed(name) {
 				t.Errorf("%s unexpectedly advertised", name)
 			}
+		}
+	}
+}
+
+func TestOptionalPeerInterfaces(t *testing.T) {
+	cfg := options{
+		upstream: "http://localhost", library: "http://localhost",
+		iceInterfaces: "wg-late,tun-late,tailscale0",
+	}
+	// No network interface lookup or listener is needed for optional names.
+	p, err := newPeerService(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.close()
+	if !p.tailscale {
+		t.Fatal("configured tailscale0 should allow a selected-route hint")
+	}
+	for _, invalid := range []string{
+		",wg0", "wg0,", "wg0,,tun0", "wg0, tun0", "wg*", "wg/0", "wg0\nOTHER=1",
+		".", "..", strings.Repeat("a", 16), "lo", "br-test", "veth1", "docker0", "virbr0", "podman0",
+	} {
+		cfg.iceInterfaces = invalid
+		if _, err := cfg.peerInterfaceFilter(); err == nil {
+			t.Errorf("accepted optional interface list %q", invalid)
 		}
 	}
 }

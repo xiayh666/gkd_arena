@@ -49,22 +49,43 @@ func validPrivateOrigin(raw string) bool {
 	return err == nil && target.Host != "" && (target.Scheme == "http" || target.Scheme == "https") && target.User == nil && target.RawQuery == "" && !target.ForceQuery && target.Fragment == "" && (target.Path == "" || target.Path == "/")
 }
 
-// The overlay is opt-in and may come up after the gateway. Pion checks
-// available interfaces on each new connection, so a stopped overlay does
-// not prevent normal LAN access or require restarting the site.
-func (cfg options) allowPeerInterface(name string) bool {
-	if cfg.tailscale && name == "tailscale0" {
-		return true
-	}
-	if cfg.iceInterface != "" {
-		return name == cfg.iceInterface
-	}
-	for _, prefix := range []string{"br-", "veth", "docker", "tailscale", "tun", "lo", "virbr", "podman", "wg"} {
+func localOnlyInterface(name string) bool {
+	for _, prefix := range []string{"br-", "veth", "docker", "lo", "virbr", "podman"} {
 		if strings.HasPrefix(name, prefix) {
-			return false
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+// Keep the required primary interface separate from optional networks.
+// Pion offers matching interfaces that are up at connection time, so a
+// late-starting VPN never blocks startup or ordinary LAN connectivity.
+func (cfg options) peerInterfaceFilter() (func(string) bool, error) {
+	extra := make(map[string]bool)
+	if cfg.iceInterfaces != "" {
+		valid := regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
+		for name := range strings.SplitSeq(cfg.iceInterfaces, ",") {
+			if !valid.MatchString(name) || name == "." || name == ".." || localOnlyInterface(name) {
+				return nil, errors.New("invalid optional peer interface")
+			}
+			extra[name] = true
+		}
+	}
+	if cfg.tailscale {
+		extra["tailscale0"] = true
+	}
+	primary := cfg.iceInterface
+	return func(name string) bool {
+		if extra[name] {
+			return true
+		}
+		if primary != "" {
+			return name == primary
+		}
+		return !localOnlyInterface(name) && !strings.HasPrefix(name, "tailscale") &&
+			!strings.HasPrefix(name, "tun") && !strings.HasPrefix(name, "wg")
+	}, nil
 }
 
 // Check the selected local endpoint, not every address in the SDP or
@@ -85,7 +106,14 @@ func (p *peerService) usesTailscale(dc *webrtc.DataChannel) bool {
 	if err != nil {
 		return false
 	}
-	ip := net.ParseIP(pair.Local.Address)
+	return selectedInterfaceAddress(pair.Local.Address, addrs)
+}
+
+func selectedInterfaceAddress(selected string, addrs []net.Addr) bool {
+	ip := net.ParseIP(selected)
+	if ip == nil {
+		return false
+	}
 	for _, addr := range addrs {
 		if network, ok := addr.(*net.IPNet); ok && network.IP.Equal(ip) {
 			return true
@@ -106,9 +134,13 @@ func newPeerService(cfg options) (*peerService, error) {
 			return nil, errors.New("unknown peer interface")
 		}
 	}
+	allowInterface, err := cfg.peerInterfaceFilter()
+	if err != nil {
+		return nil, err
+	}
 	se := webrtc.SettingEngine{}
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6})
-	se.SetInterfaceFilter(cfg.allowPeerInterface)
+	se.SetInterfaceFilter(allowInterface)
 	se.SetIPFilter(func(ip net.IP) bool { return ip.IsGlobalUnicast() })
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetSTUNGatherTimeout(2 * time.Second)
@@ -123,7 +155,7 @@ func newPeerService(cfg options) (*peerService, error) {
 	tr.ResponseHeaderTimeout = 180 * time.Second
 	tr.DisableCompression = true
 	p := &peerService{
-		tailscale: cfg.tailscale || cfg.iceInterface == "tailscale0",
+		tailscale: allowInterface("tailscale0"),
 		runtime:   strings.TrimSuffix(cfg.upstream, "/"), store: strings.TrimSuffix(cfg.library, "/"), stun: cfg.stun,
 		client:          &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		siteConnections: make(map[int64]int), connections: make(map[int64]int), uploads: make(chan struct{}, 1), compression: make(chan struct{}, 4),
@@ -162,7 +194,7 @@ func newPeerService(cfg options) (*peerService, error) {
 		}
 		listener, err := net.ListenTCP("tcp4", endpoint)
 		if err != nil {
-			return nil, err
+			return nil, errors.New("cannot bind peer-tcp listener")
 		}
 		p.mux = ice.NewTCPMuxDefault(ice.TCPMuxParams{
 			Listener: listener, ReadBufferSize: 16, WriteBufferSize: 1024 * 1024,
@@ -336,44 +368,16 @@ func (g *gateway) connectPeer(w http.ResponseWriter, r *http.Request) {
 		bad(w)
 		return
 	}
-	// An overlay interface may have no route to the public STUN service.
-	// Once we have a public IPv4 route, waiting for every other interface's
-	// STUN timeout only slows down the LAN and tailnet. Keep other ICE checks
-	// running and retain the ordinary completion path for IPv6-only hosts.
-	public := make(chan struct{}, 1)
-	if p.tailscale {
-		pc.OnICECandidate(func(c *webrtc.ICECandidate) {
-			if c != nil && c.Typ == webrtc.ICECandidateTypeSrflx && net.ParseIP(c.Address).To4() != nil {
-				select {
-				case public <- struct{}{}:
-				default:
-				}
-			}
-		})
-	}
 	gathered := webrtc.GatheringCompletePromise(pc)
 	if pc.SetLocalDescription(answer) != nil {
 		bad(w)
 		return
 	}
-	select {
-	case <-gathered:
-	case <-public:
-		// Give the local host and passive TCP candidates a chance to arrive.
-		select {
-		case <-gathered:
-		case <-time.After(60 * time.Millisecond):
-		case <-r.Context().Done():
-			return
-		case <-ctx.Done():
-			return
+	if !waitForPeerCandidates(r.Context(), ctx, gathered) {
+		if r.Context().Err() == nil {
+			unavailable(w)
 		}
-	case <-r.Context().Done():
 		return
-	case <-ctx.Done():
-		unavailable(w)
-		return
-	case <-time.After(4 * time.Second):
 	}
 	local := pc.LocalDescription()
 	if local == nil || !strings.Contains(local.SDP, "a=candidate:") {
@@ -382,6 +386,20 @@ func (g *gateway) connectPeer(w http.ResponseWriter, r *http.Request) {
 	}
 	success = true
 	jsonResponse(w, 200, map[string]string{"type": "answer", "sdp": local.SDP})
+}
+
+// This protocol sends a single answer. A first STUN result says nothing
+// about pending IPv6, TCP or other interfaces. Use Pion's completion signal
+// even on LAN-only hosts, with the original upper bound for stalled gathers.
+func waitForPeerCandidates(request, session context.Context, gathered <-chan struct{}) bool {
+	select {
+	case <-gathered:
+	case <-time.After(4 * time.Second):
+	case <-request.Done():
+	case <-session.Done():
+	}
+	// A cancellation can coincide with completion or the deadline.
+	return request.Err() == nil && session.Err() == nil
 }
 
 type peerSession struct {

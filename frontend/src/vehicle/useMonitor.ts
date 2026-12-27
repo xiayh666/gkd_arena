@@ -4,19 +4,20 @@ import {browserDownload} from '../core/browserDownload';
 import {useService} from '../ui/useService';
 import {CanMonitor, idleMonitor, monitorLayer} from './monitor';
 import type {CaptureSource} from './simulation';
+import type {Binding} from './feedback';
 
 const changes = Effect.map(CanMonitor, monitor => monitor.changes);
 const stopCapture = Effect.flatMap(CanMonitor, monitor => monitor.stop);
 const stopPlayback = Effect.flatMap(CanMonitor, monitor => monitor.stopReplay);
 const initial = idleMonitor();
 
-export function useMonitor(source: CaptureSource) {
-  const layer = useMemo(() => monitorLayer(source, window, browserDownload), [source]);
+export function useMonitor(source: CaptureSource, mapping: Binding[], origin: '仿真 CAN'|'NUC 采集'|'CAN') {
+  const layer = useMemo(() => monitorLayer(source, window, browserDownload, mapping), [source, mapping]);
   const {state:view, dispatch, access} = useService(layer, changes, initial);
   const stop = useCallback(() => dispatch(stopCapture), [dispatch]);
   const stopReplay = useCallback(() => dispatch(stopPlayback), [dispatch]);
   return {
-    ...view, stop, stopReplay, active:view.state === 'connecting' || view.state === 'connected',
+    ...view, stop, stopReplay, origin:view.record?'本地记录':origin, active:view.state === 'connecting' || view.state === 'connected',
     connect: (buses: string[]) => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.connect(buses))),
     dismiss: () => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.dismiss)),
     freeze: () => dispatch(Effect.flatMap(CanMonitor, monitor => monitor.freeze)),

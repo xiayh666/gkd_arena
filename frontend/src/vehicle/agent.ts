@@ -5,6 +5,7 @@ import * as FiberHandle from 'effect/FiberHandle';
 import * as Schema from 'effect/Schema';
 import {attempt, poll} from '../core/tasks';
 import {busName,type Packet} from './can';
+import {channelFailure, channelTimeout} from './agentChannel';
 
 export type AgentInfo={version:string;arch:string;managed:boolean;signer?:string};
 export type AgentRelease={version:string;arch:string;size:number;sha256:string;signer:string;signature:string};
@@ -29,7 +30,6 @@ export type AgentEvent =
  | {type:'offline';reason?:string};
 type Listener=(e:AgentEvent)=>void;
 export const offline:Status={phase:'offline',buses:[],shortcuts:[]};
-const offlineHint='无法连接 NUC，请检查网络、Agent 地址、证书和浏览器的本地网络权限。';
 
 export interface AgentLink {
   snapshot(): Status;
@@ -67,6 +67,10 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   const clock = yield* Clock.Clock;
   const listeners = new Set<Listener>(), changes = new Set<() => void>();
   let state = offline, closed = false;
+  // Agent v1 does not attach IDs to CAN batches. Serialize an explicit
+  // restart behind the previous channel's final event, even across panels.
+  let stoppingCapture = false;
+  let restart: Extract<Message,{type:'can.start'}> | undefined;
   let socket: Socket | undefined, generation = 0, last = 0;
   const notify = (event: AgentEvent) => { for (const listener of listeners) listener(event); };
   const update = (status: Status) => { state = status; for (const changed of changes) changed(); };
@@ -74,6 +78,8 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   function disconnect(error?: string) {
     if (state.phase === 'offline' && !socket) return;
     generation++;
+    stoppingCapture = false;
+    restart = undefined;
     const ws = socket;
     socket = undefined;
     opening(Effect.void);
@@ -89,6 +95,18 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   function send(message: Message | Uint8Array) {
     const ws = socket;
     if (!ws || closed || state.phase !== 'connected' || ws.readyState !== 1) return false;
+    if (!(message instanceof Uint8Array)) {
+      if (message.type === 'can.start' && stoppingCapture) {
+        if (restart) return false;
+        restart = {type:'can.start', buses:[...message.buses]};
+        return true;
+      }
+      if (message.type === 'can.stop') {
+        restart = undefined;
+        if (stoppingCapture) return true;
+        stoppingCapture = true;
+      }
+    }
     if (ws.bufferedAmount > 512 * 1024) {
       disconnect('连接繁忙，已停止发送。');
       return false;
@@ -107,7 +125,9 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   function attach(password: string) {
     const ws = socket = ports.open();
     ws.binaryType = 'arraybuffer';
-    const timeout = () => disconnect('NUC 未响应，连接已关闭。');
+    let opened=false;
+    const timeout = () => disconnect(state.phase==='connected'?'NUC 未响应，连接已关闭。':
+      opened?'WSS 通道已建立，SSH 登录未响应。请检查 NUC 上的 SSH 服务。':channelTimeout);
     pulse(Effect.delay(Effect.sync(() => { if (socket === ws) timeout(); }), 20_000));
     const heartbeat = Effect.sync(() => {
       if (socket !== ws) return;
@@ -116,13 +136,16 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
     ws.onopen = () => {
       if (socket !== ws) return;
       ws.onopen = null;
+      opened=true;
       try {
         ws.send(JSON.stringify({type:'login', user:ports.user, password}));
-      } catch { disconnect(offlineHint); }
+      } catch { disconnect('WSS 通道已关闭，未完成 SSH 登录。'); }
       finally { password = ''; }
     };
-    ws.onerror = () => { if (socket === ws) disconnect(offlineHint); };
-    ws.onclose = () => { if (socket === ws) disconnect('NUC 连接已断开。'); };
+    ws.onerror = ws.onclose = () => {
+      if (socket === ws) disconnect(state.phase==='connected'?'NUC 连接已断开。':
+        opened?'WSS 通道已断开，未完成 SSH 登录。':channelFailure);
+    };
     ws.onmessage = ({data}) => {
       if (socket !== ws) return;
       last = clock.currentTimeMillisUnsafe();
@@ -147,6 +170,15 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
             (msg.type !== 'frames' && msg.type !== 'output' && typeof msg.state !== 'string') ||
             (msg.type === 'update' && msg.bytes !== undefined && !Number.isSafeInteger(msg.bytes)) ||
             (msg.type === 'output' && typeof msg.text !== 'string')) throw Error();
+        if (stoppingCapture && (msg.type === 'frames' || msg.type === 'can')) {
+          if (msg.type === 'can' && msg.state !== 'connected') {
+            stoppingCapture = false;
+            const next = restart;
+            restart = undefined;
+            if (next && !send(next) && socket === ws) notify({type:'can', state:'failed'});
+          }
+          return;
+        }
         notify(msg);
       } catch { disconnect('Agent 数据格式异常，已断开。'); }
     };
@@ -158,9 +190,9 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
     update({...offline, phase:'connecting'});
     if (closed || generation !== owner) return;
     const start = Effect.flatMap(ports.authorize, input =>
-      attempt(() => { if (!closed && generation === owner) attach(input); }));
+      Effect.mapError(attempt(() => { if (!closed && generation === owner) attach(input); }),()=>Error(channelFailure)));
     const fiber = opening(Effect.catch(start, error => Effect.sync(() => {
-      if (generation === owner) disconnect(error.name === 'Error' ? error.message : offlineHint);
+      if (generation === owner) disconnect(error.name === 'Error' ? error.message : channelFailure);
     })));
     if (closed || generation !== owner) yield* Fiber.interrupt(fiber);
     else yield* Fiber.await(fiber);

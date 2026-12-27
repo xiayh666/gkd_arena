@@ -26,7 +26,7 @@ import (
 type options struct {
 	tailscale                                                           bool
 	listen, origin, database, web, catalog, upstream, library, htpasswd string
-	previews, iceInterface, stun, peerTCP                               string
+	previews, iceInterface, iceInterfaces, stun, peerTCP                string
 }
 
 func main() {
@@ -42,7 +42,8 @@ func main() {
 	flag.StringVar(&cfg.htpasswd, "owner-file", "", "one-time import of the site owner's bcrypt record")
 	flag.StringVar(&cfg.previews, "previews", "site/previews", "WebP and lightweight GLB directory for peer-only image transfer")
 	flag.BoolVar(&cfg.tailscale, "peer-tailscale", os.Getenv("ARENA_PEER_TAILSCALE") == "1", "also offer the appliance tailscale0 interface to authorized peers")
-	flag.StringVar(&cfg.iceInterface, "peer-interface", os.Getenv("ARENA_PEER_INTERFACE"), "outgoing network interface for ICE")
+	flag.StringVar(&cfg.iceInterface, "peer-interface", os.Getenv("ARENA_PEER_INTERFACE"), "restrict base ICE interfaces to this one required interface")
+	flag.StringVar(&cfg.iceInterfaces, "peer-interfaces", os.Getenv("ARENA_PEER_INTERFACES"), "additional optional ICE interfaces, comma-separated exact names")
 	flag.StringVar(&cfg.stun, "stun", os.Getenv("ARENA_PEER_STUN"), "optional STUN server (no relay)")
 	flag.StringVar(&cfg.peerTCP, "peer-tcp", os.Getenv("ARENA_PEER_TCP"), "optional local ICE TCP endpoint")
 	flag.Parse()

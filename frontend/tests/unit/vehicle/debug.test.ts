@@ -124,3 +124,57 @@ test('an unresponsive handshake, invalid ready frame and refused first write eac
   }));
   expect(f.closed()).toBe(3);
 });
+
+test('an open WSS channel is not an SSH session until the Agent acknowledges login',async()=>{
+  const f=fixture();
+  await f.run(Effect.gen(function*(){
+    const session=yield* DebugSession;
+    yield* session.connect;
+    const first=f.socket();
+    first.onerror!.call(first,new Event('error'));
+    expect((yield* session.snapshot).status).toMatchObject({phase:'offline',error:expect.stringContaining('WSS')});
+    expect(f.sent).toEqual([]);
+    yield* session.connect;
+    const second=f.socket();
+    second.onopen!.call(second,new Event('open'));
+    expect((yield* session.snapshot).status.phase).toBe('connecting');
+    f.message({type:'connection',state:'denied'});
+    expect((yield* session.snapshot).status).toMatchObject({phase:'offline',error:expect.stringContaining('SSH 登录失败')});
+    expect(f.sent).toEqual(['login']);
+    yield* session.connect;
+    f.handshake();
+    expect((yield* session.snapshot).status.phase).toBe('connected');
+  }));
+});
+
+test('a quick CAN restart waits for the previous stop and never inherits its frames', async()=>{
+  const f = fixture();
+  await f.run(Effect.gen(function*() {
+    const session = yield* DebugSession;
+    yield* session.connect;
+    f.handshake();
+    const {link} = yield* session.snapshot;
+    const seen:string[]=[];
+    link.listen(e=>seen.push(e.type));
+    const start=()=>link.send({type:'can.start',buses:['can0']});
+    const stop=()=>link.send({type:'can.stop'});
+    start();
+    f.message({type:'can',state:'connected'});
+    stop(); start();
+    f.message({type:'frames'});
+    expect(f.sent).toEqual(['login','can.start','can.stop']);
+    f.message({type:'can',state:'stopped'});
+    expect(f.sent.at(-1)).toBe('can.start');
+    f.message({type:'can',state:'connected'});
+    expect(seen).toEqual(['can','can']);
+    stop(); start(); stop();
+    f.message({type:'can',state:'stopped'});
+    expect(f.sent).toEqual(['login','can.start','can.stop','can.start','can.stop']);
+    start(); stop(); start();
+    yield* session.disconnect;
+    yield* session.connect;
+    f.handshake();
+    expect(start()).toBe(true);
+    expect(f.sent.slice(-2)).toEqual(['login','can.start']);
+  }));
+});
