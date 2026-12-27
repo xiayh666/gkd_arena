@@ -132,3 +132,22 @@ test('teaching opens independently and older saved layouts keep closed operator 
   openEditorTab(restored,'remote');
   expect(restored.getNodeById('remote')?.getParent()?.getId()).toBe('right');
 });
+
+test('restoring an old teaching tab updates its title in place and keeps the saved layout', () => {
+  const model = Model.fromJson(defaultLayout());
+  openEditorTab(model, 'teaching');
+  expect((model.getNodeById('teaching') as TabNode).getName()).toBe('示教执行');
+  model.doAction(Actions.updateNodeAttributes('teaching', {name:'末端示教'}));
+  model.doAction(Actions.moveNode('teaching', 'right', DockLocation.CENTER, 0, true));
+  model.doAction(Actions.adjustWeights('root', [20, 45, 35]));
+  model.doAction(Actions.deleteTab('remote'));
+  saveLayout('teaching-layout', model);
+
+  const restored = loadLayout('teaching-layout');
+  const teaching = restored.getNodeById('teaching') as TabNode;
+  expect(teaching.getName()).toBe('示教执行');
+  expect(teaching.getParent()?.getId()).toBe('right');
+  expect(teaching.isSelected()).toBe(true);
+  expect(restored.getNodeById('remote')).toBeUndefined();
+  expect(restored.toJson().layout.children!.map(node => node.weight)).toEqual([20, 45, 35]);
+});

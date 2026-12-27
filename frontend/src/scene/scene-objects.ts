@@ -1,3 +1,4 @@
+import {teachingTitle} from '../teaching/labels';
 import {supportsTeaching} from '../robots/robot-definition';
 import type {Catalog, Definition, Robot, SceneDraft, SceneInstance, SceneObject, SceneWorld, Status, Workspace} from '../api';
 
@@ -111,7 +112,7 @@ export const sceneCapabilities: readonly SceneCapability[] = [
     !!(e.definition.motors.length || e.definition.imus.length || e.definition.remotes.length ||
       e.definition.electromagnets?.length || e.definition.can_buses.length || e.definition.serial_ports.length)},
   {id:'remote', label:'遥控器', panel:'remote', supports:e => isRobot(e) && !!e.definition?.remotes.length},
-  {id:'teaching', label:'末端示教', panel:'teaching', supports:e => isRobot(e) &&
+  {id:'teaching', label:teachingTitle, panel:'teaching', supports:e => isRobot(e) &&
     !!e.definition?.remotes.length && supportsTeaching(e.definition)},
   {id:'navigation', label:'导航视图', panel:'navigation', supports:e => isRobot(e) &&
     (e.programs.includes('navigation') || !!e.template?.programs.includes('navigation') ||

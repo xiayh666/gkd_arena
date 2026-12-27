@@ -24,7 +24,7 @@ try{
  await page.screenshot({path:'/tmp/heavy-detachable-current.png'});
  await page.getByRole('button',{name:'遥控器',exact:true}).click();
  await expect(page.getByRole('button',{name:'左电磁铁',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'右电磁铁',exact:true})).toBeDisabled();
- await page.getByRole('button',{name:'末端示教',exact:true}).click();
+ await page.getByRole('button',{name:'示教执行',exact:true}).click();
  await page.getByRole('button',{name:'关节微调'}).click();
  await expect(page.getByLabel('腕微调',{exact:true})).toBeVisible();
  assert.deepEqual(report.errors,[]);Object.assign(report,{passed:true,version:'1.0.7',wristBindings:true,magnetButtons:true,noIdleContinuousRedraw:true,idleFrames:idle});

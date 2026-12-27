@@ -58,7 +58,7 @@ try{
   const tree=page.getByLabel('层级面板');
   await tree.getByRole('button',{name:'heavy-1',exact:true}).click();
   await expect(panel('属性')).toBeVisible();
-  await expect(panel('属性').getByRole('button',{name:/^(设备连接|末端示教|遥控器|导航视图)$/})).toHaveCount(0);
+  await expect(panel('属性').getByRole('button',{name:/^(设备连接|示教执行|遥控器|导航视图)$/})).toHaveCount(0);
   await shot('inspector');
   await page.getByRole('tab',{name:'设备连接',exact:true}).click();
   await expect(panel('设备连接')).toBeVisible();
@@ -78,10 +78,10 @@ try{
   await expect(button('发送解锁手势')).toBeEnabled();
   await tree.getByRole('button',{name:'heavy-1',exact:true}).click({button:'right'});
   await expect(menu('属性')).toBeVisible();
-  for (const name of ['对象功能','设备连接','遥控器','末端示教']) await expect(menu(name)).toHaveCount(0);
+  for (const name of ['对象功能','设备连接','遥控器','示教执行']) await expect(menu(name)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await button('视图').click();
-  for (const name of ['设备连接','遥控器','末端示教']) await expect(menu(name)).toBeVisible();
+  for (const name of ['设备连接','遥控器','示教执行']) await expect(menu(name)).toBeVisible();
   await menu('遥控器').click();
   await expect(panel('遥控器')).toBeVisible();
   await expect(button('接管输入')).toHaveCount(0);
@@ -97,9 +97,9 @@ try{
   await expect.poll(()=>actions.at(-1)?.values?.[2]).toBe(660);
   await page.keyboard.up('w');
   await expect.poll(()=>actions.at(-1)?.values?.[2]).toBe(0);
-  await open('末端示教');
+  await open('示教执行');
   await expect(button('发送解锁手势')).toHaveCount(1);
-  await expect(page.getByRole('dialog',{name:'机械臂示教'})).toHaveCount(0);
+  await expect(page.getByRole('dialog',{name:'真车示教执行'})).toHaveCount(0);
   await button('关节微调').click();
   const elbow=page.getByLabel('肘微调',{exact:true});
   await elbow.fill('25');
@@ -110,12 +110,12 @@ try{
   assert.ok(actions.slice(start).every(r=>!r.values||(r.values[4]===0&&r.values[12]<12)));
   await shot('connected');
   await close('遥控器');
-  await expect(panel('末端示教').getByText('再次解锁')).toBeVisible();
+  await expect(panel('示教执行').getByText('再次解锁')).toBeVisible();
   assert.equal(count('claim'),1);
   assert.equal(count('release'),0);
-  await close('末端示教');
+  await close('示教执行');
   await expect.poll(()=>count('release')).toBe(1);
-  await open('末端示教');
+  await open('示教执行');
   await expect(button('发送解锁手势')).toBeEnabled();
   assert.equal(count('claim'),1);
   await button('发送解锁手势').click();
@@ -124,7 +124,7 @@ try{
   await page.keyboard.press('Escape');
   await expect.poll(()=>count('release')).toBe(2);
   await page.reload();
-  await expect(panel('末端示教')).toBeVisible();
+  await expect(panel('示教执行')).toBeVisible();
   await expect(panel('遥控器')).not.toBeVisible();
   assert.equal(count('claim'),2);
   assert.deepEqual(writes,[]);

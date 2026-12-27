@@ -6,7 +6,7 @@
 
 「设置 → 资源中心」提供资源库和本机资源。下载文件或整包 ZIP 选择「资源库」，供网页预览的模型保存在当前账号的浏览器缓存里。拥有工作空间权限的用户可以编辑共享项目。账号管理、部署和备份见源码仓库的 `deploy/site/README.md`。
 
-新版站点优先通过 WebRTC 直连一体机，失败时使用同域 WSS。在线项目的 Webots 窗口在浏览器所在电脑启动，首次需在已准备好模型、程序和 Webots 的 Linux 源码目录执行 `./arena desktop install`，详见源码的 `doc/vehicle-debug/README.md`。下文适用于本机独立 Compose 包。
+新版站点优先通过 WebRTC 直连一体机，失败时使用同域 WSS。在线项目直接在浏览器里运行 MuJoCo 和电控，无需安装 Webots。下文适用于本机独立 Compose 包。
 
 ## 本机资源中心
 
@@ -22,14 +22,14 @@
 docker compose up -d
 ```
 
-打开 http://127.0.0.1:17900 。选择 heavy 或 infantry，点击「启动 Webots」，等待物理仿真运行、设备就绪及电控程序运行。Heavy 的操作入口是「底部状态栏 → 打开遥控器 → 末端示教」。先预览，再接管、解锁和执行。Webots R2025a 在后台运行，画面和操作都通过网页提供。
+打开 http://127.0.0.1:17900 。选择 heavy 或 infantry，点击「启动场景」，等待物理仿真运行、设备就绪及电控程序运行。选中 Heavy，从项目顶栏或「视图」打开「示教执行」。先预览动作，确认目标后点「解锁」，再点「执行目标」。Webots R2025a 在后台运行，画面和操作都通过网页提供。
 
 需要 Docker Engine、Compose 2.17+ 和支持 vcan、嵌套用户命名空间的 Linux 内核。首次启动需要获取 PostgreSQL 16 Alpine 和 Nginx 1.27 Alpine，仿真镜像从包内构建。无需在宿主安装 Webots、编译器、Python、Node.js 或 Rust。
 
 - 查看启动进度用 docker compose ps，查看后端日志用 docker compose logs --tail 60 arena。
 - 端口被占用时在同目录 .env 中写入 ARENA_PORT=18900，然后重新启动并访问新端口。
 - 若场景启动失败，检查主机 vcan 模块、用户命名空间和 AppArmor 策略。不要挂载真实 CAN、串口或 Docker 套接字。
-- 先在页面点击「停止 Webots」，再运行 docker compose down。保留数据卷，不要使用 down -v。升级包请备份后执行 docker compose up -d --build。
+- 先在页面点击「停止场景」，再运行 docker compose down。保留数据卷，不要使用 down -v。升级包请备份后执行 docker compose up -d --build。
 - 数据库只在空卷恢复业务快照。模型修改保存在 assets/robots 和 frontend/dist/assets/robots，需允许容器 UID 1000 写入。备份时一并保存。数据库备份命令如下。
 
 ```bash

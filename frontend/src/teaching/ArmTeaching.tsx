@@ -1,3 +1,4 @@
+import {realTeachingTitle} from './labels';
 import * as Effect from 'effect/Effect';
 import type {SimResponse} from '../simulation/runtime';
 import {useScoped} from '../ui/useScoped';
@@ -6,7 +7,7 @@ import {axes} from './feedback';
 import {calibrationPreview, type TeachingRun} from './motion';
 import {initialTeaching, openTeaching, teachingView} from './session';
 import {headGoal,headPose,seat} from './heavy-head';
-import {useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
+import {useId,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
 import {Box,Button,Switch,Stack,Typography,Dialog,IconButton,ToggleButtonGroup,ToggleButton} from '@mui/material';
 import {Crosshair,RotateCcw,Move3d,Rotate3d,Play,Square,X,ChevronDown,ChevronUp} from 'lucide-react';
 import {Euler,Quaternion,Vector3} from 'three';
@@ -36,6 +37,7 @@ function NumberField({label,value,change,disabled,min,max}:{label:string;value:n
   sx={{width:'100%',minWidth:0,boxSizing:'border-box',border:1,borderColor:'divider',borderRadius:'6px',bgcolor:'background.paper',color:'text.primary',textAlign:'right',px:1,py:.8,font:'inherit',fontVariantNumeric:'tabular-nums','&:focus':{outline:2,outlineColor:'primary.main'}}}/>;
 }
 export default function ArmTeaching({response,real=false,robot,enabled,connected,side,choose,gain,run,controls,accessories,close,unlockUntil}:Props){
+ const titleId=useId();
  const [state, publish] = useState(initialTeaching);
  const {sample, feedback, motion, simLimits, simVelocity, lock, pairPreview, plan, status, running, preview, busy, controlError} = state;
  const {q, actual, goal, pairedSolution, solution, error, reachable, locked} = teachingView(state, side, run);
@@ -114,7 +116,7 @@ export default function ArmTeaching({response,real=false,robot,enabled,connected
  </Stack>;
  const content=<>
   <Stack direction="row" sx={{alignItems:'center',gap:1.5,px:2,py:1,borderBottom:1,borderColor:'divider',flexWrap:'wrap'}}>
-   {real ? <><Crosshair size={20}/><Typography variant="subtitle1" sx={{fontWeight:600}}>真车末端示教</Typography></> :
+   {real ? <><Crosshair size={20}/><Typography id={titleId} variant="subtitle1" sx={{fontWeight:600}}>{realTeachingTitle}</Typography></> :
     <Typography variant="body2" sx={{display:'flex',alignItems:'center',gap:.75,color:sample?'success.main':'text.secondary'}}>
      <Crosshair size={16}/>{!sample?'离线预览':connected?'操控中':'实时反馈'}
     </Typography>}
@@ -327,7 +329,7 @@ export default function ArmTeaching({response,real=false,robot,enabled,connected
    </Stack>
   </Box>
  </>;
- return real ? <Dialog open onClose={exit} maxWidth="lg" fullWidth aria-label="机械臂示教" slotProps={{paper:{sx:{m:1.5,width:'calc(100% - 24px)',height:'min(800px,94vh)',maxHeight:'94vh'}}}}>{content}</Dialog> : content;
+ return real ? <Dialog open onClose={exit} maxWidth="lg" fullWidth aria-labelledby={titleId} slotProps={{paper:{sx:{m:1.5,width:'calc(100% - 24px)',height:'min(800px,94vh)',maxHeight:'94vh'}}}}>{content}</Dialog> : content;
 }
 
 function MotionLimit({label,path,unit,min,max,value,online,local}:{

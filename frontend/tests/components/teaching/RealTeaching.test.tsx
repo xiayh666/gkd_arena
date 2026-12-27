@@ -14,6 +14,7 @@ test('real controls reflect reported state and send explicit actions',async()=>{
  });
  try{
   render(<RealTeaching/>);
+  expect(screen.getByRole('dialog',{name:'真车示教执行'})).toBeInTheDocument();
   const toggle=await screen.findByLabelText('LADRC 扰动补偿');
   expect(screen.getByLabelText('运动速度上限')).toHaveAttribute('max','2');
   expect(calls).toEqual([]);
