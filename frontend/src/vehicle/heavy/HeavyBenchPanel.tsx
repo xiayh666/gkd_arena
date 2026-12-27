@@ -6,6 +6,7 @@ import {TabNode, type Model} from 'flexlayout-react';
 import {KeyRound, Plug, Unplug} from 'lucide-react';
 import type {Definition} from '../../api';
 import type {Nuc} from '../registry';
+import {mono} from '../enrollment/Window';
 import {feedbackLifetime, quantizeFeedback} from './protocol';
 import {useHeavyBench, type HeavyBench, type HeavySnapshot} from './useHeavyBench';
 import BenchEditor, {blockActivationKey} from './BenchEditor';
@@ -58,8 +59,8 @@ const phases:Record<HeavySnapshot['phase'], string> = {
 
 function Approval({claim}:{claim:() => void}) {
   const [confirmed, confirm] = useState(false);
-  return <Stack direction="row" sx={{alignItems:'center',gap:1,flexWrap:'wrap'}}>
-    <FormControlLabel sx={{m:0,flex:'1 1 268px'}} control={<Checkbox size="small" checked={confirmed}
+  return <Stack direction="row" sx={{alignItems:'center',gap:1,flexWrap:'wrap',px:1.5,py:1,borderRadius:'8px',bgcolor:'#fff5e8'}}>
+    <FormControlLabel sx={{m:0,flex:'1 1 268px',gap:1,'& .MuiCheckbox-root':{p:.5}}} control={<Checkbox size="small" checked={confirmed}
       onChange={e => confirm(e.target.checked)}/>} label={<Typography variant="body2">
         我已核对实车、左臂支撑和急停，知悉现场确认后可能立即使能并回拉。
       </Typography>}/>
@@ -83,15 +84,15 @@ function BenchStatus({bench, enabled}:{bench:HeavyBench; enabled:boolean}) {
     : snapshot ? phases[snapshot.phase] : '等待台架状态';
   return <Stack sx={{gap:.75}}>
     <Stack direction="row" sx={{alignItems:'center',flexWrap:'wrap',gap:1.5}}>
-      <Typography role="status" variant="subtitle2"
-        color={closed || snapshot?.phase === 'unconfirmed' ? 'error.main' : 'text.primary'}>{status}</Typography>
+      <Typography role="status" variant="subtitle2" sx={{fontWeight:600,fontSize:13,
+        color:closed||snapshot?.phase==='unconfirmed'?'error.main':phase==='idle'?'text.secondary':'text.primary'}}>{status}</Typography>
       {reserved && bench.confirmation && <Typography variant="body2">现场核对码　
-        <Box component="strong" sx={{userSelect:'all',fontFamily:'monospace',letterSpacing:1.4,fontSize:16}}>
+        <Box component="strong" sx={{userSelect:'all',fontFamily:mono,letterSpacing:1.4,fontSize:16,bgcolor:'#f2edf9',px:1,py:.5,borderRadius:'6px'}}>
           {bench.confirmation.toUpperCase()}
         </Box>
       </Typography>}
       {phase==='leased' && snapshot?.ageMs != null && <Typography variant="caption"
-        color={snapshot.ageMs >= feedbackLifetime?'error.main':'text.secondary'}>
+        sx={{color:snapshot.ageMs >= feedbackLifetime?'error.main':'text.secondary'}}>
         {snapshot.ageMs >= feedbackLifetime ? '反馈已过期' : '终端反馈'} · {snapshot.ageMs} ms
       </Typography>}
     </Stack>
@@ -100,9 +101,9 @@ function BenchStatus({bench, enabled}:{bench:HeavyBench; enabled:boolean}) {
       请现场人员核对设备、支撑和急停，在车载 NUC 台架终端输入核对码。确认后可能立即使能并回拉。
     </Alert>}
     {phase === 'leased' && snapshot?.phase === 'active' && !snapshot.joints &&
-      <Typography variant="body2" color="warning.main">缺少有效的四轴反馈，已禁止执行。</Typography>}
+      <Typography variant="body2" sx={{color:'#924800'}}>缺少有效的四轴反馈，已禁止执行。</Typography>}
     {snapshot?.message && phase !== 'closed' &&
-      <Typography variant="body2" color="text.secondary">{snapshot.message.replace(/[a-f\d]{32,}/gi,'…')}</Typography>}
+      <Typography variant="body2" sx={{color:'text.secondary',fontSize:13}}>{snapshot.message.replace(/[a-f\d]{32,}/gi,'…')}</Typography>}
     {error && <Alert severity="error" sx={{py:0}}>{error}</Alert>}
   </Stack>;
 }
@@ -138,11 +139,11 @@ function Session({scope, blocked, visible, choices, binding, choose, removed}:Se
     <Stack direction="row" sx={{alignItems:'center',gap:1.25,flexWrap:'wrap'}}>
       <TextField size="small" select label="Heavy / 车载 NUC" value={binding ? identity(binding) : ''}
         disabled={connected || !choices.length || !!blocked} onChange={e => choose(e.target.value)}
-        sx={{flex:'1 1 220px',minWidth:0,maxWidth:'100%'}} slotProps={{select:{displayEmpty:true},inputLabel:{shrink:true}}}>
+        sx={{flex:'1 1 220px',minWidth:0,maxWidth:'100%','& .MuiInputBase-root':{fontSize:14}}} slotProps={{select:{displayEmpty:true},inputLabel:{shrink:true}}}>
         <MenuItem value="">{choices.length?'请选择绑定设备':'未绑定 Heavy 设备'}</MenuItem>
         {choices.map(item => <MenuItem key={identity(item)} value={identity(item)}>{label(item)}</MenuItem>)}
       </TextField>
-      {device && <Typography variant="caption" color="text.secondary" sx={{userSelect:'all'}}>
+      {device && <Typography variant="caption" sx={{color:'text.secondary',fontFamily:mono,userSelect:'all'}}>
         {device.host}:{device.port}
       </Typography>}
       {!leased && <Button size="small" variant="outlined" startIcon={connected?<Unplug size={16}/>:<Plug size={16}/>}
@@ -153,7 +154,7 @@ function Session({scope, blocked, visible, choices, binding, choose, removed}:Se
     </Stack>
     {blocked ? <Alert severity="warning" sx={{py:0}}>{blocked}</Alert>
       : removed ? <Alert severity="warning" sx={{py:0}}>设备或绑定已变更，请重新选择，并在现场核实失能状态。</Alert>
-      : !choices.length && <Typography variant="body2" color="text.secondary">
+      : !choices.length && <Typography variant="body2" sx={{color:'text.secondary',fontSize:13}}>
           请在「机器人 → Heavy → 组件 → 车载 NUC」绑定设备。
         </Typography>}
     {phase === 'idle' && needsVerification && <Alert severity="warning" sx={{py:0}}>

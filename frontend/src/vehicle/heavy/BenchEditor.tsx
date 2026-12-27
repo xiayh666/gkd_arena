@@ -1,4 +1,4 @@
-import {Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ComponentType, type ReactNode} from 'react';
+import {useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ComponentType, type ReactNode} from 'react';
 import {Box, Button, Slider, Stack, Tab, Tabs, Typography} from '@mui/material';
 import {Box as Cube, ChartNoAxesCombined, Move3d, Play, RotateCcw, SlidersHorizontal, Square} from 'lucide-react';
 import {fk, rad, type Pose} from '../../teaching/arm-se3';
@@ -29,7 +29,7 @@ function NumberEntry({name, value, change}:{name:string; value:string; change:(v
   return <Box component="input" aria-label={name} type="number" step="any" value={value}
     onChange={e => change(e.target.value)}
     sx={{width:'100%',minWidth:0,boxSizing:'border-box',py:.65,px:.75,border:1,borderColor:'divider',
-      borderRadius:'8px',bgcolor:'background.paper',textAlign:'right',font:'inherit',color:'text.primary',
+      borderRadius:'8px',bgcolor:'#fff',textAlign:'right',font:'inherit',fontVariantNumeric:'tabular-nums',color:'text.primary',
       '&:hover':{borderColor:'text.primary'},'&:focus':{outline:2,outlineColor:'primary.main'}}}/>;
 }
 
@@ -97,47 +97,76 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
   const section = (mode:Mode) => {
     const editable = input.mode === mode, joint = mode === 'joints';
     const labels = joint ? axes : xyz;
+    const goalFor=(i:number)=>read(joint ? target && target[i]/rad : goal?.[i]);
+    if(!editable&&embedded)return <Stack component="section" aria-label={joint?'关节角度':'基座坐标系'} spacing={1.25}>
+      <Typography variant="caption" sx={{color:'text.secondary'}}>
+        {joint?'关节量化目标 · °':'末端量化目标 · mm'}
+      </Typography>
+      <Box sx={{display:'grid',gridTemplateColumns:'repeat('+labels.length+',minmax(0,1fr))',gap:1}}>
+        {labels.map((label,i)=><Stack key={label} spacing={.5}>
+          <Typography variant="caption" sx={{color:'text.secondary'}}>{label}</Typography>
+          <Box component="output" aria-label={label+'量化目标'} sx={{fontWeight:600,fontSize:15,color:'primary.main'}}>
+            {goalFor(i)}
+          </Box>
+        </Stack>)}
+      </Box>
+    </Stack>;
+    const slider=editable&&joint;
+    const wide=embedded?'@container (min-width: 365px)':'@container (min-width: 455px)';
+    const columns='minmax(38px,1fr) '+(editable?'minmax(78px,102px) ':'')+
+      'minmax(58px,1fr)'+(embedded?'':' minmax(52px,1fr)');
+    const aligned={display:'grid',alignItems:'center',gridTemplateColumns:columns,columnGap:1,
+      ...(slider?{[wide]:{gridTemplateColumns:'38px minmax(124px,1fr) 94px 64px'+(embedded?'':' 64px'),columnGap:1.5}}:{})};
     return <Box component="section" aria-label={joint?'关节角度':'基座坐标系'}
-      sx={{display:'grid',gap:.75,alignItems:'center',fontSize:13,textAlign:'right',
-        gridTemplateColumns:'auto '+(editable?'minmax(58px,1.3fr) ':'')+'minmax(0,1fr)'+(embedded?'':' minmax(0,1fr)')}}>
-      <Typography variant="caption" align="left" color="text.secondary">{joint?'轴 / °':'轴 / mm'}</Typography>
-      {editable && <Typography variant="caption" color="text.secondary">输入</Typography>}
-      <Typography variant="caption" color="primary.main">量化目标</Typography>
-      {!embedded && <Typography variant="caption" color="text.secondary">反馈</Typography>}
+      sx={{containerType:'inline-size',fontSize:13,textAlign:'right',fontVariantNumeric:'tabular-nums'}}>
+      <Box sx={{...aligned,fontSize:12,color:'text.secondary',pb:.75}}>
+        <Box component="span" sx={{textAlign:'left'}}>{joint?'轴 / °':'轴 / mm'}</Box>
+        {slider&&<Box component="span" sx={{display:'none',textAlign:'left',[wide]:{display:'block'}}}>关节行程</Box>}
+        {editable && <span>输入</span>}
+        <Box component="span" sx={{color:'primary.main'}}>量化目标</Box>
+        {!embedded && <span>反馈</span>}
+      </Box>
       {labels.map((label,i) => {
         const [lo,hi] = ranges[i];
         const value = Number(input.fields[i]) * rad;
         const channel = Math.round((Number.isFinite(value) ? value : input.seed[i]) / jointStep);
-        return <Fragment key={label}>
-          <Box component="span" sx={{textAlign:'left'}}>{label}</Box>
+        return <Box key={label} sx={{...aligned,py:editable?1:.5,borderTop:editable?1:0,borderColor:'divider'}}>
+          <Box component="span" sx={{textAlign:'left',fontWeight:500}}>{label}</Box>
           {editable && <NumberEntry name={label+'目标'+(joint?'（度）':'（毫米）')} value={input.fields[i]}
             change={raw => change(i,raw)}/>}
           <Box component="output" aria-label={label+'量化目标'} sx={{color:'primary.main',fontWeight:600}}>
-            {read(joint ? target && target[i]/rad : goal?.[i])}
+            {goalFor(i)}
           </Box>
           {!embedded && <span>{read(joint ? actual && actual[i]/rad : positions?.[i])}</span>}
-          {editable && joint && <Stack direction="row" sx={{gridColumn:'1/-1',alignItems:'center',gap:1.5,
-            fontSize:11,color:'text.secondary',mb:.25}}>
+          {slider && <Box sx={{gridColumn:'1/-1',display:'grid',gridTemplateColumns:'54px minmax(0,1fr) 54px',
+            alignItems:'center',columnGap:1.25,fontSize:11,color:'text.secondary',pt:.75,
+            '& > span:first-of-type':{textAlign:'left'},
+            [wide]:{gridColumn:2,gridRow:1,gridTemplateColumns:'1fr 1fr',px:.75,pt:0,
+              '& .MuiSlider-root':{gridColumn:'1/-1',gridRow:1}}}}>
             <span>{(lo/rad).toFixed(2)}°</span>
             <Slider aria-label={label+'微调'} size="small" min={Math.round(lo/jointStep)} max={Math.round(hi/jointStep)}
               value={channel} getAriaValueText={n => (n*jointStep/rad).toFixed(2)+' 度'}
-              sx={{py:1,flex:1}} onChange={(_,n) => {
+              sx={{py:1.25,height:3,'& .MuiSlider-thumb':{boxShadow:'0 0 0 2px white'}}} onChange={(_,n) => {
                 if (typeof n === 'number') change(i,(n*jointStep/rad).toFixed(2));
               }}/>
             <span>{(hi/rad).toFixed(2)}°</span>
-          </Stack>}
-        </Fragment>;
+          </Box>}
+        </Box>;
       })}
     </Box>;
   };
-  return <Stack sx={{height:'100%',minHeight:0}}>
+  return <Stack sx={{height:'100%',minHeight:0,
+    '& .MuiButton-root':{borderRadius:'8px',px:1.25,minHeight:33,boxShadow:'none'},
+    '& .MuiOutlinedInput-root,& .MuiAlert-root':{borderRadius:'8px'},
+    '& .MuiTypography-caption':{lineHeight:1.55},
+    '& .MuiButton-root.Mui-focusVisible':{outline:2,outlineColor:'primary.main',outlineOffset:2}}}>
     <Box sx={{flex:1,minHeight:0,overflow:'auto'}}>
-      <Stack sx={{gap:1,p:1.5,borderBottom:1,borderColor:'divider'}}>{children}</Stack>
-      <Box sx={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:2,p:1.75,
-        '@container (min-width: 660px)':{gridTemplateColumns:'minmax(0,1fr) minmax(312px,.92fr)'}}}>
+      <Stack sx={{gap:1,px:2,py:1.5,borderBottom:1,borderColor:'divider'}}>{children}</Stack>
+      <Box sx={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:2,p:1.5,
+        '@container (min-width: 660px)':{gap:3,p:2.5,gridTemplateColumns:'minmax(0,1fr) minmax(312px,.86fr)'}}}>
         <Stack sx={{gap:1.5,minWidth:0}}>
           {Scene && <Stack direction="row" sx={{alignItems:'center',gap:1}}>
-            <Typography variant="subtitle2" sx={{mr:'auto'}}>{three?'三维姿态':'左臂姿态'}</Typography>
+            <Typography variant="subtitle2" sx={{mr:'auto',fontWeight:600}}>{three?'三维姿态':'左臂姿态'}</Typography>
             <Button size="small" disabled={!allowScene && !three}
               startIcon={three?<ChartNoAxesCombined size={16}/>:<Cube size={16}/>}
               onClick={() => {setSceneState('loading'); setThree(value => !value);}}>
@@ -145,30 +174,30 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
             </Button>
           </Stack>}
           {three && Scene ? <>
-            <Box sx={{height:embedded?'clamp(250px,50vh,396px)':'clamp(238px,42vh,420px)',position:'relative',isolation:'isolate',
+            <Box sx={{borderRadius:'10px',overflow:'hidden',height:embedded?'clamp(250px,50vh,396px)':'clamp(238px,42vh,420px)',position:'relative',isolation:'isolate',
               '@container (max-width: 659px)':{height:'clamp(200px,min(65cqw,34dvh),300px)'}}}>
               <Scene referenceOnly onAvailability={availability} realtime={!embedded} side={0} actual={[actual ?? shown,[0,0,0,0]]}
                 solution={shown} goal={marker} mode="translate" disabled={input.mode !== 'xyz' || (!!feedback && !execute)}
                 onMove={move}/>
             </Box>
-            <Typography variant="caption" color="text.secondary">
+            <Typography variant="caption" sx={{color:'text.secondary'}}>
               {actual ? '实心为反馈，青色为预览。' : '仅展示左臂参考姿态。'}
               {input.mode === 'xyz' ? '拖动坐标轴可调整末端预览。' : '拖动旋转视角，滚轮缩放。'}
             </Typography>
           </> : <PoseDiagram actual={actual} target={target} hideTitle={!!Scene}/>}
-          {!embedded && <Stack sx={{gap:.5}}>
-            <Typography variant="caption" color="text.secondary">编码器速度 · rad/s</Typography>
+          {!embedded && <Stack sx={{gap:1,pt:1.5,borderTop:1,borderColor:'divider'}}>
+            <Typography variant="caption" sx={{fontWeight:600}}>编码器速度 · rad/s</Typography>
             <Box sx={{display:'grid',gridTemplateColumns:'repeat(4, minmax(0,1fr))',gap:.5}}>
-              {axes.map((name,i) => <Stack key={name}>
-                <Typography variant="caption" color="text.secondary">{name}</Typography>
+              {axes.map((name,i) => <Stack key={name} sx={{gap:.25}}>
+                <Typography variant="caption" sx={{color:'text.secondary'}}>{name}</Typography>
                 <Typography variant="body2">{read(feedback?.velocities?.[i],3)}</Typography>
               </Stack>)}
             </Box>
           </Stack>}
-          {sceneState === 'unavailable' && <Typography variant="caption" color="text.secondary">
+          {sceneState === 'unavailable' && <Typography variant="caption" sx={{color:'text.secondary'}}>
             三维视图不可用，已切换到投影。
           </Typography>}
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" sx={{color:'text.secondary'}}>
             {limits ? '终端限位' : '内置限位'} · {embedded ? '仅预览，' : '编码器限速 0.10 rad/s，加速度 0.40 rad/s²。'}未检查碰撞。
           </Typography>
         </Stack>
@@ -176,25 +205,27 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
         <Stack key={draftKey} sx={{minWidth:0,gap:1.25}}>
           <Tabs value={input.mode} variant="fullWidth" aria-label="左臂示教方式"
             onChange={(_,mode:Mode) => reset(mode, issue ? input.seed : target ?? input.seed)}
-            sx={{minHeight:38,borderBottom:1,borderColor:'divider',
-              '& .MuiTab-root':{minHeight:38,minWidth:0,px:1,py:.5},'& .Mui-selected':{bgcolor:'action.selected'}}}>
+            sx={{minHeight:42,borderBottom:1,borderColor:'divider',
+              '& .MuiTab-root':{minHeight:42,minWidth:0,px:1,py:.5,borderRadius:'8px 8px 0 0',fontSize:13,
+                '&:hover':{bgcolor:'action.hover'},'&.Mui-focusVisible':{outline:'2px solid',outlineOffset:-3}},
+              '& .Mui-selected':{bgcolor:'#f2edf9'},'& .MuiTabs-indicator':{height:3,borderRadius:'3px 3px 0 0'}}}>
             <Tab value="joints" label="关节微调" iconPosition="start" icon={<SlidersHorizontal size={16}/>}/>
             <Tab value="xyz" label="末端 XYZ" iconPosition="start" icon={<Move3d size={16}/>}/>
           </Tabs>
           {section(input.mode)}
-          {input.mode === 'xyz' && <Typography variant="caption" color="text.secondary">
+          {input.mode === 'xyz' && <Typography variant="caption" sx={{color:'text.secondary'}}>
             左臂基座坐标系，末端方向随解算变化。{residual != null && !issue && '量化后偏差 '+residual.toFixed(2)+' mm。'}
           </Typography>}
-          <Box sx={{borderTop:1,borderColor:'divider',pt:1}}>{section(input.mode === 'xyz' ? 'joints' : 'xyz')}</Box>
+          <Box sx={{borderTop:1,borderColor:'divider',pt:1.5}}>{section(input.mode === 'xyz' ? 'joints' : 'xyz')}</Box>
         </Stack>
       </Box>
     </Box>
-    <Stack sx={{gap:.75,px:1.5,py:1,borderTop:1,borderColor:'divider',bgcolor:'background.paper',
+    <Stack sx={{gap:.75,px:2,py:1.25,borderTop:1,borderColor:'divider',bgcolor:'#f8f6fc',
       '@container (max-width: 340px)':{px:1}}}>
-      {actual && !measured ? <Typography role="alert" variant="caption" color="error.main">
+      {actual && !measured ? <Typography role="alert" variant="caption" sx={{color:'error.main'}}>
         反馈超出规划边界一格以上，已禁止执行。
-      </Typography> : issue ? <Typography role="alert" variant="caption" color="error.main">{issue}</Typography>
-        : execute && <Typography variant="caption" color="text.secondary">
+      </Typography> : issue ? <Typography role="alert" variant="caption" sx={{color:'error.main'}}>{issue}</Typography>
+        : execute && <Typography variant="caption" sx={{color:'text.secondary'}}>
           {!edited ? '调整目标后可执行。' : !distinct ? '量化后的目标与当前反馈相同。' : '请核对量化目标，确认运动范围内无人。'}
         </Typography>}
       <Stack direction="row" sx={{alignItems:'center',gap:1,flexWrap:'wrap',justifyContent:'flex-end'}}>

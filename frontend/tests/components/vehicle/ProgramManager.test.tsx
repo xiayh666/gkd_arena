@@ -48,9 +48,14 @@ test('admin directory and local signed pair remain separate, and every write has
 test('only the previous version offers rollback and a new device revision discards pending confirmation',()=>{
   const previous={...installed,version:'1.2.2',active:false,previous:true};
   const older={...installed,version:'1.2.1',active:false};
-  const manager=state({inventory:{arch:'amd64',signer:release.signer,items:[installed,previous,older]}});
+  const items=[previous,installed,older];
+  const manager=state({inventory:{arch:'amd64',signer:release.signer,items}});
   vi.mocked(useProgramManager).mockReturnValue(manager);
   const view=render(<ProgramManagerPanel scope="local" device={device}/>);
+  const versions=screen.getByRole('group',{name:'heavyctrl'});
+  expect(versions).toHaveTextContent(/1\.2\.3.*当前.*1\.2\.2.*回滚.*1\.2\.1/);
+  expect(screen.getAllByText('heavyctrl')).toHaveLength(1);
+  expect(items).toEqual([previous,installed,older]);
   expect(screen.getByRole('button',{name:'设为当前'})).toBeEnabled();
   fireEvent.click(screen.getByRole('button',{name:'回滚'}));
   expect(screen.getByRole('dialog')).toHaveTextContent('1.2.2 · amd64');

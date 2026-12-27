@@ -169,3 +169,68 @@ test('only an explicitly checked record follows a matching grant and errors pres
   expect(f.sockets).toHaveLength(0);
   expect(f.save).not.toHaveBeenCalled();
 });
+
+test('the empty library opens each task directly and keeps all vehicle actions explicit',async()=>{
+  const f=fixture('');
+  expect(screen.queryByLabelText('搜索 NUC')).toBeNull();
+  click('安装 Agent');
+  expect(screen.getByRole('tab',{name:'自动安装'})).toHaveAttribute('aria-selected','true');
+  expect(button('生成安装文件')).toBeDisabled();
+  click('关闭');
+  click('手动添加 NUC');
+  expect(screen.getByRole('dialog',{name:'添加 NUC'})).toBeVisible();
+  click('取消');
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());
+  click('快速接入');
+  expect(button('检查并继续')).toBeDisabled();
+  expect(screen.getByRole('button',{name:'选择接入文件'})).toBeEnabled();
+  expect(f.sockets).toHaveLength(0);
+  expect(downloadSetup).not.toHaveBeenCalled();
+  expect(f.save).not.toHaveBeenCalled();
+});
+
+test('a tab switch preserves the input, cancels pending generation and clears optional origin access',async()=>{
+  const f=fixture();
+  await screen.findByLabelText(input);
+  edit(input,host);
+  tab('自动安装');
+  edit('NUC 局域网 IP',host);
+  edit('普通 SSH 用户名','operator');
+  const grant=()=>screen.getByRole('checkbox',{name:/同时允许/});
+  fireEvent.click(grant());
+  expect(grant()).toBeChecked();
+  edit('NUC 局域网 IP','192.168.27.43');
+  expect(grant()).not.toBeChecked();
+  fireEvent.click(grant());
+  const cancelled=vi.fn();
+  vi.mocked(downloadSetup).mockReturnValue(Effect.ensuring(Effect.never,Effect.sync(cancelled)));
+  click('生成安装文件');
+  await screen.findByRole('button',{name:'取消生成'});
+  tab('接入已有设备');
+  await waitFor(()=>expect(cancelled).toHaveBeenCalledOnce());
+  expect(screen.getByLabelText(input)).toHaveValue(host);
+  expect(screen.queryByRole('button',{name:'取消生成'})).toBeNull();
+  tab('自动安装');
+  expect(screen.getByLabelText('NUC 局域网 IP')).toHaveValue('192.168.27.43');
+  expect(screen.getByLabelText('普通 SSH 用户名')).toHaveValue('operator');
+  expect(grant()).not.toBeChecked();
+  expect(button('生成安装文件')).toBeEnabled();
+  expect(downloadSetup).toHaveBeenCalledOnce();
+  expect(f.sockets).toHaveLength(0);
+  expect(f.save).not.toHaveBeenCalled();
+});
+
+test('library filtering and expiry use stored records without polling a vehicle',()=>{
+  const expired={...previous,access:{profile:access.profile,expires:Date.now()-1000}};
+  const f=fixture('',[expired,{...previous,id:'b',user:'guest',name:'Spare',host:'fixture.invalid'}]);
+  expect(screen.getByText('证书已过期')).toBeVisible();
+  expect(screen.getByText('未保存证书')).toBeVisible();
+  edit('搜索 NUC','guest');
+  expect(button('编辑 Spare')).toBeEnabled();
+  expect(screen.queryByRole('button',{name:'编辑 Lab'})).toBeNull();
+  click('清空搜索');
+  expect(button('编辑 Lab')).toBeEnabled();
+  expect(f.sockets).toHaveLength(0);
+  expect(f.save).not.toHaveBeenCalled();
+  expect(inspectAccess).not.toHaveBeenCalled();
+});

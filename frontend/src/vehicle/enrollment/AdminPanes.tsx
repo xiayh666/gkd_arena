@@ -1,9 +1,11 @@
 import {useState,type ReactNode} from 'react';
-import {Box,Button,Divider,MenuItem,Stack,TextField,Typography} from '@mui/material';
+import {Box,Button,Divider,MenuItem,Stack,TextField} from '@mui/material';
 import {Cpu,Download,FileKey2,MonitorCog,ShieldCheck,Terminal} from 'lucide-react';
 import {validOperator} from '../registry';
 import {activationCommand,clientCommand,lanIP,requestCommand,requestLimit} from './profile';
-import {CopyLine,Fingerprint,Help,pair,row,Section,Tool} from './AccessParts';
+import {CopyLine,Fingerprint,Help,Note,pair,row,Section,Tool} from './AccessParts';
+import {mono} from './Window';
+import type {QuickFlow} from './AccessDialog';
 import type {Enrollment} from './useEnrollment';
 
 const inputs={autoCapitalize:'none',spellCheck:false,autoComplete:'off'};
@@ -31,10 +33,10 @@ function Activation({flow,mode,user}:{flow:Enrollment;mode:Action;user:string}){
         <Box sx={pair}>
           <TextField size="small" label="NUC 普通用户名" value={login} onChange={e=>setLogin(e.target.value)}
             error={!!login&&!validOperator(login.trim())}
-            slotProps={{htmlInput:inputs}}/>
+            slotProps={{inputLabel:{shrink:true},htmlInput:inputs}}/>
           <TextField size="small" label="调试电脑 IP" value={client} onChange={e=>setClient(e.target.value)}
             placeholder="例如 192.168.1.10" error={!!client&&(!lanIP(client)||lanIP(client)===access.profile.host)}
-            slotProps={{htmlInput:inputs}}/>
+            slotProps={{inputLabel:{shrink:true},htmlInput:inputs}}/>
         </Box>
       </>:<Help>仅适用于默认 TLS 目录、端口和监听配置。重启会断开会话，请先结束调试。所有电脑都需导入新根并移除旧根。</Help>}
       {command?<CopyLine name={mode==='install'?'安装命令':'换证命令'} value={command} flow={flow}/>:
@@ -44,7 +46,7 @@ function Activation({flow,mode,user}:{flow:Enrollment;mode:Action;user:string}){
 }
 
 export function SignPane({flow,host,user,installer,renew}:{
-  flow:Enrollment;host:string;user:string;installer?:ReactNode;renew:boolean;
+  flow:QuickFlow;host:string;user:string;installer?:ReactNode;renew:boolean;
 }){
   const [mode,setMode]=useState<Action>(renew?'renew':'install');
   const [address,setAddress]=useState(lanIP(host)??'');
@@ -61,7 +63,7 @@ export function SignPane({flow,host,user,installer,renew}:{
     <Section icon={Cpu} title="在车载 NUC 生成请求">
       <Box sx={pair}>
         <TextField size="small" label="NUC 局域网 IP" value={address} placeholder="例如 192.168.1.20"
-          slotProps={{htmlInput:inputs}} disabled={flow.busy} onChange={e=>{edit();setAddress(e.target.value);}}
+          slotProps={{inputLabel:{shrink:true},htmlInput:inputs}} disabled={flow.busy} onChange={e=>{edit();setAddress(e.target.value);}}
           error={!!address&&!command} helperText={address&&!command?'仅支持私网 IPv4、共享地址和 IPv6 ULA':undefined}/>
         <TextField size="small" select label="用途" value={mode} disabled={flow.busy}
           onChange={e=>{edit();setMode(e.target.value as Action);}}>
@@ -69,18 +71,18 @@ export function SignPane({flow,host,user,installer,renew}:{
           <MenuItem value="renew">换证或更换 IP</MenuItem>
         </TextField>
       </Box>
-      <Help>{mode==='install'?'将工具复制到已解压的 Agent 安装包目录。':'将工具复制到 NUC，申请期间原服务照常运行。'}
-        车端需有 Python 3.9+、OpenSSL、systemd 和 bpftool。仅在 NUC 执行命令。</Help>
+      <Help>{mode==='install'?'将工具放入 Agent 安装包的解压目录。':'将工具复制到 NUC，申请期间原服务照常运行。'}
+        仅在 NUC 上执行，需 Python 3.9+、OpenSSL、systemd 和 bpftool。</Help>
       <Tool flow={flow} installer={mode==='install'?installer:undefined}/>
       {command?<CopyLine value={command} name="申请命令" flow={flow}/>:<Help>填写稳定的 NUC IP 后显示申请命令，默认端口 17904。</Help>}
     </Section>
     <Divider/>
-    <Section icon={ShieldCheck} title="在此浏览器签发">
-      <Help>从可信终端复制完整请求，包含 BEGIN 和 END 两行。车端私钥留在 NUC，每次签发都会生成新的根证书。</Help>
-      <TextField multiline rows={3} size="small" label="证书请求（CSR）" value={request}
+    <Section icon={ShieldCheck} title="在本机签发证书">
+      <Help>从可信终端复制完整请求，保留 BEGIN 和 END 两行。私钥留在 NUC，每次签发都会生成新根。</Help>
+      <TextField multiline rows={2} size="small" label="证书请求（CSR）" value={request}
         placeholder="-----BEGIN CERTIFICATE REQUEST-----" disabled={!command||flow.busy}
         error={unsafe} helperText={unsafe?'只粘贴完整的公开请求，不要粘贴私钥。':undefined}
-        sx={{'& textarea':{fontFamily:'monospace',fontSize:12}}} slotProps={{htmlInput:{...inputs,maxLength:requestLimit+1}}}
+        sx={{'& textarea':{fontFamily:mono,fontSize:12}}} slotProps={{inputLabel:{shrink:true},htmlInput:{...inputs,maxLength:requestLimit+1}}}
         onChange={e=>{
           flow.clear();
           const text=e.target.value;
@@ -88,8 +90,8 @@ export function SignPane({flow,host,user,installer,renew}:{
           warn(reject);
           setRequest(reject?'':text);
         }}/>
-      <Button size="small" sx={{alignSelf:'start'}} variant="contained" disabled={flow.busy||!command||!request.trim()}
-        onClick={()=>{flow.issue(address,request);setRequest('');}}>在本机签发</Button>
+      {flow.actions(<Button size="small" variant="contained" disabled={flow.busy||!command||!request.trim()}
+        onClick={()=>{flow.issue(address,request);setRequest('');}}>在本机签发</Button>)}
     </Section>
   </Stack>;
 }
@@ -100,10 +102,10 @@ export function ClientPane({flow}:{flow:Enrollment}){
   const command=clientCommand(action,input);
   return <Stack spacing={2}>
     <Section icon={MonitorCog} title="管理调试电脑">
-      <Help>由管理员在 NUC 上执行，只影响 Agent 的来源 IP。原有 SSH 权限和系统防火墙保持不变。每次操作一台，已放行的其他电脑不受影响。</Help>
+      <Help>由管理员在 NUC 执行，每次修改一个来源 IP。其他电脑、SSH 权限和系统防火墙保持不变。</Help>
       <Box sx={pair}>
         <TextField size="small" label="调试电脑 IP" value={input} placeholder="例如 192.168.1.10"
-          slotProps={{htmlInput:inputs}} error={!!input&&!command} helperText={input&&!command?'请填写单个局域网 IP，不能填写网段':undefined}
+          slotProps={{inputLabel:{shrink:true},htmlInput:inputs}} error={!!input&&!command} helperText={input&&!command?'请填写单个局域网 IP，不能填写网段':undefined}
           onChange={e=>{flow.clear();setInput(e.target.value);}}/>
         <TextField size="small" select label="操作" value={action} onChange={e=>{flow.clear();setAction(e.target.value as typeof action);}}>
           <MenuItem value="allow">放行电脑</MenuItem>
@@ -111,15 +113,13 @@ export function ClientPane({flow}:{flow:Enrollment}){
         </TextField>
       </Box>
       {command&&<CopyLine name="访问命令" value={command} flow={flow}/>}
-      <Typography variant="body2" sx={{fontSize:13}} color="warning.main">
-        修改规则会重启 Agent 并断开所有调试会话。请在停机维护时操作。
-      </Typography>
+      <Note tone="warning">修改规则会重启 Agent 并断开所有调试会话。请先安全停机。</Note>
       <Tool flow={flow}/>
       <Help>仅支持工具管理的单 IP 规则。已有自定义防火墙或代理配置时，请按原有策略维护。</Help>
     </Section>
     <Divider/>
     <Section icon={FileKey2} title="从 NUC 取回接入文件">
-      <Help>通过本工具安装或换证后，可在车端导出公开信息。将文件交给新电脑的使用者，并通过其他渠道告知终端显示的指纹。</Help>
+      <Help>用此工具安装或换证后可导出公开文件。请另行告知使用者终端显示的指纹。</Help>
       <CopyLine name="导出命令" value="(set -C && sudo python3 -I arena-lan.py export > vehicle.arena-nuc.json)" flow={flow}/>
     </Section>
   </Stack>;

@@ -617,7 +617,7 @@ code {
   background: transparent;
   box-shadow: none;
   color: #625b71;
-  font-family: Roboto, "Noto Sans SC", system-ui, sans-serif;
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   justify-content: center;

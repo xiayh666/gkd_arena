@@ -1,8 +1,10 @@
-import {useState} from 'react';
+import {useMemo,useState} from 'react';
 import {
-  Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress, Stack, TextField, Typography,
+  Alert, Button, Dialog, DialogContent, Divider, Stack, TextField, Typography,
 } from '@mui/material';
-import {Check, Copy, Download, RefreshCw, Undo2, Upload} from 'lucide-react';
+import {Check, Copy, Download, Package, Terminal, Undo2, Upload} from 'lucide-react';
+import MaintenanceProgress from './MaintenanceProgress';
+import {inset,WindowFooter,WindowHeading,windowPaper} from './enrollment/Window';
 import PropertySection from '../ui/PropertySection';
 import {PropertyRow, PropertyRows} from '../ui/PropertyRows';
 import {preparationCommand, type InstalledProgram, type ProgramRelease} from './programProtocol';
@@ -29,9 +31,9 @@ function Preparation({item,device,close}:{item:InstalledProgram;device:Nuc;close
     void navigator.clipboard.writeText(command).then(() => setCopied({text:command,ok:true}),
       () => setCopied({text:command,ok:false}));
   };
-  return <Dialog open onClose={close} maxWidth="xs" fullWidth slotProps={{paper:{sx:{borderRadius:'12px'}}}}>
-    <DialogTitle>现场准备</DialogTitle>
-    <DialogContent dividers sx={{overflowWrap:'anywhere'}}>
+  return <Dialog open onClose={close} maxWidth={false} slotProps={{paper:{sx:{...windowPaper,width:536}}}}>
+    <WindowHeading icon={Terminal} onClose={close}>现场准备</WindowHeading>
+    <DialogContent dividers sx={{px:inset,py:2.5,overflowWrap:'anywhere','--inspector-label':'88px','& .MuiTypography-body2':{fontSize:13,lineHeight:1.65,py:.5}}}>
       <Stack spacing={2}>
         <PropertyRows>
           <PropertyRow label="目标设备"><Typography variant="body2">{device.name} · {device.host}:{device.port}</Typography></PropertyRow>
@@ -40,19 +42,18 @@ function Preparation({item,device,close}:{item:InstalledProgram;device:Nuc;close
         <TextField autoFocus label="现场运行账号" size="small" value={account} autoComplete="off"
           onChange={event => {setAccount(event.target.value);setCopied(undefined);}}
           error={!!account && !command} helperText="使用独立的普通账号，不能使用 root 或网页 SSH 账号。"/>
-        {command && <Typography component="code" variant="body2" sx={{p:1.5,bgcolor:'action.hover',
-          borderRadius:'8px',userSelect:'all',fontFamily:'monospace'}}>{command}</Typography>}
-        <Typography variant="body2" color="text.secondary">
+        {command && <Typography component="code" variant="body2" sx={{p:1.5,bgcolor:'#f3eef9',
+          borderRadius:'8px',userSelect:'all'}}>{command}</Typography>}
+        <Typography variant="body2" sx={{color:'text.secondary'}}>
           请管理员在 NUC 现场终端执行。命令会复核版本，解包到新目录并显示路径，不会启动程序。
         </Typography>
         {copied && copied.text === command &&
           <Typography role="status" variant="caption">{copied.ok?'命令已复制':'请手动复制上方命令。'}</Typography>}
       </Stack>
     </DialogContent>
-    <DialogActions>
-      <Button onClick={close}>关闭</Button>
-      {navigator.clipboard && <Button variant="contained" disabled={!command} onClick={copy} startIcon={<Copy size={15}/>}>复制命令</Button>}
-    </DialogActions>
+    {navigator.clipboard&&<WindowFooter>
+      <Button variant="contained" disabled={!command} onClick={copy} startIcon={<Copy size={15}/>}>复制命令</Button>
+    </WindowFooter>}
   </Dialog>;
 }
 
@@ -72,54 +73,59 @@ function Panel({scope,device}:Props) {
   const localIssue = local && inventory && (!supported(local,inventory.arch) ? '程序包架构与设备不符。'
     : local.signer !== inventory.signer ? '设备不信任此程序包的签名。'
     : !acceptsChange(inventory,{action:'install',item:local}) ? '该版本已安装。' : undefined);
+  const groups = useMemo(() => {
+    const programs = new Map<string,InstalledProgram[]>();
+    for (const item of inventory?.items ?? []) {
+      const versions = programs.get(item.id) ?? [];
+      if (item.active) versions.unshift(item);
+      else versions.push(item);
+      programs.set(item.id,versions);
+    }
+    return Array.from(programs);
+  },[inventory]);
   const current = inventory?.items.find(item => item.active && item.id === pending?.item.id);
   const confirm = () => {
     if (pending && valid(pending)) manager.apply(pending);
     close();
   };
 
-  return <PropertySection title="车载程序">
-    <Stack direction="row" sx={{alignItems:'center',gap:1,flexWrap:'wrap'}}>
-      <Typography variant="body2" sx={{mr:'auto',overflowWrap:'anywhere'}}>{device.name}</Typography>
-      <Button size="small" variant="outlined" startIcon={<RefreshCw size={15}/>} disabled={busy} onClick={manager.check}>
-        读取已装程序
-      </Button>
-    </Stack>
-    {progress && <Stack role="status" spacing={.5}>
-      <Typography variant="body2">{steps[progress.step]}
-        {'fraction' in progress && ' · '+Math.round(progress.fraction*100)+'%'}</Typography>
-      <LinearProgress aria-label={steps[progress.step]} variant={'fraction' in progress?'determinate':'indeterminate'}
-        value={'fraction' in progress ? progress.fraction*100 : undefined}/>
-      {progress.step !== 'commit' && progress.step !== 'verify' &&
-        <Button size="small" sx={{alignSelf:'end'}} onClick={manager.cancel}>取消</Button>}
-    </Stack>}
+  return <PropertySection title="车载程序" icon={<Package size={16}/>} action={
+    <Button size="small" disabled={busy} onClick={manager.check}>读取已装程序</Button>}>
+    {progress&&<MaintenanceProgress title={steps[progress.step]}
+      fraction={'fraction' in progress?progress.fraction:undefined}
+      cancel={progress.step!=='commit'&&progress.step!=='verify'?manager.cancel:undefined}/>}
     {manager.error && <Alert severity="error" sx={{py:0,overflowWrap:'anywhere'}}>{manager.error}</Alert>}
     {manager.notice && <Alert severity="success" sx={{py:0}}>{manager.notice}</Alert>}
     {inventory && <Stack spacing={.75}>
-      <Typography variant="caption" color="text.secondary">
-        {inventory.arch} · {inventory.items.length ? inventory.items.length+' 个已装版本' : '尚未安装车载程序'}
-      </Typography>
-      {!!inventory.items.length && <Typography variant="caption" color="text.secondary">
-        当前版本用于下次现场准备。选择版本不会影响正在运行的程序。
-      </Typography>}
-      <Stack spacing={.5} sx={{maxHeight:240,overflowY:'auto'}}>
-      {inventory.items.map(item => {
-        const change:ProgramChange = {action:item.previous?'rollback':'activate',item};
-        return <Stack key={title(item)} direction="row" sx={{alignItems:'center',gap:.75,flexWrap:'wrap'}}>
-          <Typography variant="body2" sx={{mr:'auto',overflowWrap:'anywhere'}}>{title(item)}</Typography>
-          {item.active ? <>
-            <Typography variant="caption" color="primary.main" sx={{display:'flex',gap:.5,alignItems:'center'}}>
-              <Check size={15}/>当前
-            </Typography>
-            <Button size="small" disabled={busy} onClick={() => setPreparing(item)}>现场准备</Button>
-          </> : <Button size="small" disabled={!valid(change)}
-            startIcon={item.previous?<Undo2 size={14}/>:undefined} onClick={() => setPending(change)}>
-            {actions[change.action]}
-          </Button>}
-        </Stack>;
-      })}
+      <Stack direction="row" sx={{alignItems:'baseline',gap:1,flexWrap:'wrap'}}>
+        <Typography variant="body2" sx={{fontWeight:600,mr:'auto',overflowWrap:'anywhere'}}>{device.name}</Typography>
+        <Typography variant="caption" sx={{color:'text.secondary'}}>
+          {inventory.arch} · {inventory.items.length ? inventory.items.length+' 个版本' : '尚未安装车载程序'}
+        </Typography>
       </Stack>
+      {!!inventory.items.length && <Typography variant="caption" sx={{color:'text.secondary'}}>
+        切换版本只影响下次现场准备，运行中的程序保持不变。
+      </Typography>}
+      {groups.map(([id,versions])=><Stack key={id} role="group" aria-label={id} sx={{overflowWrap:'anywhere'}}>
+        <Typography sx={{fontSize:13,fontWeight:600,pt:.75,pb:.5}}>{id}</Typography>
+        {versions.map(item=>{
+          const change:ProgramChange = {action:item.previous?'rollback':'activate',item};
+          return <Stack key={item.version} direction="row" sx={{alignItems:'center',gap:1,py:.25,flexWrap:'wrap'}}>
+            <Typography sx={{flex:'1 1 64px',fontSize:13,fontVariantNumeric:'tabular-nums'}}>{item.version}</Typography>
+            {item.active ? <>
+              <Typography variant="caption" sx={{color:'success.dark',display:'flex',gap:.5,alignItems:'center'}}>
+                <Check size={15}/>当前
+              </Typography>
+              <Button size="small" disabled={busy} onClick={() => setPreparing(item)}>现场准备</Button>
+            </> : <Button size="small" disabled={!valid(change)}
+              startIcon={item.previous?<Undo2 size={14}/>:undefined} onClick={() => setPending(change)}>
+              {actions[change.action]}
+            </Button>}
+          </Stack>;
+        })}
+      </Stack>)}
     </Stack>}
+    {inventory&&<Divider/>}
     <Stack direction="row" sx={{alignItems:'center',gap:1,flexWrap:'wrap'}}>
       <Button component="label" size="small" variant="outlined" startIcon={<Upload size={15}/>} disabled={busy}>
         选择签名包
@@ -133,19 +139,19 @@ function Panel({scope,device}:Props) {
       {manager.owner && <Button size="small" startIcon={<Download size={15}/>} disabled={busy}
         onClick={manager.catalog}>读取服务器目录</Button>}
     </Stack>
-    <Typography variant="caption" color="text.secondary">
-      同时选择 .json 和 .tar.gz。确认安装后，浏览器会直接发给 NUC。
+    <Typography variant="caption" sx={{color:'text.secondary'}}>
+      同时选择 .json 和 .tar.gz，确认安装后传至 NUC。
     </Typography>
     {local && <Stack spacing={.5}>
       <Typography variant="body2" sx={{overflowWrap:'anywhere'}}>本地 · {title(local)} · {local.arch} · {mib(local.size)}</Typography>
-      {localIssue ? <Typography variant="caption" color="warning.main">{localIssue}</Typography> :
+      {localIssue ? <Typography variant="caption" sx={{color:'#924800'}}>{localIssue}</Typography> :
         <Button size="small" disabled={!valid({action:'install',item:local})} sx={{alignSelf:'end'}}
           onClick={() => setPending({action:'install',item:local})}>安装本地包</Button>}
     </Stack>}
     {!inventory && !progress && (local || offers) &&
-      <Typography variant="caption" color="text.secondary">请先读取已装程序，核对设备及可安装版本。</Typography>}
+      <Typography variant="caption" sx={{color:'text.secondary'}}>请先读取已装程序，核对设备及可安装版本。</Typography>}
     {installable && <Stack spacing={.75}>
-      <Typography variant="caption" color="text.secondary">{installable.length?'服务器可用版本':
+      <Typography variant="caption" sx={{color:'text.secondary'}}>{installable.length?'服务器可用版本':
         !offers?.length?'服务器尚未发布车载程序。':'已过滤装过的版本，以及架构或签名来源不匹配的包。'}</Typography>
       <Stack spacing={.5} sx={{maxHeight:240,overflowY:'auto'}}>
       {installable.map(item => <Stack key={title(item)+item.arch} direction="row" sx={{alignItems:'center',gap:1,flexWrap:'wrap'}}>
@@ -156,9 +162,9 @@ function Panel({scope,device}:Props) {
     </Stack>}
     {preparing && inventory?.items.includes(preparing) &&
       <Preparation item={preparing} device={device} close={() => setPreparing(undefined)}/>}
-    <Dialog open={!!pending} onClose={close} maxWidth="xs" fullWidth slotProps={{paper:{sx:{borderRadius:'12px'}}}}>
-      <DialogTitle>{pending && (pending.action === 'activate' ? '设为当前版本' : actions[pending.action]+'车载程序')}</DialogTitle>
-      <DialogContent dividers sx={{overflowWrap:'anywhere'}}>
+    <Dialog open={!!pending} onClose={close} maxWidth={false} slotProps={{paper:{sx:{...windowPaper,width:536}}}}>
+      <WindowHeading icon={pending?.action==='rollback'?Undo2:Package} onClose={close}>{pending && (pending.action === 'activate' ? '设为当前版本' : actions[pending.action]+'车载程序')}</WindowHeading>
+      <DialogContent dividers sx={{px:inset,py:2.5,overflowWrap:'anywhere','--inspector-label':'88px','& .MuiTypography-body2':{fontSize:13,lineHeight:1.65,py:.5}}}>
         {pending && <Stack spacing={2}>
           <PropertyRows>
             <PropertyRow label="目标设备"><Typography variant="body2">{device.name} · {device.host}:{device.port}</Typography></PropertyRow>
@@ -168,19 +174,19 @@ function Panel({scope,device}:Props) {
             {pending.action === 'install' && <PropertyRow label="程序来源"><Typography variant="body2">
               {pending.item === local?'本地签名包':'服务器目录'} · {mib(pending.item.size)}
             </Typography></PropertyRow>}
-            <PropertyRow label="签发者指纹"><Typography variant="body2" sx={{fontFamily:'monospace',userSelect:'all'}}>
+            <PropertyRow label="签发者指纹"><Typography variant="body2" component="code" sx={{display:'block',userSelect:'all'}}>
               {pending.item.signer}
             </Typography></PropertyRow>
           </PropertyRows>
-          <Typography variant="body2" color="text.secondary">
+          <Typography variant="body2" sx={{color:'text.secondary'}}>
             {pending.action === 'install' ? '安装后保留当前版本。' : '将更改下次现场准备使用的版本。'}此操作不会启动或重启程序。
           </Typography>
         </Stack>}
       </DialogContent>
-      <DialogActions>
+      <WindowFooter>
         <Button onClick={close}>取消</Button>
         <Button variant="contained" disabled={!pending || !valid(pending)} onClick={confirm}>确认{pending && actions[pending.action]}</Button>
-      </DialogActions>
+      </WindowFooter>
     </Dialog>
   </PropertySection>;
 }
