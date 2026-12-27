@@ -55,6 +55,31 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+test('settings can open from the workspace even while the resource manifest is unavailable', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  render(<App loading={<div>清单暂不可用</div>}/>);
+  const nav = await screen.findByRole('navigation',{name:'主导航'});
+  const settings = within(nav).getByRole('button',{name:'设置'});
+  act(() => settings.focus());
+  fireEvent.mouseDown(settings);
+  fireEvent.mouseUp(settings);
+  fireEvent.click(settings);
+  expect(await screen.findByRole('heading',{name:'设置'})).toBeVisible();
+  expect(window.location.pathname).toBe('/settings');
+  expect(screen.getByRole('navigation',{name:'主导航'})).toBe(nav);
+  expect(within(nav).getByRole('button',{name:'设置'})).toBe(settings);
+  expect(settings).toHaveAttribute('aria-current','page');
+  expect(settings).toHaveFocus();
+  expect(screen.getByRole('combobox',{name:'日志级别'})).toBeVisible();
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'管理本机资源'}));
+  await waitFor(() => expect(window.location.pathname + window.location.search).toBe('/resources?tab=local'));
+  expect(screen.getByRole('navigation',{name:'主导航'})).toBe(nav);
+  expect(settings).not.toHaveAttribute('aria-current');
+  expect(within(nav).getByRole('button',{name:'下载中心'})).toHaveAttribute('aria-current','page');
+});
+
 // 导航顺序固定，设备目录与真实运行状态分开，操作沿用异步API。
 test("navigation, live robot status and scene operation", async () => {
   const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => ({
@@ -251,7 +276,7 @@ async function openEditorFixture() {
 test('hierarchy keeps the scene visible when collapsed and opens actions on the focused child', async () => {
   await openEditorFixture();
   const hierarchy = within(await screen.findByLabelText('层级面板'));
-  expect(hierarchy.queryByRole('button', {name:/管理对象|更多操作/})).toBeNull();
+  expect(hierarchy.queryByRole('button', {name:/管理对象|更多操作|^添加$/})).toBeNull();
   const scene = hierarchy.getByRole('button', {name:'demo-scene'});
   fireEvent.click(hierarchy.getByRole('button', {name:'折叠场景'}));
   await waitFor(() => expect(hierarchy.queryByRole('list', {name:'场景对象'})).toBeNull());
@@ -265,6 +290,7 @@ test('hierarchy keeps the scene visible when collapsed and opens actions on the 
   fireEvent.contextMenu(scene);
   const sceneMenu = await screen.findByRole('menu', {name:'层级操作'});
   expect(within(sceneMenu).getByRole('menuitem', {name:'折叠层级'})).toBeInTheDocument();
+  expect(within(sceneMenu).getByRole('menuitem', {name:'添加机器人'})).toHaveAttribute('aria-haspopup','menu');
   fireEvent.keyDown(sceneMenu, {key:'Escape'});
   await waitFor(() => expect(sceneMenu).not.toBeInTheDocument());
   await act(async () => { robot.focus(); });
@@ -273,6 +299,9 @@ test('hierarchy keeps the scene visible when collapsed and opens actions on the 
   fireEvent.keyDown(robot, {key:'F10', shiftKey:true});
   const menu = await screen.findByRole('menu', {name:'层级操作'});
   expect(within(menu).getByRole('menuitem', {name:'重命名'})).toBeInTheDocument();
+  expect(within(menu).queryByRole('menuitem', {name:'添加机器人'})).toBeNull();
+  expect(within(menu).getByRole('menuitem',{name:'复制'})).toBeEnabled();
+  expect(within(menu).getByRole('menuitem',{name:'删除'})).toBeEnabled();
   expect(within(menu).queryByRole('menuitem', {name:'折叠层级'})).toBeNull();
 });
 
@@ -354,7 +383,8 @@ test('adds scene solids with editable dimensions and mass',async()=>{
   if(init?.method==='PUT'){saved=JSON.parse(String(init.body)).document;return {...initial,revision:'r2',document:saved};}
   return initial;
  }}));vi.stubGlobal('fetch',fetcher);await openProjectLink();
- fireEvent.click(await screen.findByRole('button',{name:'添加'}));fireEvent.click(await screen.findByRole('menuitem',{name:'箱体'}));
+ fireEvent.contextMenu(await screen.findByLabelText('层级面板'));
+ fireEvent.click(await screen.findByRole('menuitem',{name:'添加箱体'}));
  await screen.findByLabelText('物体标识');expect(screen.getByLabelText('物体标识')).toHaveValue('box-1');
  fireEvent.change(screen.getByLabelText('宽（m）'),{target:{value:'2'}});
  expect(within(screen.getByLabelText('场景状态栏')).getByRole('button',{name:'场景状态：未保存'})).toBeInTheDocument();
@@ -383,8 +413,8 @@ test('selects a saved scene from the toolbar without loading runtime and protect
  await waitFor(()=>expect(trigger).toHaveTextContent('second'));
  expect(within(screen.getByLabelText('场景状态栏')).getByRole('button',{name:'场景状态：待加载'})).toBeInTheDocument();
  expect(writes).toEqual([]);
- fireEvent.click(screen.getByRole('button',{name:'添加'}));
- fireEvent.click(await screen.findByRole('menuitem',{name:'箱体'}));
+ fireEvent.keyDown(screen.getByLabelText('层级面板'),{key:'F10', shiftKey:true});
+ fireEvent.click(await screen.findByRole('menuitem',{name:'添加箱体'}));
  fireEvent.click(trigger);
  const dirtyPicker=await screen.findByRole('dialog',{name:'场景管理'});
  expect(within(dirtyPicker).getByRole('button',{name:'demo-scene'})).toHaveAttribute('aria-disabled','true');

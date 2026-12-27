@@ -1,4 +1,4 @@
-import {Box, Button, Checkbox, FormControlLabel, Stack} from '@mui/material';
+import {Box, Checkbox, FormControlLabel, Stack} from '@mui/material';
 import {useState} from 'react';
 import type {SceneDraft, SceneObject} from '../api';
 import InspectorField from '../ui/InspectorField';
@@ -35,7 +35,7 @@ export default function SceneObjectProperties({object, draft, apply, disabled}: 
     <InspectorGroup icon={Component} title="物体配置">
       <SceneIdentifier label="物体标识" draft={draft} id={id} disabled={disabled} apply={apply}/>
     </InspectorGroup>
-    <TransformFields entity={object} disabled={disabled} apply={apply} degrees/>
+    <TransformFields entity={object} disabled={disabled} apply={apply}/>
     <InspectorGroup icon={Shape} title="几何与外观" section="appearance">
       {geometry.kind === 'box' ? <Stack spacing={1.25}>{['宽（m）','深（m）','高（m）'].map((label, axis) =>
         <Box key={label}>{number(label, geometry.size_m[axis], dimension(axis), 0.001)}</Box>)}</Stack> : <>
@@ -52,6 +52,5 @@ export default function SceneObjectProperties({object, draft, apply, disabled}: 
       {object.mass_kg !== null && number('质量（kg）', object.mass_kg,
         mass_kg => apply({type:'object', id, value:{mass_kg}}), 0.001)}
     </InspectorGroup>
-    <Button color="error" disabled={disabled} onClick={() => apply({type:'remove', id})}>移除物体</Button>
   </Stack>;
 }

@@ -11,6 +11,10 @@ body {
   display: flex;
   min-height: 100dvh;
 }
+.workspace-shell .app-bar {
+  width: calc(100% - var(--navigation-width));
+  margin-left: var(--navigation-width);
+}
 .app-bar {
   z-index: 1201 !important;
   border-bottom: 1px solid #e4e0eb;
@@ -173,21 +177,32 @@ code {
   outline: 2px solid #6750a4;
   outline-offset: 1px;
 }
-.editor-toolbar .scene-run-actions {
-  max-width: 100%;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
 .simulation-transport {
   display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
   align-items: center;
-  gap: 2px;
+  gap: 5px;
   padding: 2px;
-  border: 1px solid var(--mui-palette-divider, #d9d4df);
+  border: 1px solid #d9d4df;
   border-radius: 9px;
-  background: var(--mui-palette-background-paper, white);
+  background: #fffbff;
 }
-.simulation-transport > span + span { border-inline-start: 1px solid #e3dfe7; }
+.simulation-transport > span {
+  display: inline-flex;
+  position: relative;
+}
+.simulation-transport > span + span::before {
+  content: "";
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: -3px;
+  width: 1px;
+  background: #e3dfe7;
+}
+@container project (max-width: 340px) {
+  .simulation-transport .MuiIconButton-root { width: 32px; }
+}
 @container project (max-width: 960px) {
   .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: none; }
   .scene-toolbar .editor-control { padding: 8px; }
@@ -452,8 +467,109 @@ code {
 .dock-content-scenes {
   padding: 0;
 }
-.dock-content-viewport {
+.dock-content-viewport,
+.dock-content-console {
   padding: 0;
+}
+.scene-console {
+  height: 100%;
+  min-height: 0;
+  container: console / inline-size;
+}
+.scene-console > [role="tabpanel"]:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.console-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding-inline: 6px 10px;
+  border-bottom: 1px solid #e7e2ed;
+}
+.console-header .console-sources {
+  min-height: 38px;
+  max-width: 100%;
+}
+.console-sources .MuiTab-root {
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 12px;
+  gap: 6px;
+  color: #625b71;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  text-transform: none;
+  white-space: nowrap;
+  border-radius: 6px 6px 0 0;
+}
+.console-sources .MuiTab-root .MuiTab-icon { margin: 0; }
+.console-sources .MuiTab-root.Mui-selected { color: #6750a4; font-weight: 600; }
+.console-sources .MuiTab-root:hover, .console-tools .MuiInput-root:hover { background: #6750a40b; }
+.console-sources .MuiTab-root.Mui-focusVisible {
+  outline: 2px solid #6750a4;
+  outline-offset: -3px;
+}
+.console-sources .MuiTabs-indicator {
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #6750a4;
+}
+.console-count {
+  min-width: 17px;
+  padding-inline: 5px;
+  border-radius: 9px;
+  background: #ffedcc;
+  color: #805100;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.console-count[data-severe="true"] { color: #a52822; background: #ffdad6; }
+.console-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  flex-wrap: wrap;
+  min-width: 0;
+  min-height: 36px;
+  margin-inline-start: auto;
+}
+.console-tools .MuiInput-root {
+  height: 28px;
+  padding-inline-start: 7px;
+  border-radius: 6px;
+  color: #49454f;
+  font-weight: 500;
+}
+.console-tools .MuiSelect-select { display: flex; align-items: center; }
+.console-tools > span:has(button) {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 2px;
+}
+.console-tools > span:has(button)::before {
+  content: "";
+  height: 16px;
+  width: 1px;
+  margin-inline-end: 6px;
+  background: #e4e0eb;
+}
+@container console (max-width: 418px) {
+  .console-header { padding-inline: 0; }
+  .console-header .console-sources { width: 100%; }
+  .console-sources .MuiTab-root { flex: 1 1 auto; padding-inline: 6px; }
+  .console-tools { width: 100%; padding-inline: 8px; border-top: 1px solid #eeeaf2; }
+}
+@container console (max-width: 252px) {
+  .console-sources .MuiTab-root { font-size: 12px; gap: 3px; }
+  .console-sources .MuiTab-root .MuiTab-icon { display: none; }
 }
 .editor-fullscreen .editor-dock {
   height: auto;

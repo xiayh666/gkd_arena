@@ -1,7 +1,7 @@
 import {motorFaultLabels} from '../scene/MotorFaultControls';
 import type {FaultPart} from '../scene/part-faults';
 import PanelDock from '../ui/PanelDock';
-import {menuPosition} from '../ui/menu-trigger';
+import {useHierarchyMenu} from './useHierarchyMenu';
 import ProjectTools from './ProjectTools';
 import {useTabMenu} from './ViewMenu';
 import {DebugPanel,DebugProvider,DebugRobotStatus} from '../vehicle/DebugPanels';
@@ -10,24 +10,24 @@ import {isDebugTool} from '../vehicle/tools';
 import {ObjectIcon, ObjectPanelFrame} from "../scene/ObjectTools";
 import {capability, sceneObjects, type ObjectId, type OpenTool, type ObjectSection, type SceneEntity} from "../scene/scene-objects";
 import {robotIssues} from "../robots/robot-issues";
-import {ProgramControls, type RunActions} from "../scene/SceneRuntime";
+import InstancePrograms from '../scene/InstancePrograms';
+import type {RunActions} from "../scene/SceneRuntime";
 import SceneDevices from "../scene/SceneDevices";
 import SceneRemotes from "../control/SceneRemotes";
 import InspectorGroup from '../scene/InspectorGroup';
 import TransformFields from '../scene/TransformFields';
-import {Boxes as ComponentIcon, Layers3 as SceneIcon, Mountain as TerrainIcon, CircuitBoard as ProgramIcon, Grip as ContactIcon} from 'lucide-react';
+import {Boxes as ComponentIcon, Layers3 as SceneIcon, Mountain as TerrainIcon, Grip as ContactIcon} from 'lucide-react';
 import InspectorField from "../ui/InspectorField";
 import GroundFrictionField from "../scene/GroundFrictionField";
 import {PropertyRow,PropertyRows} from "../ui/PropertyRows";
 import SceneConsole from '../scene/SceneConsole';
 import SceneStatusBar from "../scene/SceneStatusBar";
+import SceneTransport from "../scene/SceneTransport";
 import SceneSelector from "../scene/SceneSelector";
 import NavigationView from "../navigation/NavigationView";
-import SceneAddMenu, {sceneCreationEntries} from "../scene/SceneAddMenu";
 import EditorContextMenu from "./EditorContextMenu";
 import {hierarchyEntries} from "./hierarchy-menu";
 import SceneObjectProperties, {SceneIdentifier} from "../scene/SceneObjectProperties";
-import type {ObjectGeometry} from "../api";
 import {sceneModels} from "../scene/scene-models";
 import {hosted} from "../downloads/peer";
 import {browserWorker, offlineEditor} from "../simulation/engine";
@@ -61,15 +61,13 @@ import {
   Typography,
   TextField,
   MenuItem,
-  FormControlLabel,
-  Checkbox,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
 } from "@mui/material";
 import {
-  Play, Pause, Square, ChevronLeft, Save, ChevronRight,
+  ChevronLeft, Save, ChevronRight,
 } from "lucide-react";
 import type { Catalog, Status } from "../api";
 const SceneViewport = lazy(() => import("../scene/SceneViewport"));
@@ -139,7 +137,6 @@ export default function ProjectEditor({
   const scene = {id:graph.root.label,robots:graph.robots};
   const robot = target.kind==='robot' ? target : undefined;
   const instance = robot?.instance;
-  const template = robot?.template;
   const online = browser || connected !== false;
   const canStop = browser ? simulation.locked : !['configured','stopped'].includes(liveScene.phase);
   const canStart = !canStop || needsRestart;
@@ -148,7 +145,7 @@ export default function ProjectEditor({
   const run:RunActions=browser ? {
     scene:liveScene,online,
     response:simulation.session?.response,
-    disabled:!browserWorker||editor.working||!editor.draft||!catalog||!!simulation.session?.paused,
+    disabled:!browserWorker||editor.working||!editor.draft||!catalog||(simulation.locked && !!simulation.session?.paused),
     start:canStart?()=>{
       if(!simulation.start())return;
       const active=robot??(graph.robots.length===1?graph.robots[0]:undefined);
@@ -239,12 +236,13 @@ export default function ProjectEditor({
   const apply = (action:SceneEdit, accepted?:() => void) => {
     if (editDisabled && action.type !== 'copy') return;
     editor.applyEdit(action, result => {
-      if (result.selection !== undefined) setSelected(result.selection);
+      if (result.selection !== undefined) {
+        if (result.selection !== null) setSceneExpanded(true);
+        setSelected(result.selection);
+      }
       accepted?.();
     });
   };
-  const addRobot = (key:string) => apply({type:'addRobot', key});
-  const addObject = (geometry:ObjectGeometry) => apply({type:'addObject', geometry});
   const faults = simulation.locked ? simulation.motorFaults : undefined;
   const faultParts: FaultPart[] = [];
   const issues = robotIssues(liveScene, online, (runtime, programs) => {
@@ -280,8 +278,6 @@ export default function ProjectEditor({
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
   }, [editor.dirty,simulation.locked]);
-  const creation = editDisabled ? [] :
-    sceneCreationEntries(editor.workspace.templates, false, addRobot, addObject);
   const menuTarget = hierarchyMenu?.target;
   const menuEntity = menuTarget === '@scene' ? graph.root : menuTarget ? graph.byId.get(menuTarget) : null;
   const rename = (id:string) => {
@@ -292,7 +288,7 @@ export default function ProjectEditor({
   };
   const finishRename = () => apply({type:'rename', id:renaming, name:renameValue}, () => setRenaming(null));
   const menuEntries = hierarchyMenu && menuEntity !== undefined ? hierarchyEntries({
-    target:menuEntity, mesh:hierarchyMenu.mesh, templates:editor.workspace.templates, creation, open, edit:apply,
+    target:menuEntity, mesh:hierarchyMenu.mesh, templates:editor.workspace.templates, open, edit:apply,
     rename:() => {if (menuEntity?.id) rename(menuEntity.id);},
     inspectMotor:name => {focusMotor(name); showPanel('devices');}, debug:debug.open,
     editable:!editDisabled, canPaste:!!clipboard,
@@ -309,12 +305,11 @@ export default function ProjectEditor({
     if((event.target as HTMLElement).closest('input,textarea,[contenteditable="true"]'))return;
     if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')){
       event.preventDefault();event.stopPropagation();
-      const row = (event.target as HTMLElement).closest<HTMLElement>('[data-hierarchy-target]')
-        ?? event.currentTarget.querySelector<HTMLElement>(sceneExpanded ? '[data-selected="true"]' : '[data-hierarchy-target="@scene"]');
-      const key = row?.dataset.hierarchyTarget ?? '@scene';
+      const row = (event.target as HTMLElement).closest<HTMLElement>('[data-hierarchy-target]');
+      const key = row?.dataset.hierarchyTarget ?? null;
       const rect = (row ?? event.currentTarget).getBoundingClientRect();
       if (key !== (selected ?? '@scene')) pick(key === '@scene' ? null : key);
-      setHierarchyMenu({target:key, left:rect.left + 32, top:rect.bottom});
+      setHierarchyMenu({target:key, left:rect.left + 32, top:row ? rect.bottom : rect.top + 16});
       return;
     }
     const modifier=event.ctrlKey||event.metaKey,key=event.key.toLowerCase();
@@ -335,10 +330,11 @@ export default function ProjectEditor({
     if(!modifier&&key==='f')action=()=>locate(target,motor);
     if(action){event.preventDefault();event.stopPropagation();action();}
   };
-  const openHierarchyMenu=(event:React.MouseEvent,target:string|null)=>{
-    event.preventDefault();event.stopPropagation();pick(target==='@scene'?null:target);
-    setHierarchyMenu({...menuPosition(event),target});
-  };
+  const hierarchyEvents = useHierarchyMenu(graph.scope, request => {
+    pick(request.target === '@scene' ? null : request.target);
+    setHierarchyMenu(request);
+  });
+  const hierarchyHint = editDisabled ? '右键或长按打开层级操作' : '右键或长按添加机器人或物体，键盘使用 Shift+F10';
   const hierarchyName=(id:string)=>renaming===id?<TextField size="small" autoFocus value={renameValue} slotProps={{htmlInput:{'aria-label':'重命名实例'}}}
     onFocus={event=>event.target.select()} onContextMenu={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} onChange={event=>setRenameValue(event.target.value)}
     onBlur={()=>setRenaming(null)} onKeyDown={event=>{event.stopPropagation();if(event.key==='Enter'){event.preventDefault();finishRename();}if(event.key==='Escape')setRenaming(null);}}/>:<ListItemText primary={id} title={id} slotProps={{primary:{noWrap:true}}}/>;
@@ -347,7 +343,6 @@ export default function ProjectEditor({
   const hierarchyRow = (entity: SceneEntity) => {
     const root = entity.kind === 'scene', key = entity.id ?? '@scene', chosen = selected === entity.id;
     return <Box component={root ? 'div' : 'li'} key={entity.key} data-hierarchy-target={key} data-selected={chosen}
-      onContextMenu={(event: React.MouseEvent) => openHierarchyMenu(event, key)}
       sx={{display:'flex', alignItems:'center', minHeight:38,
         bgcolor:chosen ? 'action.selected' : undefined, '&:hover':{bgcolor:'action.hover'}}}>
       {root && <IconButton size="small" aria-label={sceneExpanded ? '折叠场景' : '展开场景'}
@@ -359,21 +354,23 @@ export default function ProjectEditor({
         <ChevronRight size={16}/>
       </IconButton>}
       <ListItemButton aria-label={entity.label} aria-keyshortcuts="Shift+F10"
+        aria-description={root ? hierarchyHint : undefined}
         sx={{py:.5, pl:(root ? iconGap : disclosureWidth + iconGap + iconWidth) + 'px', pr:1, minWidth:0}}
         onClick={() => pick(entity.id)} onDoubleClick={() => locate(entity)}>
         <ListItemIcon sx={{minWidth:iconWidth, color:chosen ? 'primary.main' : 'text.secondary'}}>
           <ObjectIcon target={entity}/>
         </ListItemIcon>
         {root || entity.kind === 'world'
-          ? <ListItemText primary={entity.label} title={entity.label} slotProps={{primary:{noWrap:true}}}/>
+          ? <ListItemText primary={entity.label} title={root ? entity.label + ' · ' + hierarchyHint : entity.label} slotProps={{primary:{noWrap:true}}}/>
           : hierarchyName(entity.label)}
       </ListItemButton>
     </Box>;
   };
   const hierarchy = (
-    <Box sx={{height:'100%',minHeight:120}} aria-label="层级面板" tabIndex={0} onKeyDown={onHierarchyKeyDown} onContextMenu={event=>openHierarchyMenu(event,null)}>
-      <SceneAddMenu entries={creation}/>
-      <List dense>
+    <Box sx={{height:'100%',minHeight:120,userSelect:'none',WebkitTouchCallout:'none',
+      '& input':{userSelect:'text',WebkitTouchCallout:'default'}}} aria-label="层级面板" tabIndex={0}
+      aria-keyshortcuts="Shift+F10" onKeyDown={onHierarchyKeyDown} {...hierarchyEvents}>
+      <List dense sx={{py:.5}}>
         <li>
           {hierarchyRow(graph.root)}
           <Collapse in={sceneExpanded} timeout={treeDuration} easing={treeEasing} unmountOnExit onEntered={revealSelection}>
@@ -418,27 +415,7 @@ export default function ProjectEditor({
           </InspectorField>
           </InspectorGroup>
           <TransformFields entity={instance} disabled={editDisabled} apply={apply}/>
-          <InspectorGroup icon={ProgramIcon} title="实例程序" section="programs">
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={instance.programs === null}
-                disabled={editDisabled}
-                onChange={(_, all) => apply({type:'programs', id:selected, all})}
-              />
-            }
-            label="使用定义中的全部程序"
-          />
-          <ProgramControls robot={robot.runtime} run={run} definitions={template?.programs ?? []}
-            enabled={instance.programs} disabled={editDisabled} onChange={(program, enabled) => apply({type:'program', id:selected, program, enabled})}/>
-          </InspectorGroup>
-          <Button
-            color="error"
-            disabled={editDisabled}
-            onClick={() => apply({type:'remove', id:selected})}
-          >
-            移除实例
-          </Button>
+          <InstancePrograms target={robot} run={run} disabled={editDisabled} apply={apply}/>
         </>
       ) : (
         <InspectorGroup icon={SceneIcon} title="场景概况">
@@ -556,22 +533,11 @@ export default function ProjectEditor({
               setLayout(model);
               saveLayout(layoutKey, model);
             }}/>
-          <Stack direction="row" className="scene-run-actions" sx={{alignItems:'center', ml:'auto', gap:1}}>
-            {browser&&!browserWorker&&<Typography variant="caption" color="warning.main">
-              当前版本未包含浏览器仿真模块
-            </Typography>}
-            <Box role="group" aria-label="运行控制" className="simulation-transport">
-              {(!browser || !simulation.locked || liveScene.phase==='starting') &&
-                <TransportButton label={browser ? liveScene.phase==='starting'?'正在启动…':needsRestart?'重新启动仿真':'启动仿真'
-                    :needsRestart?'重新启动场景':'启动场景'} icon={Play}
-                  disabled={run.disabled||!run.start||browser&&simulation.locked} onClick={run.start}/>}
-              {browser && liveScene.phase==='running' &&
-                <TransportButton label={simulation.session?.paused?'继续仿真':'暂停仿真'}
-                  icon={simulation.session?.paused?Play:Pause} onClick={simulation.session?.togglePause}/>}
-              <TransportButton label={browser ? liveScene.phase==='starting'?'取消启动':'停止仿真':'停止场景'}
-                icon={Square} stop disabled={!canStop || (!browser && (run.disabled||!run.stop))} onClick={run.stop}/>
-            </Box>
-          </Stack>
+          <SceneTransport browser={browser} phase={liveScene.phase} restart={needsRestart}
+            start={run.disabled || (browser && simulation.locked) ? undefined : run.start}
+            stop={!browser && run.disabled ? undefined : run.stop}
+            paused={simulation.session?.paused} togglePause={simulation.session?.togglePause}
+            unavailable={browser && !browserWorker ? '当前版本未包含浏览器仿真模块' : undefined}/>
         </Stack>
         <EditorContextMenu key={hierarchyMenu ? JSON.stringify(hierarchyMenu) : 'closed'}
           label="层级操作" position={hierarchyMenu} entries={menuEntries} onClose={() => setHierarchyMenu(null)}/>
@@ -675,16 +641,4 @@ function visibleControls(layout:Model) {
 }
 function Property({ label, value }: { label: string; value: string }) {
   return <PropertyRows><PropertyRow label={label}><Typography variant="body2" sx={{fontSize:13,py:.5,overflowWrap:"anywhere"}}>{value}</Typography></PropertyRow></PropertyRows>;
-}
-
-function TransportButton({label, icon:Icon, stop, disabled, onClick}:{
-  label:string; icon:typeof Play; stop?:boolean; disabled?:boolean; onClick?:()=>void;
-}) {
-  return <Tooltip title={label} describeChild><span>
-    <IconButton size="small" aria-label={label} disabled={disabled} onClick={onClick}
-      sx={{width:38,height:30,borderRadius:'6px',color:stop?'error.main':'primary.main',
-        '&:hover':{bgcolor:stop?'action.hover':'action.selected'}}}>
-      <Icon size={15} fill="currentColor" strokeWidth={1.5}/>
-    </IconButton>
-  </span></Tooltip>;
 }

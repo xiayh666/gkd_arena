@@ -141,7 +141,7 @@ var workerLoader []byte
 
 var (
 	workerPath  = regexp.MustCompile(`^/engines/arena-(?:mujoco|navigation|planner)-[0-9a-f]{64}\.js$`)
-	pagePattern = regexp.MustCompile(`^/(?:login|register|users|resources|experiments/obstacles|(?:projects|robots|devices)(?:/.+)?)?/?$`)
+	pagePattern = regexp.MustCompile(`^/(?:login|register|users|settings|resources|experiments/obstacles|(?:projects|robots|devices)(?:/.+)?)?/?$`)
 	libraryList = regexp.MustCompile(`^/api/library/(?:resources|files|resources/[a-zA-Z0-9_.-]+/files)$`)
 	libraryFile = regexp.MustCompile(`^/api/library/resources/[a-zA-Z0-9_.-]+/(?:download|files/[^/]+)$`)
 )

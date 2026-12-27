@@ -1,3 +1,4 @@
+import {addRobot} from '../scene/hierarchy.mjs';
 // Read public metadata; all project reads/writes below use browser-local fixtures.
 import {firefox,expect} from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -40,7 +41,7 @@ try{
  await row('context-box-1').click({button:'right'});await page.getByRole('menuitem',{name:'粘贴',exact:true}).click();await expect(row('context-box-2')).toBeVisible();
  await row('context-box-2').click({button:'right'});await page.getByRole('menuitem',{name:'重命名',exact:true}).click();
  await page.getByLabel('重命名实例').fill('renamed-box');await page.getByLabel('重命名实例').press('Enter');await expect(row('renamed-box')).toBeVisible();
- await row('renamed-box').click({button:'right'});await item('重置变换').hover();await item('重置位置和旋转').click();
+ await row('renamed-box').click({button:'right'});await item('重置变换').hover();await item('全部重置').click();
  await row('context-box-1').click();await page.keyboard.press('Control+x');await expect(row('context-box-1')).toHaveCount(0);
  await panel.focus();await page.keyboard.press('Control+v');await expect(row('context-box-1')).toBeVisible();
  await row('context-box-1').click();await page.keyboard.press('Control+z');await expect(row('context-box-1')).toHaveCount(0);
@@ -51,10 +52,7 @@ try{
  await expect(item('添加机器人')).toBeVisible();
  await item('添加球体').click();await expect(row('sphere-1')).toBeVisible();
  const current=workspace.templates.find(template=>template.is_current!==false);assert(current);
- const variant=current.variant_name||(current.variant_id!=='default'?current.variant_id:'');
- await panel.getByRole('button',{name:'添加',exact:true}).click();
- await item('机器人').click();
- await item([current.definition_id,current.version,variant].filter(Boolean).join(' · ')).click();
+ await addRobot(page, current);
  await save();
  assert.equal(writes,1);assert(saved.document.objects.some(item=>item.id==='sphere-1'));
  const renamed=saved.document.objects.find(item=>item.id==='renamed-box');assert.deepEqual(renamed.translation_m,[0,0,0]);assert.equal(renamed.yaw_rad,0);assert.equal(renamed.mass_kg,3);
@@ -92,7 +90,8 @@ try{
   await row(robot.id).click({button:'right'});await expect(item('属性')).toBeVisible();
   if(alternatives.length){
    await item('切换 PROTO').hover();
-   for(const alternative of alternatives)await expect(item(alternative.variant_name||alternative.variant_id||'基础 PROTO')).toBeVisible();
+   for(const alternative of alternatives)await expect(page.getByRole('menu',{name:'切换 PROTO',exact:true})
+    .locator('[data-entry-id='+JSON.stringify(alternative.key)+']')).toBeVisible();
   }else await expect(item('切换 PROTO')).toHaveCount(0);
  }
  assert.deepEqual(report.errors,[]);

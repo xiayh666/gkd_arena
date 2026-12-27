@@ -1,9 +1,20 @@
+import {scaleAlong, validScale} from './transform';
 import * as Data from 'effect/Data';
 import * as Effect from 'effect/Effect';
-import type {ObjectGeometry, SceneDraft, SceneInstance, SceneObject, Workspace} from '../api';
+import type {ObjectGeometry, SceneDraft, SceneInstance, SceneObject, SceneTransform, Workspace} from '../api';
 
 type Item = SceneInstance | SceneObject;
-type Pose = Pick<SceneInstance, 'translation_m' | 'yaw_rad'>;
+
+// Canonical identities match storage. Moving a handle back to the default
+// must not leave a legacy scene dirty solely because a field was omitted.
+function transformed(item:Item, value:Partial<SceneTransform>) {
+  const next = {...item, ...value};
+  if (next.roll_rad === 0) delete next.roll_rad;
+  if (next.pitch_rad === 0) delete next.pitch_rad;
+  if (next.scale?.length === 3 && next.scale.every(x => x === 1)) delete next.scale;
+  return next;
+}
+
 type Target = {id: string | null};
 export type SceneEdit =
   | {type:'addRobot'; key:string}
@@ -13,9 +24,9 @@ export type SceneEdit =
   | Target & (
     | {type:'copy' | 'cut' | 'duplicate' | 'remove'}
     | {type:'rename'; name:string}
-    | {type:'pose'; value:Partial<Pose>}
-    | {type:'coordinate'; axis:number; value:number}
-    | {type:'reset'; part:'position' | 'rotation' | 'both'}
+    | {type:'pose'; value:Partial<SceneTransform>}
+    | {type:'coordinate' | 'scale'; axis:number; value:number}
+    | {type:'reset'; part:'position' | 'rotation' | 'scale' | 'both' | 'all'}
     | {type:'object'; value:Partial<Pick<SceneObject, 'mass_kg' | 'color'>>}
     | {type:'dimension'; axis:number | 'radius' | 'height'; value:number}
     | {type:'template' | 'variant'; key:string}
@@ -112,17 +123,37 @@ export const applyEdit = Effect.fn('Scene.applyEdit')(function*(
       if (issue) return yield* reject(issue);
       return replace({...item, id}, id);
     }
-    case 'pose':
-      return replace({...item, ...action.value});
+    case 'pose': {
+      const next = transformed(item, action.value);
+      if (![...next.translation_m, next.roll_rad ?? 0, next.pitch_rad ?? 0, next.yaw_rad].every(Number.isFinite))
+        return yield* reject('位置和旋转角必须为有限数值。');
+      if (!validScale(next)) return yield* reject('缩放比例与模型不匹配。');
+      return replace(next);
+    }
+    case 'scale': {
+      if (![0, 1, 2].includes(action.axis)) return yield* reject('缩放轴无效。');
+      const next = transformed(item, {scale:scaleAlong(item, action.axis, action.value)});
+      if (!validScale(next)) return yield* reject('缩放比例应在 0.01 和 100 之间。');
+      return replace(next);
+    }
     case 'coordinate': {
       if (![0, 1, 2].includes(action.axis) || !Number.isFinite(action.value)) return yield* reject('位置无效。');
-      const translation_m: Pose['translation_m'] = [...item.translation_m];
+      const translation_m: SceneTransform['translation_m'] = [...item.translation_m];
       translation_m[action.axis] = action.value;
       return replace({...item, translation_m});
     }
-    case 'reset':
-      return replace({...item, translation_m:action.part === 'rotation' ? item.translation_m : [0, 0, 0],
-        yaw_rad:action.part === 'position' ? item.yaw_rad : 0});
+    case 'reset': {
+      const next = {...item};
+      const {part} = action;
+      if (part === 'position' || part === 'both' || part === 'all') next.translation_m = [0, 0, 0];
+      if (part === 'rotation' || part === 'both' || part === 'all') {
+        delete next.roll_rad;
+        delete next.pitch_rad;
+        next.yaw_rad = 0;
+      }
+      if (part === 'scale' || part === 'all') delete next.scale;
+      return replace(next);
+    }
     case 'dimension': {
       if (!('geometry' in item)) return yield* reject('请重新选择物体。');
       const {geometry} = item;
@@ -132,7 +163,7 @@ export const applyEdit = Effect.fn('Scene.applyEdit')(function*(
       if (axis === 'height' && geometry.kind === 'cylinder')
         return replace({...item, geometry:{...geometry, height_m:value}});
       if (typeof axis === 'number' && [0, 1, 2].includes(axis) && geometry.kind === 'box') {
-        const size_m: Pose['translation_m'] = [...geometry.size_m];
+        const size_m: SceneTransform['translation_m'] = [...geometry.size_m];
         size_m[axis] = value;
         return replace({...item, geometry:{...geometry, size_m}});
       }

@@ -27,7 +27,7 @@ const current: NavigationResult = {
 };
 
 function fixture(simulation?: SimResponse) {
-  const storage = {getItem:vi.fn(() => null), setItem:vi.fn(), removeItem:vi.fn()};
+  const storage = {getItem:vi.fn((_key:string):string|null => null), setItem:vi.fn(), removeItem:vi.fn()};
   const send = vi.fn(async (_path:string, _init?:RequestInit) => Response.json({id:'next'}));
   const platform = Layer.mergeAll(
     Layer.succeed(StorageAccess, {device:() => storage, tab:() => storage}),
@@ -124,4 +124,59 @@ test('storage failure is visible through shared notices and cannot dispatch a pa
     expect(yield* notices.snapshot).toMatchObject([{message:'浏览器无法保存导航参数', severity:'error'}]);
   }));
   expect(send).not.toHaveBeenCalled();
+});
+
+test('a scaled instance inherits safe preferences and isolates edits from other sizes', async () => {
+  const {execute, send, storage} = fixture();
+  const local = new Map([['account:robot', JSON.stringify({...mppiDefaults, max_speed:.6, radius:.17})]]);
+  storage.getItem.mockImplementation(key => local.get(key) ?? null);
+  storage.setItem.mockImplementation((key:string, text:string) => { local.set(key, text); });
+  const idle = {...current, snapshot:{...current.snapshot!, planning:null}};
+  await execute(Effect.gen(function*() {
+    const app = yield* Planner;
+    yield* app.observe({...idle, robot_scale:3}, false);
+    yield* Effect.yieldNow;
+    expect((yield* app.snapshot).tuning.draft).toMatchObject({radius:'1.14', max_speed:'0.6', corridor:'2.3'});
+    expect(storage.setItem).not.toHaveBeenCalled();
+    yield* app.change('radius', '1.1');
+    yield* app.commit;
+    expect(yield* Effect.flip(app.command(true, route, 'mppi'))).toMatchObject({reason:'parameters'});
+    expect(storage.setItem).not.toHaveBeenCalled();
+    yield* app.reset;
+    yield* app.change('max_speed', '0.75');
+    yield* app.commit;
+    yield* app.observe(null, false);
+    yield* app.observe({...idle, robot_scale:3}, false);
+    expect(yield* app.command(true, route, 'mppi')).toBe(true);
+    yield* app.observe(idle, false);
+    yield* Effect.yieldNow;
+    expect((yield* app.snapshot).tuning.draft).toMatchObject({radius:'0.17', max_speed:'0.6'});
+    yield* app.observe({...idle, robot_scale:3}, false);
+    yield* Effect.yieldNow;
+    expect((yield* app.snapshot).tuning.draft).toMatchObject({radius:'1.14', max_speed:'0.75'});
+  }));
+  expect(send).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(send.mock.calls[0][1]?.body)).config).toMatchObject({radius:1.14, corridor:2.3, max_speed:.75});
+  expect(JSON.parse(local.get('account:robot')!).radius).toBe(.17);
+});
+
+test('an oversize robot can cancel via its worker while starts and live updates are blocked', async () => {
+  const simulation = vi.fn(async (_path:string, _init?:RequestInit) => Response.json({enabled:false}));
+  const {execute, storage} = fixture(simulation);
+  await execute(Effect.gen(function*() {
+    const app = yield* Planner;
+    yield* app.observe({...current, robot_scale:6}, false);
+    yield* app.change('radius','2');
+    yield* app.commit;
+    yield* TestClock.adjust(501);
+    expect(yield* Effect.flip(app.command(true, route, 'astar'))).toMatchObject({
+      reason:'parameters', message:expect.stringContaining('2 m'),
+    });
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(simulation).not.toHaveBeenCalled();
+    expect(yield* app.command(false, [], 'astar')).toBe(true);
+    expect(yield* app.snapshot).toMatchObject({busy:false, accepted:false});
+  }));
+  expect(simulation).toHaveBeenCalledOnce();
+  expect(JSON.parse(String(simulation.mock.calls[0][1]?.body))).toMatchObject({enabled:false});
 });

@@ -77,7 +77,7 @@ function PackageRow({pack, files, details, remove}: {
   </Paper>;
 }
 
-export function DownloadCenter({navigation, openServer, switcher}: {navigation: ReactNode; openServer?: () => void; switcher?: ReactNode}) {
+export function DownloadCenter({openServer, switcher}: {openServer?: () => void; switcher?: ReactNode}) {
   const library = useDownloads();
   const [filter, setFilter] = useState('全部');
   const [query, setQuery] = useState('');
@@ -120,7 +120,6 @@ export function DownloadCenter({navigation, openServer, switcher}: {navigation: 
   }).filter(group=>group.files.length);
 
   return <Box sx={{display:'flex',height:'100dvh',bgcolor:'background.default'}}>
-    {navigation}
     <Box component="main" sx={{flex:1,minWidth:0,overflowY:'auto','& .MuiButton-root':{borderRadius:'8px'}}}>
       <Stack direction="row" sx={{gap:1,alignItems:'center',px:{xs:2,md:3},minHeight:64,borderBottom:1,borderColor:'divider'}}>
         <HardDrive size={22}/><Typography variant="h6" component="h1" sx={{flex:1}}>下载中心</Typography>

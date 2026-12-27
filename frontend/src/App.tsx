@@ -1,28 +1,23 @@
 import {hosted,offlineMessage} from './downloads/peer';
-import {PeerDownloads, PeerStatus} from './downloads/PeerTransfer';
-import {AccountMenu} from './accounts/AccountMenu';
+import {PeerDownloads} from './downloads/PeerTransfer';
+import {navigation, useWorkspaceRoute, WorkspaceShell} from './ui/WorkspaceShell';
 import {useAccount} from './accounts/account';
 import {Members} from './accounts/Members';
 import {LaunchProgress} from './accounts/LaunchProgress';
-import {Badge, useMediaQuery} from '@mui/material';
-import {Users} from 'lucide-react';
-import {useServices} from './ui/Application';
-import {Navigation, missingSelection, routesFor, sections, type Page, type Section} from './application/navigation';
+import NavigationPrompt from './ui/NavigationPrompt';
+import {missingSelection, routesFor, sections, type Page, type Section} from './application/navigation';
 import {createContext, lazy, Suspense, useContext, type ReactNode} from "react";
 import {browserWorker} from "./simulation/engine";
 const ObstacleExperiment=lazy(()=>import("./navigation/ObstacleExperiment"));
 import {StoragePrompt} from './downloads/StoragePrompt';
+import SettingsPage from './settings/SettingsPage';
 import ResourceCenter from "./downloads/ResourceCenter";
 const NucDevices=lazy(()=>import("./vehicle/NucDevices"));
 const DeviceWorkspace=lazy(()=>import("./devices/DeviceWorkspace"));
-import {robotRouteMotion} from "./navigation/route-motion";
-import {flushSync} from "react-dom";
 import RobotWorkspace from "./robots/RobotWorkspace";
 import {
   createBrowserRouter,
   RouterProvider,
-  useBlocker,
-  type BlockerFunction,
   Routes,
   Route,
   Navigate,
@@ -38,201 +33,18 @@ import {
   Toolbar,
   Typography,
   Chip,
-  List,
-  ListItemButton,
-  ListItemIcon,
-  ListItemText,
-  Drawer,
-  Tooltip,
   Box,
   Stack,
   Button,
 } from "@mui/material";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
-  Menu as NavigationMenu,
-  PanelLeftClose,
-  PanelLeftOpen,
   ChevronLeft,
-  FolderOpen,
-  Bot,
-  Cpu,
-  PackageOpen,
   RefreshCw,
-  Play,
-  Square,
-  ChevronRight,
   Layers,
   Activity,
 } from "lucide-react";
 import {useWorkbench} from './ui/useWorkbench';
-const navigation = [
-  { id: "projects" as const, label: "项目", Icon: FolderOpen },
-  { id: "robots" as const, label: "机器人", Icon: Bot },
-  { id: "devices" as const, label: "设备", Icon: Cpu },
-  { id: "users" as const, label: "用户管理", Icon: Users },
-  { id: "resources" as const, label: "下载中心", Icon: PackageOpen },
-];
-function WorkspaceNavigation({
-  page,
-  expanded: preferredExpanded,
-  onToggle: toggleDesktop,
-  onNavigate,
-}: {
-  page: Page;
-  expanded: boolean;
-  focused: boolean;
-  onToggle: () => void;
-  onNavigate: (page: Page) => void;
-}) {
-  const account = useAccount();
-  const narrow = useMediaQuery('(max-width:899px)') && !!account;
-  const [mobileOpen,setMobileOpen] = useState(false);
-  const expanded = narrow ? mobileOpen : preferredExpanded;
-  const overlay = narrow && mobileOpen;
-  const width = expanded ? 240 : narrow ? 64 : 80;
-  const onToggle = narrow ? () => setMobileOpen(open=>!open) : toggleDesktop;
-  useEffect(()=>{if (!narrow) setMobileOpen(false)},[narrow]);
-  const access = routesFor(account?.user);
-  const entries = navigation.filter(({id}) => access.pages.includes(id));
-  return (
-    <Drawer
-      variant={overlay ? 'temporary' : 'permanent'}
-      open
-      onClose={()=>setMobileOpen(false)}
-      sx={{
-        width:overlay ? 'auto' : width,
-        transition:"width var(--motion-layout) var(--motion-standard)",
-        flexShrink: 0,
-        "& .MuiDrawer-paper": {
-          width,
-          transition:"width var(--motion-layout) var(--motion-standard)",
-          boxSizing: "border-box",
-          bgcolor: "#f7f2fa",
-          border: 0,
-          overflowX: "hidden",
-          viewTransitionName:"workspace-navigation",
-        },
-      }}
-    >
-      <Box
-        sx={{
-          height: 64,
-          flexShrink: 0,
-          display: "flex",
-          alignItems: "center",
-          px: narrow && !expanded ? 1 : 2,
-          gap: 1.5,
-        }}
-      >
-        <Tooltip title={expanded ? "收起导航" : "展开导航"} placement="right">
-          <IconButton
-            aria-label={expanded ? "收起导航" : "展开导航"}
-            onClick={onToggle}
-            sx={{
-              width: 48,
-              height: 48,
-              color: "text.secondary",
-              flexShrink: 0,
-            }}
-          >
-            <NavigationMenu size={24} />
-          </IconButton>
-        </Tooltip>
-        {expanded && (
-          <Typography
-            variant="subtitle2"
-            sx={{ fontWeight: 600, whiteSpace: "nowrap" }}
-          >
-            {account && account.user.access !== 'workspace' ? 'GKD Arena' : '工作空间'}
-          </Typography>
-        )}
-      </Box>
-      <List
-        component="nav"
-        aria-label="主导航"
-        sx={{
-          flex: "1 0 auto",
-          px: narrow && !expanded ? 0.5 : 1.5,
-          py: 2,
-          display: "flex",
-          flexDirection: "column",
-          gap: 1,
-        }}
-      >
-        {entries.map(({ id, label, Icon }) => {
-          const active = page === id;
-          return (
-            <ListItemButton
-              key={id}
-              aria-label={label}
-              aria-current={active ? "page" : undefined}
-              selected={active}
-              onClick={() => {setMobileOpen(false);onNavigate(id)}}
-              sx={{
-                flex: "0 0 auto",
-                mt: id === "resources" ? "auto" : 0,
-                minHeight: expanded ? 56 : 72,
-              transition:"min-height var(--motion-layout) var(--motion-standard), border-radius var(--motion-layout) var(--motion-standard), background-color var(--motion-fast) var(--motion-standard)",
-                borderRadius: expanded ? "28px" : "16px",
-                px: expanded ? 2 : 0,
-                py: expanded ? 1 : 1.5,
-                "@media (max-height: 440px)": { minHeight: 56, py: 0.5 },
-                flexDirection: expanded ? "row" : "column",
-                justifyContent: expanded ? "flex-start" : "center",
-                gap: expanded ? 1.5 : 0.5,
-                color: active ? "#1d192b" : "#49454f",
-                "&.Mui-selected": {
-                  bgcolor: expanded ? "#e8def8" : "transparent",
-                },
-                "&:hover": { bgcolor: "rgba(29,27,32,.08)" },
-                "&.Mui-selected:hover": {
-                  bgcolor: expanded ? "#e0d6ef" : "rgba(29,27,32,.08)",
-                },
-                "&.Mui-focusVisible": {
-                  outline: "2px solid #6750a4",
-                  outlineOffset: 2,
-                },
-              }}
-            >
-              <Box
-                sx={{
-                  width: expanded ? 24 : 56,
-                  height: 32,
-                  flexShrink: 0,
-                  display: "grid",
-                  placeItems: "center",
-                  borderRadius: "16px",
-                  bgcolor: !expanded && active ? "#e8def8" : "transparent",
-                }}
-              >
-                {id==='users'&&account?.pending ? <Badge badgeContent={account.pending} color="primary" max={99}>
-                  <Icon size={24} strokeWidth={active ? 2.2 : 1.8} />
-                </Badge> : <Icon size={24} strokeWidth={active ? 2.2 : 1.8} />}
-              </Box>
-              <Typography
-                component="span"
-                sx={{
-                  fontSize: expanded ? 14 : 12,
-                  lineHeight: expanded ? "20px" : "16px",
-                  fontWeight: active ? 600 : 500,
-                  letterSpacing: ".1px",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {label}
-              </Typography>
-            </ListItemButton>
-          );
-        })}
-      </List>
-      {account&&<Box sx={{mx:1.5,pt:1,mb:1.5,borderTop:1,borderColor:'divider',display:'flex',flexDirection:expanded?'row-reverse':'column',alignItems:'center'}}>
-        <PeerStatus/>
-        <Box sx={{minWidth:0,width:'100%'}}><AccountMenu expanded={expanded}/></Box>
-      </Box>}
-    </Drawer>
-  );
-}
 const WorkspaceLoading = createContext<ReactNode>(null);
 const CatalogError = createContext<string | undefined>(undefined);
 export default function App({loading, libraryError}:{loading?:ReactNode; libraryError?:string}={}) {
@@ -260,24 +72,28 @@ function CatalogNotice() {
 function AppRoutes() {
   const loading = useContext(WorkspaceLoading);
   const account=useAccount();
-  const {workspace, users, home} = routesFor(account?.user);
+  const {workspace, users, home, pages} = routesFor(account?.user);
   const pending=(page:Page)=>loading&&<DirectoryPage page={page} loading={loading}/>;
   return (
       <Notifications>
         <CatalogNotice/>
+        <NavigationPrompt/>
         <PeerDownloads>
         <Routes>
           {workspace&&<Route path="/experiments/obstacles" element={pending("projects")||<Suspense fallback={<LaunchProgress done={5} label="正在加载避障实验"/>}><ObstacleExperiment/></Suspense>} />}
-          {users&&<Route path="/users" element={<DirectoryPage page="users"/>}/>}
           {['/','/login','/register','/index.html'].map(path=><Route key={path} path={path} element={<Navigate to={home} replace/>}/>)}
-          <Route path="/resources" element={pending("resources")||<DirectoryPage page="resources"/>}/>
-          {workspace&&sections.map(section => (
-            <Route
-              key={section}
-              path={"/" + section + "/:item?"}
-              element={pending(section)||<Workbench />}
-            />
-          ))}
+          <Route element={<WorkspaceShell/>}>
+            {users&&<Route path="/users" element={<DirectoryPage page="users"/>}/>}
+            {pages.includes('settings')&&<Route path="/settings" element={<DirectoryPage page="settings"/>}/>}
+            <Route path="/resources" element={pending("resources")||<DirectoryPage page="resources"/>}/>
+            {workspace&&sections.map(section => (
+              <Route
+                key={section}
+                path={"/" + section + "/:item?"}
+                element={pending(section)||<Workbench />}
+              />
+            ))}
+          </Route>
           <Route
             path="*"
             element={account?<Navigate to={home} replace/>:
@@ -295,63 +111,22 @@ function AppRoutes() {
 }
 function DirectoryPage({page,loading}:{page:Page;loading?:ReactNode}) {
   const account=useAccount();
-  const [expanded,setExpanded]=useState(routesFor(account?.user).workspace);
   const navigate=useNavigate();
-  const navigation=<WorkspaceNavigation page={page} focused={false}
-    expanded={expanded} onToggle={()=>setExpanded(v=>!v)} onNavigate={id=>navigate("/"+id)}/>;
-  if(loading)return <Box sx={{display:'flex'}}>{navigation}<Box component="main" sx={{flex:1,minWidth:0}}>{loading}</Box></Box>;
-  return page==='users'?<Members navigation={navigation}/>:<ResourceCenter navigation={navigation}/>;
+  if(loading)return <Box component="main" sx={{minWidth:0}}>{loading}</Box>;
+  if(page==='settings')return <SettingsPage workspace={routesFor(account?.user).workspace}
+    openResources={()=>navigate('/resources?tab=local')}/>;
+  return page==='users'?<Members/>:<ResourceCenter/>;
 }
 function Workbench() {
-  const notify = useNotifications();
-  const app = useServices();
-  const policy = app.read(Navigation);
-  const reason = useRef<string>();
-  const blocker = useBlocker(useCallback<BlockerFunction>(({currentLocation, nextLocation}) => {
-    reason.current = policy.blocked(currentLocation.pathname, nextLocation.pathname);
-    return !!reason.current;
-  }, [policy]));
-  useEffect(() => {
-    if (blocker.state !== 'blocked') return;
-    if (reason.current) notify(reason.current, 'warning');
-    blocker.reset();
-  }, [blocker, notify]);
-  const navigate = useNavigate(),
-    location = useLocation(),
+  const changeRoute = useWorkspaceRoute();
+  const location = useLocation(),
     { item } = useParams();
   const page = location.pathname.split("/")[1] as Section,
     selected = item ?? null;
   const query=new URLSearchParams(location.search);
   const computers=page==='devices'&&query.get('type')==='nuc';
-  const changeRoute=(path:string)=>{
-    if(path===location.pathname+location.search)return;
-    const robotLink=location.pathname.startsWith('/robots')&&path.startsWith('/robots')&&location.pathname!==path;
-    const deviceLink=location.pathname.startsWith('/devices')&&path.startsWith('/devices')&&location.pathname!==path;
-    document.documentElement.dataset.robotTransition=String(robotLink);
-    if((robotLink||deviceLink)&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
-      const id = (deviceLink ? 'device:' : '') + decodeURIComponent(path.split('/')[2] || location.pathname.split('/')[2] || '');
-      app.dispatch(robotRouteMotion(() => flushSync(() => navigate(path)), id));
-    }else navigate(path);
-  };
-  const setPage = (target: Page) => changeRoute("/" + target);
   const setSelected = (value: string | null) =>
     changeRoute("/" + page + (value ? "/" + encodeURIComponent(value) : ""));
-  const focused = !!selected;
-  const [navigationOverride, setNavigationOverride] = useState<boolean | null>(
-    null,
-  );
-  useEffect(() => setNavigationOverride(null), [focused]);
-  const navigationExpanded = navigationOverride ?? !focused;
-  const navigationPanel = (
-    <WorkspaceNavigation
-      key="workspace-navigation"
-      page={page}
-      expanded={navigationExpanded}
-      focused={focused}
-      onToggle={() => setNavigationOverride(!navigationExpanded)}
-      onNavigate={setPage}
-    />
-  );
   const [robotCategory, setRobotCategory] = useState("component");
   const {snapshot, refresh, retry} = useWorkbench(!computers);
   const {directory, status, linkDown: offline} = snapshot;
@@ -376,7 +151,7 @@ function Workbench() {
     title = navigation.find((n) => n.id === page)!.label,
     disabled = busy || !connected;
   if(computers)return <Suspense fallback={<LaunchProgress embedded done={5} label="正在加载设备工具"/>}>
-    <NucDevices navigation={navigationPanel} expanded={navigationExpanded}/>
+    <NucDevices/>
   </Suspense>;
   if (missingSelection(directory, page, selected))
     return (
@@ -391,12 +166,12 @@ function Workbench() {
   const missingStatus = page==='projects'&&!scene;
   if(hosted && (missingCatalog||missingStatus)){
     const failed=offline || !!snapshot.directoryError;
-    if(!failed)return <Box sx={{display:'flex'}}>{navigationPanel}
+    if(!failed)return <Box sx={{display:'flex'}}>
       <Box component="main" sx={{flex:1,minWidth:0}}>
         <LaunchProgress embedded label={page==='robots'?'正在读取机器人目录':page==='devices'?'正在读取设备目录':missingCatalog?'正在读取项目目录':'正在同步仿真状态'}/>
       </Box>
     </Box>;
-    return <Box sx={{display:'flex'}}>{navigationPanel}
+    return <Box sx={{display:'flex'}}>
       <Stack component="main" role="status" sx={{minHeight:'80dvh',flex:1,minWidth:0,p:3,gap:2,alignItems:'center',justifyContent:'center',textAlign:'center'}}>
         <Activity size={32} />
         <Typography color="text.secondary">{offline?offlineMessage:'暂时无法读取工作空间，请重试'}</Typography>
@@ -410,26 +185,22 @@ function Workbench() {
       openExperiment={()=>changeRoute('/experiments/obstacles')}
       projects={projects} connected={connected} selected={selected} activeProjectId={workspace.id}
       onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)}
-      onRefresh={refresh} navigation={navigationPanel} expanded={navigationExpanded} busy={busy}/>;
+      onRefresh={refresh} busy={busy}/>;
   }
   if (page === "robots" && catalog)
     return <RobotWorkspace robots={catalog.robots} models={models} selected={selected}
       onOpen={id=>setSelected(id)} onBack={()=>setSelected(null)} category={robotCategory}
       onCategoryChange={setRobotCategory} onRefresh={refresh}
-      navigation={navigationPanel} expanded={navigationExpanded} connected={connected} busy={busy}/>;
+      connected={connected} busy={busy}/>;
   if (page === "devices")
     return <Suspense fallback={<DirectoryPage page="devices" loading={<LaunchProgress embedded done={5} label="正在加载设备面板"/>}/>}><DeviceWorkspace models={models} selected={selected} onSelect={setSelected}
-      navigation={navigationPanel} expanded={navigationExpanded} connected={connected}/></Suspense>;
+      connected={connected}/></Suspense>;
   return (
     <Box className="app-shell">
       <AppBar
         position="fixed"
         elevation={0}
         className="app-bar"
-        sx={{
-          width: `calc(100% - ${navigationExpanded ? 240 : 80}px)`,
-          ml: navigationExpanded ? "240px" : "80px",
-        }}
       >
         <Toolbar>
           <Layers size={24} />
@@ -447,7 +218,7 @@ function Workbench() {
           />
         </Toolbar>
       </AppBar>
-      {navigationPanel}
+
       <Box component="main" className="main-content">
         <Toolbar />
         <Box

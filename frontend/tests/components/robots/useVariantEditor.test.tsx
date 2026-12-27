@@ -1,5 +1,6 @@
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '../../fixtures/render';
+import {menuDevice} from '../../fixtures/menu';
 import {useVariantEditor} from '@/robots/useVariantEditor';
 import {Notifications} from '@/ui/notifications';
 import type {Definition,RobotVariant} from '@/api';
@@ -11,7 +12,7 @@ const extras = Array.from({length:5}, (_, i): RobotVariant => ({
 }));
 function Harness(){const editor=useVariantEditor(definition);return <>{editor.toolbar}<button onClick={editor.reload}>刷新程序</button><input aria-label="颜色测试" value={editor.spec?.colors.chassis||''} onChange={e=>editor.patch({colors:{chassis:e.target.value}})}/></>}
 beforeEach(()=>{const data=new Map<string,string>();Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>{data.set(key,value);},removeItem:(key:string)=>data.delete(key)}});});
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 async function selectCustom(){await waitFor(()=>expect(screen.getByLabelText('PROTO')).toBeEnabled());fireEvent.click(screen.getByLabelText('PROTO'));fireEvent.click(await screen.findByRole('button',{name:'自定义'}));fireEvent.keyDown(screen.getByRole('dialog',{name:'PROTO 管理'}),{key:'Escape'});await waitFor(()=>expect(screen.queryByRole('dialog',{name:'PROTO 管理'})).not.toBeInTheDocument());}
 
 test('adds a named PROTO from the base, selects it and remembers it on reload',async()=>{
@@ -144,6 +145,31 @@ test('searches and renames PROTO within the management panel',async()=>{
  fireEvent.change(input,{target:{value:'轻量配置'}});fireEvent.keyDown(input,{key:'Enter'});
  await waitFor(()=>expect(fetcher.mock.calls.some(([,o])=>o?.method==='PUT'&&JSON.parse(String(o.body)).spec.name==='轻量配置')).toBe(true),{timeout:3000});
  expect(screen.getAllByRole('dialog')).toHaveLength(1);
+});
+
+test('touch PROTO actions page back to the selected row and transfer focus to inline naming', async () => {
+  menuDevice(1024, true);
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([base, custom]));
+  render(<Notifications><Harness/></Notifications>);
+  await waitFor(() => expect(screen.getByLabelText('PROTO')).toBeEnabled());
+  fireEvent.click(screen.getByLabelText('PROTO'));
+  const panel = within(await screen.findByRole('dialog', {name:'PROTO 管理'}));
+  const manage = () => panel.getByRole('button', {name:'管理 PROTO 自定义'});
+  fireEvent.click(manage());
+  expect(panel.queryByRole('list')).toBeNull();
+  expect(panel.getByRole('menuitem', {name:'返回'})).toHaveTextContent('自定义');
+  fireEvent.keyDown(panel.getByRole('menu'), {key:'ArrowLeft'});
+  expect(manage()).toHaveFocus();
+  fireEvent.click(manage());
+  fireEvent.click(panel.getByRole('menuitem', {name:'重命名'}));
+  const name = await panel.findByLabelText('PROTO 名称');
+  expect(name).toHaveFocus();
+  expect(name).toHaveValue('自定义');
+  fireEvent.keyDown(name, {key:'Escape'});
+  fireEvent.click(manage());
+  fireEvent.click(panel.getByRole('menuitem', {name:'复制为新 PROTO'}));
+  expect(await panel.findByLabelText('PROTO 名称')).toHaveFocus();
+  expect(fetcher.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
 });
 
 // 删除当前PROTO后切回基础模型，基础PROTO不可删除；不发送额外保存覆盖。

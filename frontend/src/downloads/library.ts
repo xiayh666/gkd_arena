@@ -136,7 +136,7 @@ const workers = Effect.gen(function*() {
 
 export interface DownloadStorage {
   readonly files: (name: string) => FileStore;
-  readonly persistence?: () => Pick<StorageManager, 'persisted' | 'persist'> | undefined;
+  readonly persistence?: () => Partial<Pick<StorageManager, 'persisted' | 'persist' | 'estimate'>> | undefined;
   readonly watch: (name: string, changed: () => void) => {postMessage(value: string): void; close(): void} | undefined;
 }
 const browserStorage: DownloadStorage = {
@@ -162,6 +162,7 @@ class DownloadLibrary {
   private readonly reservations = new Map<string, symbol>();
   private channel?: ReturnType<DownloadStorage['watch']>;
   private checkedPersistence = false;
+  private persistenceRevision = 0;
   private mutations = 0;
   private manifest?: {user: number; digest: string};
   private staged?: {digest: string; packs: Pack[]};
@@ -184,16 +185,38 @@ class DownloadLibrary {
   }
 
   snapshot = () => SubscriptionRef.getUnsafe(this.state);
-  get persistence() { return this.storage.persistence?.(); }
+  get persistence() {
+    try { return this.storage.persistence?.(); } catch { return undefined; }
+  }
   get persistent() { return this.snapshot().persistent; }
-  readonly persisted = fromPromise(() => this.persistence?.persisted() ?? Promise.resolve(false)).pipe(
-    Effect.tap(granted => Effect.sync(() => this.publish({persistent:granted}))),
-  );
-  readonly persist = fromPromise(() => this.persistence?.persist() ?? Promise.resolve(false)).pipe(
-    Effect.tap(granted => Effect.sync(() => this.publish({persistent:granted, offerPersistence:false}))),
-  );
+  readonly persisted = Effect.suspend(() => {
+    const revision = this.persistenceRevision;
+    return fromPromise(() => this.persistence?.persisted?.() ?? Promise.resolve(false)).pipe(
+      Effect.map(granted => {
+        if (revision !== this.persistenceRevision) return this.persistent;
+        this.publish(granted ? {persistent:true, offerPersistence:false} : {persistent:false});
+        return granted;
+      }),
+    );
+  });
+  readonly persist = Effect.suspend(() => {
+    if (this.closed) return Effect.interrupt;
+    // A manual request is already the user's answer for this tab. A late
+    // automatic check must never reopen the first-download prompt.
+    this.dismissPersistence();
+    const revision = this.persistenceRevision;
+    return fromPromise(() => this.persistence?.persist?.() ?? Promise.resolve(false)).pipe(
+      Effect.tap(granted => Effect.sync(() => {
+        if (revision !== this.persistenceRevision) return;
+        this.persistenceRevision++;
+        this.publish({persistent:granted, offerPersistence:false});
+      })),
+    );
+  });
   get offerPersistence() { return this.snapshot().offerPersistence; }
   dismissPersistence() {
+    this.checkedPersistence = true;
+    this.persistenceRevision++;
     this.publish({offerPersistence:false});
     try { sessionStorage.setItem('arena.storage-prompt.seen', '1'); } catch { /* This visit stays in memory. */ }
   }
@@ -203,9 +226,11 @@ class DownloadLibrary {
     try { if (sessionStorage.getItem('arena.storage-prompt.seen')) return; } catch { /* Storage may be restricted. */ }
     try {
       const storage = this.persistence;
-      if (!storage?.persist) return;
+      if (!storage?.persist || !storage.persisted) return;
+      const revision = this.persistenceRevision;
       const granted = await storage.persisted();
-      if (!this.persistent) this.publish({persistent:granted, offerPersistence:!granted});
+      if (revision === this.persistenceRevision && !this.persistent)
+        this.publish({persistent:granted, offerPersistence:!granted});
     } catch { /* Unsupported permission queries must not interrupt a transfer. */ }
   }
   get enabled() { return this.snapshot().enabled; }

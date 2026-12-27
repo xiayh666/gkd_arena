@@ -1,4 +1,3 @@
-import type {ReactNode} from 'react';
 import type {Filter} from './repository';
 import {useMembers} from './useMembers';
 import {
@@ -269,7 +268,7 @@ function EditMember({editor}: {editor: Editor}) {
   );
 }
 
-export function Members({ navigation }: { navigation: ReactNode }) {
+export function Members() {
   const {user, pending, refresh} = useAccount()!;
   const {term, filter, page, data, loading, error, editor, open,
     setTerm, setFilter, setPage, reload} = useMembers(user, pending, refresh);
@@ -277,7 +276,6 @@ export function Members({ navigation }: { navigation: ReactNode }) {
   const columns = 'minmax(145px,1fr) minmax(112px,.6fr) 155px 155px 86px';
   return (
     <Box sx={{ display: 'flex', height: '100dvh', bgcolor: 'background.default' }}>
-      {navigation}
       <Box
         component="main"
         sx={{

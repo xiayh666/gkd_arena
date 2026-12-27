@@ -2,7 +2,7 @@ import {CardMenuTrigger} from '../ui/menu-trigger';
 import {DownloadService} from '../downloads/library';
 import {useServices} from '../ui/Application';
 import {robotKey} from './robot-definition';
-import {lazy,useCallback,useEffect,useState,type ReactNode} from 'react';
+import {lazy,useCallback,useEffect,useState} from 'react';
 import {AppBar,Box,Button,Card,CardActionArea,Chip,Toolbar,Typography} from '@mui/material';
 import {Layers,Plus,RefreshCw} from 'lucide-react';
 import {CardProgress,PreparedView} from '../ui/PreparedView';
@@ -16,7 +16,7 @@ interface Props {
  robots:Definition[];models:DeviceModel[];selected:string|null;
  onOpen:(id:string)=>void;onBack:()=>void;onRefresh:()=>void;
  category:string;onCategoryChange:(category:string)=>void;
- navigation:ReactNode;expanded:boolean;connected:boolean;busy:boolean;
+ connected:boolean;busy:boolean;
 }
 
 // Prepare the actual detail renderer behind the directory, then reveal the same tree.
@@ -49,8 +49,7 @@ export default function RobotWorkspace(props:Props){
  },[created,props.selected,props.robots,props.onCategoryChange,view.open]);
  const robots=props.robots.filter((r,i,all)=>all.findIndex(other=>robotKey(other)===robotKey(r))===i).sort((a,b)=>Number(!!b.visual)-Number(!!a.visual));
  return <Box className={props.selected?undefined:'app-shell'} sx={props.selected?{display:'flex',height:'100dvh',overflow:'hidden'}:undefined}>
-  {!props.selected&&<AppBar position="fixed" elevation={0} className="app-bar" sx={{width:`calc(100% - ${props.expanded?240:80}px)`,ml:props.expanded?'240px':'80px'}}><Toolbar><Layers size={24}/><Typography variant="h6" sx={{ml:1.5,flexGrow:1}}>GKD Arena</Typography><Chip size="small" label={props.connected?'已连接':'未连接'} color={props.connected?'success':'default'}/></Toolbar></AppBar>}
-  {props.navigation}
+  {!props.selected&&<AppBar position="fixed" elevation={0} className="app-bar"><Toolbar><Layers size={24}/><Typography variant="h6" sx={{ml:1.5,flexGrow:1}}>GKD Arena</Typography><Chip size="small" label={props.connected?'已连接':'未连接'} color={props.connected?'success':'default'}/></Toolbar></AppBar>}
   <Box component="main" className={props.selected?undefined:'main-content'} sx={props.selected?{height:'100dvh',flex:1,minWidth:0,display:'flex',flexDirection:'column',overflow:'hidden'}:undefined}>
    {!props.selected&&<RobotLibraryMenu onAssembly={setCreated} robots={robots} busy={props.busy}>{(context,newRobot)=><><Toolbar/><Box className="page-content" onContextMenu={e=>context(e,null)}>
     <Box sx={{display:'flex',justifyContent:'flex-end',gap:1,mb:2}}><Button variant="outlined" startIcon={<Plus size={17}/>} disabled={props.busy} onClick={newRobot}>新建机器人</Button><Button variant="outlined" startIcon={<RefreshCw size={17}/>} disabled={props.busy} onClick={props.onRefresh}>刷新</Button></Box>

@@ -1,3 +1,4 @@
+import {addRobot} from './hierarchy.mjs';
 // Dedicated 17902 editor -> Webots initial-world check; no live pose synchronization.
 import {firefox,expect} from '@playwright/test';
 import {readFile,writeFile,stat} from 'node:fs/promises';
@@ -18,9 +19,9 @@ try{
  const response=await route.fetch({url:backend+new URL(route.request().url()).pathname});await route.fulfill({response});});
  await page.goto('http://127.0.0.1:15173/projects/infantry');
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();
- async function pose(position,yaw){for(const [i,axis]of ['X','Y','Z'].entries())await page.getByLabel(axis+' 位置（米）',{exact:true}).fill(String(position[i]));await page.getByLabel('朝向（弧度）',{exact:true}).fill(String(yaw));}
+ async function pose(position,yaw){for(const [i,axis]of ['X','Y','Z'].entries())await page.getByLabel(axis+' 位置（米）',{exact:true}).fill(String(position[i]));await page.getByLabel('Z 旋转（°）',{exact:true}).fill(String(yaw * 180 / Math.PI));}
  async function run(expected){
-  await page.getByRole('button',{name:'启动 Webots',exact:true}).click();
+  await page.getByRole('button',{name:'启动场景',exact:true}).click();
   await expect.poll(async()=>{const s=await api('status');if(s.scene.phase==='failed')throw Error(JSON.stringify(s.scene));return s.scene.phase;},{timeout:120000,intervals:[250,500]}).toBe('running');
   const status=await api('status');const generation=status.scene.robots[0].isolation.generation;
   const worldPath=path.join(root,'state',status.scene.id,generation,'webots/worlds/arena.wbt');
@@ -39,7 +40,7 @@ try{
   const nodes=[...world.matchAll(/Infantry \{\s*translation ([^\n]+)\s*rotation 0 0 1 ([^\n]+)\s*name "([^"]+)"\s*controller "arena-webots"\s*controllerArgs \[ "([^"]+)" \]/g)];
   assert.equal(nodes.length,expected.length);
   const robots=[];
-  for(const target of expected){const node=nodes.find(n=>n[3]===target.id);assert(node);assert.deepEqual(node[1].trim().split(/\s+/).map(Number),target.position);assert.equal(Number(node[2]),target.yaw);
+  for(const target of expected){const node=nodes.find(n=>n[3]===target.id);assert(node);assert.deepEqual(node[1].trim().split(/\s+/).map(Number),target.position);assert(Math.abs(Number(node[2])-target.yaw)<1e-8,`unexpected yaw for ${target.id}`);
    const settings=JSON.parse(await readFile(node[4],'utf8'));
    const initialPath=settings.diagnostic.replace(/\.json$/,'.initial.json');
    const observed=JSON.parse(await readFile(initialPath,'utf8'));
@@ -51,13 +52,12 @@ try{
   }
   report.runs.push({generation,revision:document.revision,world:document.document.world,prototype:proto,model_revision:model.model_revision,preview:model.visual.url,source_visual_bytes_preserved:true,separate_collision_bytes_verified:true,robots});
   await page.screenshot({path:path.join(root,`initial-world-${report.runs.length}.png`)});
-  await page.getByRole('button',{name:'停止 Webots',exact:true}).click();await expect.poll(async()=>(await api('status')).scene.phase,{timeout:10000}).toBe('stopped');
+  await page.getByRole('button',{name:'停止场景',exact:true}).click();await expect.poll(async()=>(await api('status')).scene.phase,{timeout:10000}).toBe('stopped');
  }
  const first={id:'infantry-1',position:[-3,-1,.02],yaw:.4};await pose(first.position,first.yaw);await run([first]);
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();const next={id:'infantry-1',position:[-2,-2,.02],yaw:-.7};await pose(next.position,next.yaw);
- await page.getByRole('button',{name:'添加',exact:true}).click();
- await page.getByRole('menuitem',{name:'机器人',exact:true}).click();
- await page.getByRole('menu',{name:'机器人',exact:true}).locator('[data-entry-id="infantry"]').click();
+ const template=(await api('project')).templates.find(t=>t.key==='infantry');assert(template);
+ await addRobot(page, template);
  await page.getByLabel('实例标识',{exact:true}).fill('infantry-2');const second={id:'infantry-2',position:[2,2,.02],yaw:1.2};await pose(second.position,second.yaw);await run([next,second]);
  assert.notEqual(report.runs[0].generation,report.runs[1].generation);assert.notEqual(report.runs[0].revision,report.runs[1].revision);assert.equal(report.live_pose_requests,0);report.passed=true;
  console.log(JSON.stringify(report,null,2));

@@ -4,7 +4,7 @@ import SelectionPanel from '../ui/SelectionPanel';
 import {robotKey} from './robot-definition';
 import {canLeaveVariant, configuredRobot, createVariant as createProto, patchVariant, removeVariant, variantRules} from './editing';
 import {useLayoutEffect,useEffect,useMemo,useRef,useState} from 'react';
-import {Box,Button,Chip,Menu,MenuItem,ListItemIcon,TextField,Typography} from '@mui/material';
+import {Box,Button,Chip,MenuItem,ListItemIcon,TextField,Typography} from '@mui/material';
 import {Copy,Pencil,RefreshCw,Trash2,Layers} from 'lucide-react';
 import {useServices} from '../ui/Application';
 import {StorageAccess} from '../core/storage';
@@ -121,6 +121,18 @@ export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],a
   if(target&&target!==id){if(!canLeave){notify('当前 PROTO 有待保存的修改','warning');return;}choose(target);}
   setMenu(menuPosition(event));
  };
+ const menuItems=<>
+   <MenuItem disabled={!selected||dirty||syncing} onClick={()=>{setMenu(null);pendingName.current='copy';}}><ListItemIcon><Copy size={18}/></ListItemIcon>复制为新 PROTO</MenuItem>
+   {id!=='default' && <MenuItem disabled={syncing} onClick={()=>{setMenu(null);pendingName.current='rename';}}><ListItemIcon><Pencil size={18}/></ListItemIcon>重命名</MenuItem>}
+   {edit.canRetry && <MenuItem disabled={syncing || listing.loading}
+     onClick={() => { setMenu(null); edit.retry(); }}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>重试同步</MenuItem>}
+   {(dirty||edit.blocked||error) && <MenuItem disabled={syncing} onClick={()=>{setMenu(null);edit.discardChanges();}}>
+    <ListItemIcon><RefreshCw size={18}/></ListItemIcon>放弃本地修改并重新载入
+   </MenuItem>}
+   {id!=='default' && <MenuItem disabled={!selected||dirty||syncing} onClick={()=>void remove()} sx={{color:'error.main'}}>
+    <ListItemIcon sx={{color:'inherit'}}><Trash2 size={18}/></ListItemIcon>删除 PROTO
+   </MenuItem>}
+ </>;
  const toolbar=<Box sx={{display:'flex',alignItems:'center',gap:1,minWidth:0}}>
   <Button ref={trigger} aria-label="PROTO" aria-haspopup="dialog" aria-expanded={!!anchor} aria-controls={anchor?'robot-variant-panel':undefined} disabled={!selected} onClick={event=>{setSearch('');setAnchor(event.currentTarget);}} onContextMenu={event=>context(event)} startIcon={<Layers size={17}/>} endIcon={<DropDownIcon open={!!anchor}/>} sx={{borderRadius:'8px',px:1.25,minWidth:112,maxWidth:240,color:'text.primary',bgcolor:anchor?menuColors.secondaryContainer:'action.hover',whiteSpace:'nowrap'}}>
    <Typography component="span" variant="body2" noWrap>{draft?.name||selected?.spec.name||'PROTO'}</Typography>
@@ -134,22 +146,17 @@ export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],a
       editor:naming === 'rename' && v.id === id ? nameEditor : undefined,
     }))}
     onSelect={choose} onManage={context}
+    menu={{label:'PROTO 操作', title:draft?.name || selected?.spec.name || 'PROTO', items:menuItems,
+      position:menu, onClose:() => setMenu(null), onExited:() => {
+        const next = pendingName.current;
+        pendingName.current = null;
+        if (next) { setAnchor(trigger.current); startName(next); }
+      },
+    }}
     actions={[{label:'添加 PROTO', disabled:!base || dirty || !!naming || (syncing && !creating), onClick:() => setCreating(true)}]}>
     {naming === 'copy' && nameEditor}
   </SelectionPanel>
    {creating&&<ProtoCreateDialog variants={variants} busy={syncing} blocked={dirty} onClose={()=>setCreating(false)} onCreate={createVariant}/>}
-  <Menu disableRestoreFocus slotProps={{transition:{onExited:()=>{const next=pendingName.current;pendingName.current=null;if(next){setAnchor(trigger.current);startName(next);}}}}} open={!!menu} onClose={()=>setMenu(null)} anchorReference="anchorPosition" anchorPosition={menu?{left:menu.left,top:menu.top}:undefined}>
-   <MenuItem disabled={!selected||dirty||syncing} onClick={()=>{setMenu(null);pendingName.current='copy';}}><ListItemIcon><Copy size={18}/></ListItemIcon>复制为新 PROTO</MenuItem>
-   {id!=='default' && <MenuItem disabled={syncing} onClick={()=>{setMenu(null);pendingName.current='rename';}}><ListItemIcon><Pencil size={18}/></ListItemIcon>重命名</MenuItem>}
-   {edit.canRetry && <MenuItem disabled={syncing || listing.loading}
-     onClick={() => { setMenu(null); edit.retry(); }}><ListItemIcon><RefreshCw size={18}/></ListItemIcon>重试同步</MenuItem>}
-   {(dirty||edit.blocked||error) && <MenuItem disabled={syncing} onClick={()=>{setMenu(null);edit.discardChanges();}}>
-    <ListItemIcon><RefreshCw size={18}/></ListItemIcon>放弃本地修改并重新载入
-   </MenuItem>}
-   {id!=='default' && <MenuItem disabled={!selected||dirty||syncing} onClick={()=>void remove()} sx={{color:'error.main'}}>
-    <ListItemIcon sx={{color:'inherit'}}><Trash2 size={18}/></ListItemIcon>删除 PROTO
-   </MenuItem>}
-  </Menu>
  </Box>;
  return {id,reload:edit.reload,toolbar,definition:effective,spec:draft,patch,ready:!!selected&&!!draft,modelKey:robotKey(definition)+':'+id+':'+(definition.visual?.source_sha256||definition.visual?.url||''),readOnly:id==='default'||!selected||mutation.busy||edit.reading,error,dirty};
 }

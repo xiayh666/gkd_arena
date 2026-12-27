@@ -62,7 +62,7 @@ test('a viewer resumes in the same place only when the requested file is present
 
 test('center search resolves individual motors without showing storage paths',async()=>{
   const {library: downloads, mount: render} = await setup();
-  render(<DownloadCenter navigation={null}/>);
+  render(<DownloadCenter/>);
   expect(downloads.enqueue).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole('searchbox'),{target:{value:'M3508'}});
   expect(screen.queryByText(/frontend\/dist|assets\/devices/)).toBeNull();

@@ -164,12 +164,25 @@ const makeProject = Effect.gen(function*() {
     modules = undefined;
   }
 
-  const stop = Effect.fn('Simulation.stop')(function*() {
+  const endRun = Effect.fn('Simulation.endRun')(function*(preloadNext: boolean) {
     if (disposed || current().suspended) return;
     releaseRun();
     yield* SubscriptionRef.set(state, idleSimulation);
-    warm();
+    if (preloadNext) warm();
   });
+  const stop = () => endRun(true);
+  // A prompt may outlive its worker. A previous confirmation must never stop
+  // a replacement run or warm a new worker while leaving the page.
+  function stopForNavigation() {
+    const expected = active;
+    if (!expected || expected.closed) return;
+    return Effect.gen(function*() {
+      if (active && active !== expected && !active.closed)
+        return yield* Effect.fail(Error('仿真已切换，请重新确认。'));
+      if (active === expected && !expected.closed) yield* endRun(false);
+      if (!expected.closed) return yield* Effect.fail(Error('未能停止仿真，请重试。'));
+    });
+  }
   const update = Effect.fn('Simulation.update')(function*(next: SimulationSource) {
     if (disposed) return;
     const projectChanged = source && source.workspace?.id !== next.workspace?.id;
@@ -272,7 +285,7 @@ const makeProject = Effect.gen(function*() {
   yield* listen(host.events, 'pagehide', () => { callback(suspend()); });
   yield* listen(host.events, 'pageshow', () => { callback(restore()); });
   const running = () => !!active && !active.closed;
-  return {changes:SubscriptionRef.changes(state), snapshot:SubscriptionRef.get(state), running, update, checkCompatibility, start, stop, program, motorFault};
+  return {changes:SubscriptionRef.changes(state), snapshot:SubscriptionRef.get(state), running, update, checkCompatibility, start, stop, stopForNavigation, program, motorFault};
 });
 
 export class SimulationProject extends Context.Service<SimulationProject, Effect.Success<typeof makeProject>>()('arena/SimulationProject') {}

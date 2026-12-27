@@ -1,4 +1,3 @@
-import type {ReactNode} from 'react';
 import {useStorageKey} from '../accounts/account';
 import {AppBar, Box, Button, Card, CardActionArea, CardContent, Chip, Toolbar, Typography} from '@mui/material';
 import {FolderOpen, Layers, RefreshCw} from 'lucide-react';
@@ -16,8 +15,6 @@ interface Props extends Omit<ProjectEditorProps, 'projectId' | 'initial' | 'prep
   projects: {id: string}[];
   onOpen: (id: string) => void;
   onBack: () => void;
-  navigation: ReactNode;
-  expanded: boolean;
   busy: boolean;
   onRefresh?: () => void;
 }
@@ -30,7 +27,7 @@ type ProjectContent = {
 const editorModule = resource(async () => (await import('./ProjectEditor')).default);
 
 export default function ProjectWorkspace(props: Props) {
-  const {selected, activeProjectId, onOpen, onBack, onRefresh, expanded, busy, navigation, projects, ...editor} = props;
+  const {selected, activeProjectId, onOpen, onBack, onRefresh, busy, projects, ...editor} = props;
   const notify = useNotifications();
   const prefix = useStorageKey('');
   const view = usePreparedView<ProjectContent>({
@@ -42,19 +39,16 @@ export default function ProjectWorkspace(props: Props) {
   });
   const content = view.content;
   const items = projects.length ? projects : [{id: activeProjectId}];
-  const width = expanded ? 240 : 80;
 
   return <Box className={selected ? undefined : 'app-shell'}
     sx={selected ? {display:'flex', height:'100dvh', overflow:'hidden'} : undefined}>
-    {!selected && <AppBar position="fixed" elevation={0} className="app-bar"
-      sx={{width:'calc(100% - ' + width + 'px)', ml:width + 'px'}}>
+    {!selected && <AppBar position="fixed" elevation={0} className="app-bar">
       <Toolbar>
         <Layers size={24}/>
         <Typography variant="h6" sx={{ml:1.5, flexGrow:1}}>GKD Arena</Typography>
         <Chip size="small" label={editor.connected ? '已连接' : '未连接'} color={editor.connected ? 'success' : 'default'}/>
       </Toolbar>
     </AppBar>}
-    {navigation}
     <Box component="main" className={selected ? undefined : 'main-content'} sx={{flex:1, minWidth:0}}>
       {!selected && <>
         <Toolbar/>

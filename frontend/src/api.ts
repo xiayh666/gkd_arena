@@ -108,17 +108,24 @@ export interface Catalog {
   device_models: DeviceModel[];
 }
 
-export interface SceneInstance {
+// Metres and intrinsic ZYX Euler angles in radians. Omitted components
+// retain the pose of v1 scenes authored before full transforms.
+export interface SceneTransform {
+  translation_m: [number, number, number];
+  roll_rad?: number;
+  pitch_rad?: number;
+  yaw_rad: number;
+  scale?: [number, number, number];
+}
+export interface SceneInstance extends SceneTransform {
   model_revision?:string|null;
   id: string;
   template: string;
-  translation_m: [number, number, number];
-  yaw_rad: number;
   programs: string[] | null;
 }
 export interface SceneWorld {key:string;fingerprint:string;mesh_url:string|null}
 export type ObjectGeometry = {kind:"box";size_m:[number,number,number]} | {kind:"sphere";radius_m:number} | {kind:"cylinder";radius_m:number;height_m:number};
-export interface SceneObject {id:string;geometry:ObjectGeometry;translation_m:[number,number,number];yaw_rad:number;color:string;mass_kg:number|null}
+export interface SceneObject extends SceneTransform {id:string;geometry:ObjectGeometry;color:string;mass_kg:number|null}
 export interface SceneDraft {
   ground_rolling_resistance?:number|null;
   ground_friction?:number|null;

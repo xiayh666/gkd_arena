@@ -14,3 +14,11 @@ test('malformed point clouds and incomplete rasters never reach a view', async (
     {...state.snapshot, grid:{...grid, data:[1]}}])
     await expect(read(invalid)).rejects.toMatchObject({_tag:'InvalidResponse'});
 });
+
+test('the navigation envelope carries the simulated footprint scale even before the first scan', async () => {
+  const read = (robot_scale: unknown) => run(navigationFeedback(async () =>
+    Response.json({...state, available:false, snapshot:null, robot_scale}), 'robot'));
+  await expect(read(2)).resolves.toMatchObject({robot_scale:2});
+  for (const invalid of [0, 101, '2', null])
+    await expect(read(invalid)).rejects.toMatchObject({_tag:'InvalidResponse'});
+});

@@ -1,17 +1,17 @@
 import * as Effect from 'effect/Effect';
 import {lifetime, listen} from '../core/lifetime';
 import {poll} from '../core/tasks';
-import type {Catalog, Definition, SceneDocument, Status, Workspace} from '../api';
+import type {Catalog, Definition, SceneDocument, SceneTransform, Status, Workspace} from '../api';
 import {controllers,infantryVersion,navigationWorkers} from './engine';
 import {parseTuning,tuningDraft} from '../navigation/navigation-tuning';
 import {feedbackDefaults} from '../vehicle/feedback';
+import {SimulationConsole, type ConsoleFeed, type LogLevel} from './console';
 import {checkMotorFaultCommand, readMotorFaults, type MotorFaultCommand, type MotorFaultState} from './motorFaults';
 
 export type SimResponse = (path:string, init?:RequestInit) => Promise<Response>;
 export type BodyPose = {id:string; base:number[]; head?:number[]; q?:number[]; enabled?:boolean; program?:boolean;
   initializing?:boolean; navigation?:string;navigationError?:string|null; links?:{name:string;rest:number[];pose:number[]}[]};
 export type SimulationFrame = {ms:number; paused:boolean; contacts:number; poses:BodyPose[]};
-export type ControlLog = {id:number; robot:string; stream:'stdout'|'stderr'|'warning'; text:string};
 export type LiveView = {subscribe:(fn:(frame:SimulationFrame)=>void)=>()=>void};
 type Phase = 'starting'|'running'|'stopped'|'failed';
 type Listener = (frame:SimulationFrame) => void;
@@ -27,13 +27,21 @@ const sentryDenoise='e369d4d968b79c2b';
 
 export function browserDocument(doc:SceneDocument, workspace:Workspace, catalog:Catalog) {
   const names = new Set<string>();
-  function add(name:string) {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(name) || names.has(name)) throw Error('请检查场景中的实例标识');
-    names.add(name);
+  function add({id, roll_rad = 0, pitch_rad = 0, scale}:SceneTransform & {id:string}) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id) || names.has(id)) throw Error('请检查场景中的实例标识');
+    names.add(id);
+    // Older workers apply translation and yaw but silently discard the other axes and scale.
+    if (controllers?.transforms === 1) return;
+    const unsupported = [];
+    if (roll_rad !== 0) unsupported.push('X 轴旋转');
+    if (pitch_rad !== 0) unsupported.push('Y 轴旋转');
+    if (scale?.some(value => value !== 1)) unsupported.push('缩放');
+    if (unsupported.length)
+      throw Error('当前版本不支持 ' + id + ' 的' + unsupported.join('、') + '，请升级浏览器仿真模块后重试。');
   }
   const definitions:Definition[] = [];
   const robots = doc.document.robots.map(instance=>{
-    add(instance.id);
+    add(instance);
     const template = workspace.templates.find(t=>t.key===instance.template);
     if (!template || (instance.model_revision && template.model_revision!==instance.model_revision))
       throw Error('机器人引用有变化，请刷新后再启动仿真。');
@@ -71,7 +79,7 @@ export function browserDocument(doc:SceneDocument, workspace:Workspace, catalog:
       denoise:lidar && (revision===sentryDenoise || template.key.includes('denoise')||doc.document.id==='navigation-denoise'),
       motors:motors.map(({name,bus,id,joint,model,feedback})=>({name,bus,id,joint,model,feedback}))};
   });
-  for (const object of doc.document.objects??[]) add(object.id);
+  for (const object of doc.document.objects??[]) add(object);
   const extras = catalog.robots.filter(r=>!definitions.some(d=>r.definition_id===d.definition_id && r.version===d.version));
   return {document:{...doc.document,robots},catalog:{...catalog,scene_id:doc.document.id,robots:[...definitions,...extras]}};
 }
@@ -85,9 +93,8 @@ export class BrowserSimulation implements LiveView {
   private readonly worker:Worker;
   private readonly listeners = new Set<Listener>();
   private readonly pending = new Map<number,Pending>();
-  private logSequence = 0;
-  private publishedLog = 0;
-  readonly logs: ControlLog[] = [];
+  private readonly console:SimulationConsole;
+  readonly logs: ConsoleFeed;
   private seq = 0;
   private phase:Phase = 'starting';
   private lastFrame?:SimulationFrame;
@@ -101,9 +108,14 @@ export class BrowserSimulation implements LiveView {
   private faults?: readonly MotorFaultState[];
   private faultSeq = 0;
   constructor(takeWorker:()=>Worker, readonly input:ReturnType<typeof browserDocument>, private change:()=>void,
-    private failed:(message:string)=>void) {
+    private failed:(message:string)=>void, logLevel:LogLevel = 'info', saveLevel?:(level:LogLevel) => void) {
     const extra=input.document.robots.some(r=>r.lidar)?navigationWorkers():{};
     this.worker = takeWorker();
+    this.console = new SimulationConsole(level => {
+      this.worker.postMessage({type:'log-level', level});
+      saveLevel?.(level);
+    }, logLevel);
+    this.logs = this.console;
     this.worker.onerror = event=>{
       event.preventDefault();
       this.fail(event.message || '仿真模块加载失败，请刷新后重试。');
@@ -114,8 +126,7 @@ export class BrowserSimulation implements LiveView {
       if (data.type==='control-log') {
         if (!['stdout','stderr','warning'].includes(data.stream) || typeof data.text !== 'string' ||
             !this.input.document.robots.some(robot => robot.id === data.robot)) return;
-        this.logs.push({id:++this.logSequence, robot:data.robot, stream:data.stream, text:data.text.slice(0,4096)});
-        if (this.logs.length > 500) this.logs.shift();
+        this.console.append(data.robot, data.stream, data.text);
         return;
       }
       if (data.type==='error') return this.fail(data.error);
@@ -141,8 +152,7 @@ export class BrowserSimulation implements LiveView {
       } else if (data.type==='frame') {
         this.lastUpdate = performance.now();
         this.lastFrame = data;
-        let changed = this.phase==='starting' || this.publishedLog !== this.logSequence;
-        this.publishedLog = this.logSequence;
+        let changed = this.phase==='starting';
         for (const p of data.poses as BodyPose[]) if (p.program!==undefined) {
           const program = this.programs.get(p.id);
           if (!program || program.running!==p.program || program.navigation!==p.navigation ||
@@ -177,7 +187,7 @@ export class BrowserSimulation implements LiveView {
       yield* Effect.delay(poll(monitor, 1000), 1000);
     }));
     try {
-      this.worker.postMessage({...input.document,...extra});
+      this.worker.postMessage({...input.document,...extra,logLevel});
     } catch (error) {
       this.close();
       throw error;
@@ -245,6 +255,7 @@ export class BrowserSimulation implements LiveView {
     if (this.closed) return;
     this.phase='stopped';
     this.release();
+    this.console.close();
     for (const finish of this.pending.values()) finish(undefined, Error('仿真已停止'));
     this.listeners.clear();
     this.faultSeq=0;
@@ -320,14 +331,19 @@ export class BrowserSimulation implements LiveView {
     let result;
     if (method==='GET' && target==='navigation'){
       const snapshot=await this.call(robot,'navigation',null,signal) as string;
-      const header=JSON.stringify({runtime_generation:this.generation,available:snapshot!=='null',reason:''});
+      const scale=this.input.document.robots.find(instance=>instance.id===robot)?.scale?.[0] ?? 1;
+      const header=JSON.stringify({runtime_generation:this.generation,available:snapshot!=='null',reason:'',
+        robot_scale:scale===1?undefined:scale});
       return new Response(header.slice(0,-1)+',"snapshot":'+snapshot+'}',{headers:{'Content-Type':'application/json'}});
     }else if(method==='POST' && target==='navigation/mission' && typeof init.body==='string'){
       const mission=JSON.parse(init.body);
       if(mission.runtime_generation!==this.generation)throw Error('场景已重新启动，请重新选择路线。');
       if(mission.enabled){
-        const {config,errors}=parseTuning(tuningDraft(mission.config));
-        if(Object.keys(errors).length)throw Error('请先修正导航参数。');
+        // Only the running instance determines its footprint. A caller cannot
+        // override the scale in a start or a live configuration update.
+        const scale=this.input.document.robots.find(instance=>instance.id===robot)?.scale?.[0] ?? 1;
+        const {config,errors}=parseTuning(tuningDraft(mission.config),scale);
+        if(Object.keys(errors).length)throw Error(errors.radius ?? '请先修正导航参数。');
         mission.config=config;
       }
       result=await this.call(robot,'mission',mission,signal);

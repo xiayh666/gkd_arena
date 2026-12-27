@@ -1,8 +1,13 @@
 import {firefox,expect} from '@playwright/test';import assert from 'node:assert/strict';import {writeFile} from 'node:fs/promises';
 const browser=await firefox.launch({headless:true,firefoxUserPrefs:{'webgl.force-enabled':true}});const report={passed:false,modules:[],errors:[]};
-try{const page=await browser.newPage({viewport:{width:1440,height:960}});page.on('pageerror',e=>report.errors.push(e.message));await page.goto('http://127.0.0.1:15173/projects');await expect(page.getByRole('button',{name:'项目',exact:true})).toBeVisible();
+try{const page=await browser.newPage({viewport:{width:1440,height:960}});page.on('pageerror',e=>report.errors.push(e.message));await page.goto(new URL('/projects',process.env.ARENA_URL || 'http://127.0.0.1:17910').href);await expect(page.getByRole('button',{name:'项目',exact:true})).toBeVisible();
 for(const name of ['机器人','设备','项目']){
- await page.getByRole('button',{name,exact:true}).click();
+ const button=page.getByRole('navigation',{name:'主导航'}).getByRole('button',{name,exact:true});
+ await button.hover();await page.mouse.down();
+ const ripple=await button.locator('.MuiTouchRipple-ripple').last().elementHandle();
+ await page.mouse.up();
+ await expect(button).toHaveAttribute('aria-current','page');
+ assert(await ripple.evaluate(node=>node.isConnected),'ripple should remain attached after the route changes');
  const content=page.locator('[data-module-motion="entering"]');await expect(content).toHaveCount(1);
  const sample=await content.evaluate(el=>{
   const animation=el.getAnimations()[0];animation.pause();animation.currentTime=125;

@@ -2,8 +2,9 @@ import {useState, type ComponentProps} from 'react';
 import {afterEach, expect, test, vi} from 'vitest';
 import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import SceneSelector from '@/scene/SceneSelector';
+import {menuDevice} from '../../fixtures/menu';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const scenes = [
   {key:'first', id:'demo-scene'}, {key:'second', id:'other'},
   ...Array.from({length:5}, (_, i) => ({key:'scene-' + i, id:'Scene ' + i})),
@@ -61,6 +62,30 @@ test('a context menu preserves the search, and copying another scene does not se
   expect(search).toHaveValue(' OTHER ');
   fireEvent.click(panel.getByRole('button', {name:'管理场景 other'}));
   fireEvent.click(await screen.findByRole('menuitem', {name:'复制为新场景'}));
+  expect(onCreate).toHaveBeenCalledExactlyOnceWith('second');
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+test('narrow scene actions replace the picker and back returns to the filtered row', async () => {
+  menuDevice();
+  const {show, onCreate, onSelect, trigger} = setup({scenes});
+  const panel = await show();
+  fireEvent.change(panel.getByLabelText('搜索场景'), {target:{value:'oth'}});
+  const manage = () => panel.getByRole('button', {name:'管理场景 other'});
+  fireEvent.click(manage());
+  expect(panel.queryByRole('list')).toBeNull();
+  expect(panel.getByRole('menu', {name:'项目场景操作'})).toBeVisible();
+  expect(panel.getByRole('menuitem', {name:'复制为新场景'})).toHaveFocus();
+  fireEvent.click(panel.getByRole('menuitem', {name:'返回'}));
+  expect(panel.getByLabelText('搜索场景')).toHaveValue('oth');
+  expect(manage()).toHaveFocus();
+  fireEvent.contextMenu(panel.getByRole('button', {name:'other'}));
+  fireEvent.keyDown(panel.getByRole('menu'), {key:'Escape'});
+  expect(manage()).toHaveFocus();
+  expect(trigger).toHaveAttribute('aria-expanded','true');
+  fireEvent.click(manage());
+  fireEvent.click(panel.getByRole('menuitem', {name:'复制为新场景'}));
+  expect(trigger).toHaveAttribute('aria-expanded','false');
   expect(onCreate).toHaveBeenCalledExactlyOnceWith('second');
   expect(onSelect).not.toHaveBeenCalled();
 });

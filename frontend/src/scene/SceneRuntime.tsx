@@ -1,6 +1,6 @@
-import {Box, Checkbox, FormControlLabel, IconButton, Stack, Tooltip, Typography} from '@mui/material';
-import {Play, RotateCw, Square} from 'lucide-react';
-import type {Robot, Status} from '../api';
+import {Box, Checkbox, IconButton, Tooltip, Typography} from '@mui/material';
+import {CircleAlert, CircleDot, CodeXml, Play, RotateCw, Square} from 'lucide-react';
+import {phase, type Robot, type Status} from '../api';
 import type {RobotEntity} from './scene-objects';
 import {programIssue} from '../robots/robot-issues';
 import type {SimResponse} from '../simulation/runtime';
@@ -30,10 +30,9 @@ export function remoteBlocker(target: RobotEntity, run:RunActions) {
   return null;
 }
 
-const actions = [
-  {id:'start', label:'启动', Icon:Play}, {id:'stop', label:'停止', Icon:Square},
-  {id:'restart',label:'重启',Icon:RotateCw},
-] as const;
+const actions = {
+  start:{label:'启动', Icon:Play}, stop:{label:'停止', Icon:Square}, restart:{label:'重启', Icon:RotateCw},
+};
 
 export function ProgramControls({robot, run, definitions, enabled, onChange, disabled}: {
   robot?: Robot;
@@ -43,39 +42,57 @@ export function ProgramControls({robot, run, definitions, enabled, onChange, dis
   onChange: (program:string, enabled:boolean) => void;
   disabled: boolean;
 }) {
-  const available = !run.disabled && run.online && robot?.environment_running && ['running','software_running'].includes(run.scene.phase);
+  const available = run.online && robot?.environment_running && ['running','software_running'].includes(run.scene.phase);
+  const blocked = !run.online ? '连接已断开' : !available ? '运行环境尚未就绪'
+    : run.response && !run.scene.physics_running ? '仿真已暂停' : run.disabled ? '暂时无法操作' : undefined;
   const programs = new Map(robot?.programs.map(program => [program.id, program]));
-  const ids = new Set([...(enabled === null ? [] : definitions), ...programs.keys()]);
-  return <Stack spacing={.5}>
+  const ids = new Set([...definitions, ...programs.keys()]);
+  if (!ids.size) return <Typography variant="caption" color="text.secondary">未配置程序</Typography>;
+  return <Box component="ul" aria-label="程序列表" sx={{m:0, p:0, listStyle:'none'}}>
     {Array.from(ids, id => {
       const program = programs.get(id);
-      const running = program && ['running','starting','backoff'].includes(program.phase);
-      const issue = program && run.online && !['configured','stopped','stopping'].includes(run.scene.phase)
+      const running = !!program && ['running','starting','backoff'].includes(program.phase);
+      const issue = program && run.online && !['unknown','configured','stopped','stopping'].includes(run.scene.phase)
         ? programIssue(program) : undefined;
-      return <Box key={id}>
-        <Stack direction="row" sx={{alignItems:'center', gap:.5, flexWrap:'wrap'}}>
-          {enabled !== null && definitions.includes(id) ?
-            <FormControlLabel sx={{flex:1, mr:0, overflowWrap:'anywhere'}} label={id} control={
-              <Checkbox checked={enabled.includes(id)} disabled={disabled} onChange={(_, checked) =>
-                onChange(id, checked)}/>
-            }/> :
-            <Typography variant="body2" sx={{flex:1, overflowWrap:'anywhere'}}>{id}</Typography>}
-          {robot && program && <Stack direction="row" sx={{gap:.25}}>
-            {actions.map(({id:action, label, Icon}) => {
+      const state = issue || (program && available ? phase[program.phase] ?? '未知' : undefined);
+      const statusColor = issue ? 'error.main' : program?.phase === 'running' ? 'success.main' : 'text.secondary';
+      const selectable = enabled !== null && definitions.includes(id);
+      const buttons = running ? ['stop','restart'] as const : ['start','restart'] as const;
+      return <Box component="li" key={id} sx={{'& + li':{borderTop:1, borderColor:'divider'}}}>
+        <Box sx={{display:'flex', alignItems:'center', minHeight:34, flexWrap:'wrap', py:.25}}>
+          <Box component={selectable ? 'label' : 'div'} sx={{display:'flex', gap:.75, alignItems:'center',
+            flex:'1 1 80px', minWidth:0, cursor:selectable && !disabled ? 'pointer' : undefined}}>
+            {selectable ? <Checkbox size="small" sx={{p:.25, ml:-.25}} checked={enabled.includes(id)}
+              disabled={disabled} onChange={(_, checked) => onChange(id, checked)}/>
+              : <Box component="span" sx={{display:'flex', color:'text.secondary'}}><CodeXml size={16} aria-hidden/></Box>}
+            <Typography component="span" sx={{fontSize:13, overflowWrap:'anywhere'}}>{id}</Typography>
+          </Box>
+          {robot && program && <Box role="group" aria-label={id + ' 运行控制'}
+            sx={{display:'flex', ml:'auto', alignItems:'center', gap:.25}}>
+            {state && <Tooltip title={state} describeChild>
+              <Box component="span" role="img" aria-label={id+' · '+state} sx={{color:statusColor, display:'flex', mr:.5}}>
+                {issue ? <CircleAlert size={15}/> : <CircleDot size={13}/>}
+              </Box>
+            </Tooltip>}
+            {buttons.map(action => {
+              const {label, Icon} = actions[action];
               const name = robot.instance_id + ' 的 ' + id + ' 程序 ' + label;
-              const blocked = !available || (action === 'start' ? running : !running);
-              return <Tooltip key={action} title={!available ? '运行环境尚未就绪' : label+' '+id}>
-                <span><IconButton size="small" aria-label={name} disabled={blocked}
-                  color={action==='start'?'primary':'default'} onClick={() => void run.operate(
-                    'robots/'+encodeURIComponent(robot.instance_id)+'/programs/'+encodeURIComponent(id)+'/'+action, name)}>
-                  <Icon size={16}/>
+              const hint = blocked ?? (action === 'restart' && !running ? '启动后可重启' : undefined);
+              return <Tooltip key={action} title={hint ?? label+' '+id} describeChild>
+                <span><IconButton size="small" aria-label={name} disabled={!!hint}
+                  sx={{width:28, height:28, borderRadius:'6px', color:action === 'stop' ? 'error.main'
+                    : action === 'start' ? 'primary.main' : 'text.secondary'}}
+                  onClick={() => void run.operate('robots/'+encodeURIComponent(robot.instance_id)+'/programs/'
+                    + encodeURIComponent(id)+'/'+action, name)}>
+                  <Icon aria-hidden size={15} fill={action === 'restart' ? 'none' : 'currentColor'} strokeWidth={1.8}/>
                 </IconButton></span>
               </Tooltip>;
             })}
-          </Stack>}
-        </Stack>
-        {issue && <Typography variant="body2" color="error" sx={{overflowWrap:'anywhere'}}>{issue}</Typography>}
+          </Box>}
+        </Box>
+        {issue && <Typography variant="caption" color="error" sx={{display:'block', pb:.5,
+          overflowWrap:'anywhere', lineHeight:1.45}}>{issue}</Typography>}
       </Box>;
     })}
-  </Stack>;
+  </Box>;
 }

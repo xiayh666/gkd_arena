@@ -1,5 +1,5 @@
 import {expect,test} from 'vitest';
-import {mppiDefaults,parseTuning,tuningDraft} from '@/navigation/navigation-tuning';
+import {footprint,mppiDefaults,parseTuning,tuningDraft,tuningForScale} from '@/navigation/navigation-tuning';
 // 禁止无效采样/浮点与装不下机器人的走廊，同时允许关闭软代价。
 test('validates sampler and geometry while allowing a zero soft cost',()=>{
  const draft=tuningDraft(mppiDefaults);draft.samples='64.5';draft.temperature='';draft.corridor='0.5';draft.path_weight='0';
@@ -43,4 +43,27 @@ test('margin accepts finite nonnegative values without an upper limit',()=>{
  const draft=tuningDraft(mppiDefaults);
  for(const value of ['0','0.8','25','100000']){draft.margin=value;expect(parseTuning(draft).errors.margin).toBeUndefined();}
  for(const value of ['-1','Infinity','NaN']){draft.margin=value;expect(parseTuning(draft).errors.margin).toBeTruthy();}
+});
+
+test('scaled presets respect the calibrated footprint, saved clearance and corridor', () => {
+ const custom = {...mppiDefaults, radius:.17, max_speed:.4, corridor:.8};
+ expect(tuningForScale(1, custom)).toEqual(custom);
+ expect(parseTuning(tuningDraft(custom), 1).errors).toEqual({});
+ expect(tuningForScale(.01).radius).toBe(.1);
+ expect(tuningForScale(.5).radius).toBe(.19);
+ expect(tuningForScale(1.5, custom)).toMatchObject({radius:.57, max_speed:.4, corridor:1.2});
+ expect(tuningForScale(1.5, {...custom, radius:.92})).toMatchObject({radius:.92, corridor:1.9});
+ expect(tuningForScale(3, {...custom, corridor_enabled:false})).toMatchObject({radius:1.14, corridor:.8});
+ expect(custom.radius).toBe(.17);
+});
+
+test('a scaled footprint must fit both the submitted profile and the planner limit', () => {
+ const draft = tuningDraft(tuningForScale(2));
+ expect(parseTuning(draft, 2).errors).toEqual({});
+ expect(parseTuning({...draft,radius:'0.759'}, 2).errors.radius).toContain('0.76');
+ expect(parseTuning({...draft,radius:'2.1'}, 2).errors.radius).toContain('2 m');
+ const limit = 2 / mppiDefaults.radius;
+ expect(parseTuning(tuningDraft(tuningForScale(limit)), limit).errors).toEqual({});
+ expect(footprint(6).unsupported).toContain('2 m');
+ expect(parseTuning(tuningDraft(tuningForScale(6)), 6).errors.radius).toBe(footprint(6).unsupported);
 });

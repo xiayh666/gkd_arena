@@ -376,7 +376,7 @@ function PackDetails({ pack, close, download }: { pack: Pack; close: () => void;
   );
 }
 
-export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNode; switcher: ReactNode }) {
+export function ResourceLibrary({ switcher }: { switcher: ReactNode }) {
   const { user } = useAccount()!;
   const download = canDownload(user);
   const save = useSaveResource();
@@ -402,7 +402,6 @@ export function ResourceLibrary({ navigation, switcher }: { navigation: ReactNod
   }, [data, loading, category, query]);
   return (
     <Box sx={{ display: 'flex', height: '100dvh', bgcolor: 'background.default' }}>
-      {navigation}
       <Box
         component="main"
         sx={{ flex: 1, minWidth: 0, overflowY: 'auto', '& .MuiButton-root': { borderRadius: '8px' } }}

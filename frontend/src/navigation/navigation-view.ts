@@ -64,7 +64,7 @@ export function previewInflation(snapshot:NavigationSnapshot|null, config:MppiCo
  }
  return {width:w,height:h,resolution:support.resolution,origin:support.origin,data};
 }
-export interface NavigationResult {available:boolean;reason:string;runtime_generation:string|null;snapshot:NavigationSnapshot|null}
+export interface NavigationResult {robot_scale?:number;available:boolean;reason:string;runtime_generation:string|null;snapshot:NavigationSnapshot|null}
 // The source raster is y-up; canvas pixel rows are y-down. Never interpolate cells.
 export function gridPixels(grid:NavigationGrid,removedFrom?:NavigationGrid){
  const pixels=new Uint8ClampedArray(grid.width*grid.height*4);

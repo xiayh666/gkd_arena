@@ -1,6 +1,7 @@
 import * as S from 'effect/Schema';
 import * as Effect from 'effect/Effect';
 import {WorkspaceTransport} from '../core/http';
+import {scaleRange} from '../scene/transform';
 import {feedback, observations} from '../core/sampling';
 import type {SimResponse} from '../simulation/runtime';
 import type {NavigationGrid, NavigationResult} from './navigation-view';
@@ -27,6 +28,7 @@ const comparison = S.Struct({
 });
 const envelope = S.is(S.Struct({
   available:S.Boolean, runtime_generation:S.NullOr(S.String), reason:S.String,
+  robot_scale:S.optional(S.Finite.check(S.isBetween(scaleRange))),
   snapshot:S.NullOr(S.Struct({
     state:S.String, sequence:S.NullOr(S.Finite), generation:S.optional(S.NullOr(S.Array(S.Finite))),
     pointcloud:points, trajectory:points, grid:raster, support_grid:raster, current_obstacle_grid:raster,

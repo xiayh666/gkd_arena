@@ -30,6 +30,17 @@ try{
  await expect(page).toHaveURL(/\/projects\/heavy$/);
  const start=page.getByRole('button',{name:'启动仿真',exact:true});
  await expect(start).toBeVisible();
+ const transport=page.getByRole('group',{name:'运行控制'});
+ await expect(transport.getByRole('button')).toHaveCount(3);
+ await expect(transport.getByRole('button',{name:'暂停仿真',exact:true})).toBeDisabled();
+ await expect(transport.getByRole('button',{name:'停止仿真',exact:true})).toBeDisabled();
+ const positions=await transport.getByRole('button').evaluateAll(buttons=>buttons.map(button=>{
+   const {x,y,width,height}=button.getBoundingClientRect();
+   return [x+width/2,y+height/2];
+ }));
+ assert.equal(positions[0][1],positions[1][1]);
+ assert.equal(positions[1][1],positions[2][1]);
+ assert.equal(positions[1][0]-positions[0][0],positions[2][0]-positions[1][0]);
  await expect(page.getByRole('button',{name:'场景',exact:true})).toHaveText(scene.document.id);
  await expect(page.getByLabel('三维场景画布',{exact:true})).toHaveAttribute('data-ready','true');
  const canvas=page.getByLabel('三维场景画布',{exact:true});

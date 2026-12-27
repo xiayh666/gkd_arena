@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest';
-import type {SceneDraft, Workspace} from '@/api';
+import type {SceneDraft, SceneTransform, Workspace} from '@/api';
 import {run} from '@/core/tasks';
 import {applyEdit, type EditResult, type SceneEdit} from '@/scene/edits';
 
@@ -80,6 +80,100 @@ test('axis edits compose against the latest pose and geometry; reset can preserv
   const reset = await edit({type:'reset', id:'box-1', part:'position'});
   expect(reset.draft.robots[0]).toMatchObject({translation_m:[0,0,0], yaw_rad:1});
   await expect(edit({type:'dimension', id:'robot-1', axis:'radius', value:3})).rejects.toMatchObject({_tag:'EditIssue'});
+});
+
+test('independent angle edits, scale handles and PROTO changes compose without moving the robot', async () => {
+  const id = draft.robots[0].id;
+  const roll = await edit({type:'pose', id, value:{roll_rad:-Math.PI/6}});
+  const pitch = await edit({type:'pose', id, value:{pitch_rad:Math.PI/4}}, roll);
+  const scaled = await edit({type:'pose', id, value:{scale:[2,2,2]}}, pitch);
+  const switched = await edit({type:'variant', id, key:'dual'}, scaled);
+  expect(switched.draft.robots[0]).toStrictEqual({...draft.robots[0],
+    template:'dual', model_revision:'b', roll_rad:-Math.PI/6, pitch_rad:Math.PI/4, scale:[2,2,2]});
+  expect(roll.draft.robots[0]).not.toHaveProperty('pitch_rad');
+  expect(pitch.draft.robots[0]).not.toHaveProperty('scale');
+  expect(switched.draft.objects).toBe(draft.objects);
+});
+
+test('reset only clears the requested components and restores legacy field omission', async () => {
+  const robot = draft.robots[0];
+  const id = robot.id;
+  const angles = {roll_rad:0.1, pitch_rad:0.2};
+  const scale:NonNullable<SceneTransform['scale']> = [3,3,3];
+  const input = await edit({type:'pose', id, value:{...angles, scale}});
+  const reset = async (part:'position'|'rotation'|'scale'|'both'|'all') =>
+    (await edit({type:'reset', id, part}, input)).draft.robots[0];
+  const origin = {translation_m:[0,0,0]};
+  expect(await reset('position')).toStrictEqual({...robot, ...angles, scale, ...origin});
+  expect(await reset('rotation')).toStrictEqual({...robot, yaw_rad:0, scale});
+  expect(await reset('scale')).toStrictEqual({...robot, ...angles});
+  expect(await reset('both')).toStrictEqual({...robot, ...origin, yaw_rad:0, scale});
+  expect(await reset('all')).toStrictEqual({...robot, ...origin, yaw_rad:0});
+  const zero = await edit({type:'pose', id, value:{roll_rad:-0, pitch_rad:0, scale:[1,1,1]}}, input);
+  expect(zero.draft).toStrictEqual(draft);
+  const uniform = await edit({type:'scale', id, axis:2, value:1}, input);
+  expect(uniform.draft.robots[0]).toStrictEqual({...robot, ...angles});
+});
+
+test('scale fields link the correct axes without rewriting geometry or mass', async () => {
+  const scale = (id:string, axis:number, value:number, before = initial) =>
+    edit({type:'scale', id, axis, value}, before);
+  const robot = await scale(draft.robots[0].id, 1, 0.01);
+  expect(robot.draft.robots[0].scale).toEqual([0.01,0.01,0.01]);
+  const id = draft.objects![0].id;
+  const weighted = await edit({type:'object', id, value:{mass_kg:3}});
+  const box = await scale(id, 2, 100, await scale(id, 0, 0.5, weighted));
+  expect(box.draft.objects![0]).toStrictEqual({...draft.objects![0], mass_kg:3, scale:[0.5,1,100]});
+  const sphere = await edit({type:'addObject', geometry:{kind:'sphere',radius_m:0.25}});
+  const enlarged = await scale(sphere.selection!, 0, 2, sphere);
+  expect(enlarged.draft.objects![1].scale).toEqual([2,2,2]);
+  const cylinder = await edit({type:'addObject', geometry:{kind:'cylinder',radius_m:0.5,height_m:1}});
+  const taller = await scale(cylinder.selection!, 2, 4, cylinder);
+  const wider = await scale(cylinder.selection!, 1, 1.5, taller);
+  expect(wider.draft.objects![1].scale).toEqual([1.5,1.5,4]);
+  expect((await scale(cylinder.selection!, 0, 2, wider)).draft.objects![1].scale).toEqual([2,2,4]);
+  for (const item of [sphere, cylinder]) {
+    await expect(edit({type:'pose', id:item.selection!, value:{scale:[1,2,1]}}, item))
+      .rejects.toMatchObject({_tag:'EditIssue'});
+  }
+});
+
+test('copy, paste and duplicate retain distinct transform snapshots after the source is reset', async () => {
+  const id = draft.objects![0].id;
+  const adjusted = await edit({type:'pose', id, value:{
+    roll_rad:0.1, pitch_rad:-0.2, yaw_rad:0.3, scale:[1,2,3], translation_m:[1,2,4],
+  }});
+  const source = adjusted.draft.objects![0];
+  const copied = await edit({type:'copy', id}, adjusted);
+  const duplicated = await edit({type:'duplicate', id}, copied);
+  const reset = await edit({type:'reset', id, part:'all'}, duplicated);
+  const pasted = await edit({type:'paste'}, reset);
+  const [original, duplicate, paste] = pasted.draft.objects!;
+  expect(original).not.toHaveProperty('scale');
+  expect(duplicate).toStrictEqual({...source, id:id+'-1'});
+  expect(paste).toStrictEqual({...source, id:id+'-2'});
+  expect(duplicate.scale).not.toBe(source.scale);
+  expect(paste.scale).not.toBe(copied.clipboard!.item.scale);
+  expect(paste.translation_m).not.toBe(duplicate.translation_m);
+  const changed = await edit({type:'scale', id:paste.id, axis:0, value:6}, pasted);
+  expect(changed.draft.objects![1].scale).toEqual([1,2,3]);
+  expect(changed.draft.objects![2].scale).toEqual([6,2,3]);
+});
+
+test('invalid scale, coordinate and rotation updates fail before replacing the draft', async () => {
+  const id = draft.robots[0].id;
+  const invalid:Partial<SceneTransform>[] = [
+    {roll_rad:NaN}, {pitch_rad:Infinity}, {yaw_rad:-Infinity}, {translation_m:[1,Infinity,3]},
+    {scale:[1,2,1]}, {scale:[0,0,0]}, {scale:[NaN,NaN,NaN]},
+  ];
+  for (const value of invalid)
+    await expect(edit({type:'pose', id, value})).rejects.toMatchObject({_tag:'EditIssue'});
+  for (const value of [0, -1, 0.009, 100.01, NaN, Infinity])
+    await expect(edit({type:'scale', id, axis:1, value})).rejects.toMatchObject({_tag:'EditIssue'});
+  for (const type of ['coordinate','scale'] as const)
+    await expect(edit({type, id, axis:3, value:1})).rejects.toMatchObject({_tag:'EditIssue'});
+  expect(draft.robots[0]).toMatchObject({translation_m:[1,2,3], yaw_rad:1});
+  expect(draft.robots[0]).not.toHaveProperty('scale');
 });
 
 test('switching PROTO clears overrides, pins the chosen revision and rejects stale or foreign variants', async () => {

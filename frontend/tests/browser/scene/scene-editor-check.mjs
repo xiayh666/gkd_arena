@@ -1,3 +1,4 @@
+import {addRobot} from './hierarchy.mjs';
 import {chromium, expect} from '@playwright/test';
 import assert from 'node:assert/strict';
 // Only run against a disposable fixture runtime, never live robot configurations.
@@ -30,9 +31,8 @@ try {
   const button=page.getByRole('button',{name:'保存场景',exact:true});
   await button.click();await expect(button).toHaveCount(0);
  };
- await page.getByRole('button',{name:'添加',exact:true}).click();
- await item('机器人').click();
- await page.getByRole('menu',{name:'机器人',exact:true}).getByRole('menuitem').first().click();
+ const template=workspace.templates.find(t=>t.is_current!==false);assert(template);
+ await addRobot(page, template);
  await page.getByLabel('X 位置（米）').fill('1.5');
  await expect(start).toBeEnabled();
  await manage();

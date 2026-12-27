@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {
-  Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListItemIcon, Menu, MenuItem,
+  Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListItemIcon, MenuItem,
   Tooltip, Typography,
 } from '@mui/material';
 import {Copy, FileCheck, FileDown, FileUp, FolderInput, FolderOpen, RefreshCw, Undo2} from 'lucide-react';
@@ -43,6 +43,23 @@ export default function SceneSelector({
   useEffect(() => { setDiscarding(false); }, [currentKey, dirty]);
   const close = () => { setMenu(undefined); onClose(); };
   const run = (action: () => void) => () => { close(); action(); };
+  const menuItems = <>
+    {target && <MenuItem disabled={!canSwitch} onClick={run(() => onCreate(target.key))}>
+      <ListItemIcon><Copy size={18}/></ListItemIcon>复制为新场景
+    </MenuItem>}
+    {active && <MenuItem disabled={busy} onClick={run(onValidate)}>
+      <ListItemIcon><FileCheck size={18}/></ListItemIcon>校验场景
+    </MenuItem>}
+    {target && onLoad && !dirty && <MenuItem disabled={busy} onClick={run(() => onLoad(target.key))}>
+      <ListItemIcon><FolderInput size={18}/></ListItemIcon>加载场景
+    </MenuItem>}
+    {active && onExport && <MenuItem disabled={busy} onClick={run(onExport)}>
+      <ListItemIcon><FileDown size={18}/></ListItemIcon>导出场景
+    </MenuItem>}
+    {active && dirty && <MenuItem disabled={busy} sx={{color:'error.main'}} onClick={run(() => setDiscarding(true))}>
+      <ListItemIcon sx={{color:'inherit'}}><Undo2 size={18}/></ListItemIcon>放弃修改…
+    </MenuItem>}
+  </>;
   return <>
     <Button ref={trigger} aria-label="场景" aria-haspopup="dialog" aria-expanded={open}
       aria-controls={open ? 'scene-selector-panel' : undefined} disabled={!currentKey}
@@ -63,28 +80,12 @@ export default function SceneSelector({
       }))}
       onSelect={key => { close(); if (key !== currentKey && canSwitch) onSelect(key); }}
       onManage={(event, key) => setMenu({key, position:menuPosition(event)})}
+      menu={{label:'项目场景操作', title:target?.id ?? '', items:menuItems,
+        position:target ? menu?.position : undefined, onClose:() => setMenu(undefined)}}
       actions={[
         {label:'新建场景', disabled:!canSwitch, onClick:run(() => onCreate())},
         ...(onImport ? [{label:'导入场景', icon:<FileUp size={20}/>, disabled:!canSwitch, onClick:run(onImport)}] : []),
       ]}/>
-    <Menu open={!!target} anchorReference="anchorPosition" anchorPosition={menu?.position}
-      onClose={() => setMenu(undefined)} slotProps={{list:{'aria-label':'项目场景操作'}}}>
-      {target && <MenuItem disabled={!canSwitch} onClick={run(() => onCreate(target.key))}>
-        <ListItemIcon><Copy size={18}/></ListItemIcon>复制为新场景
-      </MenuItem>}
-      {active && <MenuItem disabled={busy} onClick={run(onValidate)}>
-        <ListItemIcon><FileCheck size={18}/></ListItemIcon>校验场景
-      </MenuItem>}
-      {target && onLoad && !dirty && <MenuItem disabled={busy} onClick={run(() => onLoad(target.key))}>
-        <ListItemIcon><FolderInput size={18}/></ListItemIcon>加载场景
-      </MenuItem>}
-      {active && onExport && <MenuItem disabled={busy} onClick={run(onExport)}>
-        <ListItemIcon><FileDown size={18}/></ListItemIcon>导出场景
-      </MenuItem>}
-      {active && dirty && <MenuItem disabled={busy} sx={{color:'error.main'}} onClick={run(() => setDiscarding(true))}>
-        <ListItemIcon sx={{color:'inherit'}}><Undo2 size={18}/></ListItemIcon>放弃修改…
-      </MenuItem>}
-    </Menu>
     <Dialog open={discarding && dirty} onClose={() => setDiscarding(false)} maxWidth="xs" fullWidth
       slotProps={{paper:{sx:{borderRadius:'12px'}}}}>
       <DialogTitle>放弃场景修改？</DialogTitle>

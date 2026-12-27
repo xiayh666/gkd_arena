@@ -7,7 +7,7 @@ import type {Definition} from '@/api';
 const state=vi.hoisted(()=>({ready:null as null|(()=>void),fail:null as null|((message:string)=>void),mounts:0}));
 vi.mock('@/robots/RobotDetails',()=>({default:(props:any)=>{state.ready=props.onModelReady;state.fail=props.onModelError;useEffect(()=>{state.mounts++},[]);return <canvas data-testid="prepared-canvas"/>;}}));
 const definition={definition_id:'infantry',version:'1',programs:[],motors:[],imus:[],remotes:[],can_buses:[],serial_ports:[]} as unknown as Definition;
-function Harness(){const [selected,select]=useState<string|null>(null);return <Notifications><RobotWorkspace robots={[definition]} models={[]} selected={selected} onOpen={select} onBack={()=>select(null)} onRefresh={()=>{}} category="component" onCategoryChange={()=>{}} navigation={<nav/>} expanded={!selected} connected busy={false}/><output>{selected||'directory'}</output></Notifications>}
+function Harness(){const [selected,select]=useState<string|null>(null);return <Notifications><RobotWorkspace robots={[definition]} models={[]} selected={selected} onOpen={select} onBack={()=>select(null)} onRefresh={()=>{}} category="component" onCategoryChange={()=>{}} connected busy={false}/><output>{selected||'directory'}</output></Notifications>}
 afterEach(()=>{cleanup();state.ready=null;state.fail=null;state.mounts=0;});
 // 卡片等待实际renderer就绪才进入，详情揭示复用准备中的同一个组件。
 test('waits on card and reuses the mounted renderer on entry',async()=>{
