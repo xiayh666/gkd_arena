@@ -1,4 +1,4 @@
-import {act, cleanup, fireEvent, screen, within} from '../../fixtures/render';
+import {act, cleanup, fireEvent, screen, waitFor, within} from '../../fixtures/render';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {DownloadCenter} from '@/downloads/DownloadCenter';
 import {DownloadGate} from '@/downloads/DownloadGate';
@@ -35,7 +35,7 @@ test('the in-place panel excludes installed and unrelated assets, cancel does no
   render(<DownloadGate urls={[world.url,robot.url,robot.url]} subject="场景预览" onDefer={close}>
     <div>场景已挂载</div>
   </DownloadGate>);
-  const panel=within(await screen.findByRole('dialog'));
+  const panel=within(await screen.findByRole('dialog',{name:'资源中心'}));
   expect(panel.getByText(/本机还缺 1 项/)).toBeVisible();
   expect(panel.queryByText(/机械臂示教/)).toBeNull();
   expect(screen.queryByText('场景已挂载')).toBeNull();
@@ -50,7 +50,7 @@ test('a viewer resumes in the same place only when the requested file is present
   const file=downloads.asset(url)!;
   render(<DownloadGate urls={[url]} subject="设备预览"><div>电机预览已挂载</div></DownloadGate>);
   expect(downloads.enqueue).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'打开下载中心'}));
+  fireEvent.click(screen.getByRole('button',{name:'打开资源中心'}));
   expect(downloads.enqueue).not.toHaveBeenCalled();
   fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button',{name:/^下载 /}));
   expect(downloads.enqueue).toHaveBeenCalledWith([file]);
@@ -69,4 +69,29 @@ test('center search resolves individual motors without showing storage paths',as
   const item=await screen.findByRole('button',{name:/下载 M3508/});
   fireEvent.click(item);
   expect(downloads.enqueue).toHaveBeenCalledWith([downloads.asset('/assets/devices/dji-m3508.glb')]);
+});
+
+test('local filters and a cancelled removal keep the asset available until removal is confirmed',async()=>{
+  const {library, mount} = await setup();
+  const file = library.asset('/assets/devices/dji-m3508.glb')!;
+  storage.add(file.sha256);
+  await run(library.scan);
+  mount(<DownloadCenter/>);
+  fireEvent.change(screen.getByRole('searchbox',{name:'搜索资源'}),{target:{value:'M3508'}});
+  fireEvent.click(screen.getByRole('button',{name:'已下载'}));
+  const selected = () => screen.getByRole('button',{name:/^移除 M3508/});
+  fireEvent.click(selected());
+  const dialog = within(await screen.findByRole('dialog',{name:'移除本机资源？'}));
+  fireEvent.click(dialog.getByRole('button',{name:'取消'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(storage.has(file.sha256)).toBe(true);
+  fireEvent.click(selected());
+  const confirm = within(await screen.findByRole('dialog',{name:'移除本机资源？'}));
+  fireEvent.click(confirm.getByRole('button',{name:'移除'}));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(await screen.findByText('没有符合条件的资源')).toBeVisible();
+  expect(storage.has(file.sha256)).toBe(false);
+  fireEvent.click(screen.getByRole('button',{name:'待下载'}));
+  expect(await screen.findByRole('button',{name:/^下载 M3508/})).toBeVisible();
+  expect(library.enqueue).not.toHaveBeenCalled();
 });

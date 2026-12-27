@@ -1,21 +1,32 @@
 import * as Effect from 'effect/Effect';
 import {expect, test} from 'vitest';
-import {Navigation, missingSelection, navigationLayer, routesFor} from '@/application/navigation';
+import {Navigation, missingSelection, navigationLayer, routesFor, settingsPaths} from '@/application/navigation';
 import {directory} from '@/application/operations';
 import {WorkspaceTransport} from '@/core/http';
 import {catalog, workspace} from '../../fixtures/workspace';
 
-test('menu pages and direct routes have a common grant and landing page', () => {
-  const member = {access:'view' as const, disabled:false, owner:false};
-  expect(routesFor(member)).toMatchObject({workspace:false, users:false, pages:['resources'], home:'/resources'});
-  expect(routesFor({...member, owner:true}).pages).toEqual(['users','resources']);
-  expect(routesFor({...member, access:'download'}).pages).toEqual(['settings','resources']);
-  expect(routesFor({...member, access:'download', owner:true}).pages).toEqual(['users','settings','resources']);
-  expect(routesFor({...member, access:'download', disabled:true}).pages).toEqual([]);
-  expect(routesFor({...member, access:'pending'}).pages).toEqual([]);
-  expect(routesFor({...member, disabled:true, owner:true}).pages).toEqual([]);
-  expect(routesFor({...member, access:'workspace'})).toEqual(routesFor());
-  expect(routesFor().pages).toEqual(['projects','robots','devices','settings','resources']);
+test.each(['view','download','workspace'] as const)('settings access and landing page for %s', access => {
+  const workspace = access === 'workspace';
+  const member = {access, disabled:false, owner:false};
+  const pages = workspace ? ['projects','robots','devices'] : [];
+  expect(routesFor(member)).toMatchObject({
+    admitted:true, workspace, storage:access !== 'view', users:false,
+    pages:[...pages,'settings'], home:workspace ? '/projects' : '/settings/resources',
+  });
+  expect(routesFor({...member, owner:true})).toEqual({
+    ...routesFor(member), users:true, pages:[...pages,'users','settings'],
+  });
+  if (workspace) expect(routesFor(member)).toEqual(routesFor());
+});
+
+test('the three settings destinations have distinct links', () => {
+  expect(settingsPaths).toEqual({storage:'/settings', console:'/settings/console', resources:'/settings/resources'});
+});
+
+test.each(['pending','view','download','workspace'] as const)('no grant for a disabled or pending %s account', access => {
+  const blocked = {admitted:false, workspace:false, storage:false, users:false, pages:[], home:'/login'};
+  expect(routesFor({access, disabled:true, owner:true})).toEqual(blocked);
+  if (access === 'pending') expect(routesFor({access, disabled:false, owner:true})).toEqual(blocked);
 });
 
 test('a deep link waits for the directory and matches robot versions as well as names', async () => {

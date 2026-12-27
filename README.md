@@ -1,10 +1,12 @@
 # GKD Arena
 
+[打开 Arena](https://arena.xiayh.com.cn/) · [用户指南](https://github.com/xiayh666/gkd_arena/wiki) · [第一次运行仿真](https://github.com/xiayh666/gkd_arena/wiki/First-simulation) · [故障排查](https://github.com/xiayh666/gkd_arena/wiki/Troubleshooting)
+
 ## 在线协作
 
 在已部署的 HTTPS 站点打开 `/register` 创建账号，或从 `/login` 登录。新用户默认等待授权。管理员 `xiayh` 可以在「用户管理」中开通浏览资源、下载资源或使用工作空间的权限，也可以收回权限或停用账号。
 
-左下角「下载中心」提供资源库和本机资源。单文件和整包 ZIP 可以保存到下载目录。网页预览模型按账号保存在浏览器中。工作空间权限允许编辑共享项目、机器人和设备。托管与升级见[站点运维](deploy/site/README.md)。
+「设置 → 资源中心」提供资源库和本机资源。单文件和整包 ZIP 可以保存到下载目录。网页预览模型按账号保存在浏览器中。工作空间权限允许编辑共享项目、机器人和设备。托管与升级见[站点运维](deploy/site/README.md)。
 
 资源和工作空间优先用 WebRTC 直连一体机。无法直连时，新版站点通过同域 WSS 传输，继续检查账号权限。悬停在左下角插头上可查看当前路径，点击可重试直连。
 
@@ -12,7 +14,7 @@
 
 [![Arena CI and delivery](https://github.com/xiayh666/gkd_arena/actions/workflows/arena.yml/badge.svg)](https://github.com/xiayh666/gkd_arena/actions/workflows/arena.yml)
 
-GKD Arena 是面向机器人仿真与设备调试的工作空间。前端提供场景、机器人、设备编辑和资源包下载中心，Rust 服务负责项目管理、PostgreSQL 持久化、隔离运行及 Webots 接入。
+GKD Arena 是面向机器人仿真与设备调试的工作空间。前端提供场景、机器人和设备编辑器，以及资源中心，Rust 服务负责项目管理、PostgreSQL 持久化、隔离运行及 Webots 接入。
 
 ## 在项目中运行和调试
 
@@ -44,7 +46,7 @@ npm test -- --maxWorkers=2 --testTimeout=60000
 ## 下载和部署
 
 - [构建产物和版本发布](doc/ci.md) 包含前端应用、Linux 服务、CLI 和资源客户端。
-- [下载中心](deploy/resources/README.md#网页下载中心) 可在工作台统一管理本机资源，也可从场景、机器人、设备等预览中按需打开。浏览器校验文件后跨项目复用。仿真主机安装器单独支持依赖补齐和断点续传。
+- [资源中心](deploy/resources/README.md#网页资源中心) 可在工作台统一管理本机资源，也可从场景、机器人、设备等预览中按需打开。浏览器校验文件后跨项目复用。仿真主机安装器单独支持依赖补齐和断点续传。
 - [一体机资源服务](services/resource-store/README.md) 可以独立部署和升级。内置 Material 资源中心、按部件和型号检索、三维预览、批量下载、版本记录与 OpenAPI 调试。默认端口 8090。
 - [完整仿真部署](deploy/portable/README.md) 适用于已经准备好的私有部署包。公开仓库不包含原生电控、Webots 运行库、业务数据和模型文件，直接克隆后无法仅用 Compose 启动完整仿真。
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,12 @@ import (
 
 func TestStartupUsesOnlyTheCurrentSession(t *testing.T) {
 	g, _ := setup(t)
+	paths := []string{
+		"/settings", "/settings/", "/settings/console", "/settings/console/",
+		"/settings/resources", "/settings/resources/", "/settings/resources?tab=library",
+		"/settings/resources?tab=local", "/settings/resources?target=server",
+		"/resources", "/resources/", "/resources?tab=library", "/resources?tab=local", "/resources?target=server",
+	}
 	for _, tc := range []struct {
 		action, body string
 		authorized   bool
@@ -35,10 +42,15 @@ func TestStartupUsesOnlyTheCurrentSession(t *testing.T) {
 			t.Fatal("entry must not be cached")
 		}
 		html := page.Body.String()
-		for _, path := range []string{"/settings", "/settings/"} {
+		for _, path := range paths {
 			settings := call(t, g, cookie, "GET", path, "", 200)
-			if settings.Body.String() != html || settings.Header().Get("Vary") != "Cookie" {
-				t.Fatal("settings must use the same authorized entry as the workspace")
+			if settings.Body.String() != html || settings.Header().Get("Vary") != "Cookie" ||
+				!strings.Contains(settings.Header().Get("Cache-Control"), "no-store") {
+				t.Fatalf("%s must use the same uncached session entry as the workspace", path)
+			}
+			head := call(t, g, cookie, "HEAD", path, "", 200)
+			if head.Body.Len() != 0 || head.Header().Get("Vary") != "Cookie" {
+				t.Fatalf("unexpected HEAD response for %s", path)
 			}
 		}
 		if !strings.Contains(html, ">"+strings.TrimSpace(info)+"</script>") || strings.Contains(html, cookie.Value) {
@@ -50,8 +62,10 @@ func TestStartupUsesOnlyTheCurrentSession(t *testing.T) {
 		call(t, g, cookie, "POST", "/api/account/logout", "{}", 204)
 		for _, m := range []*http.Cookie{nil, cookie} {
 			page := call(t, g, m, "GET", "/", "", 200)
-			if call(t, g, m, "GET", "/settings", "", 200).Body.String() != page.Body.String() {
-				t.Fatal("settings must use the signed-out entry after logout")
+			for _, path := range paths {
+				if call(t, g, m, "GET", path, "", 200).Body.String() != page.Body.String() {
+					t.Fatalf("%s must use the signed-out entry after logout", path)
+				}
 			}
 			_, next, _ := strings.Cut(page.Body.String(), `id="arena-session">`)
 			raw, _, _ := strings.Cut(next, "</script>")
@@ -61,4 +75,26 @@ func TestStartupUsesOnlyTheCurrentSession(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestResourceEntryFollowsCurrentGrants(t *testing.T) {
+	g, _ := setup(t)
+	admin := signin(t, g, "login", adminBody)
+	user := signin(t, g, "register", signup)
+	for revision, access := range []string{"view", "download", "workspace", "view", "pending"} {
+		body := fmt.Sprintf(`{"access":%q,"disabled":false,"revision":%d}`, access, revision+1)
+		call(t, g, admin, "PATCH", "/api/account/members/2", body, 204)
+		for _, path := range []string{"/resources?tab=local", "/settings/resources?tab=local"} {
+			html := call(t, g, user, "GET", path, "", 200).Body.String()
+			if strings.Contains(html, "<!--arena-preload:") != (access == "pending") ||
+				strings.Contains(html, "\"index\":") != (access == "download" || access == "workspace") {
+				t.Fatalf("unexpected preload or file index on %s with %s access", path, access)
+			}
+		}
+	}
+	// The shell grants no file access and only known section paths are pages.
+	for _, path := range []string{"/settings/other", "/settings/resources/private", "/settings/console/log", "/resources/private"} {
+		call(t, g, admin, "GET", path, "", 404)
+	}
+	call(t, g, admin, "POST", "/settings/resources", "", 404)
 }

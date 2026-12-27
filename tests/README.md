@@ -65,3 +65,9 @@ tests/private 保留与实测姿态和原始场地 STL 对照的两项检查。�
 crates/arena-robot-runtime/src/visual_batches/tests.rs 中两项完整网格比对带有 ignore 标记，需要另行安装旧版 Heavy 或 Infantry 的网格。装好对应资源后，可用 cargo test --locked -p arena-robot-runtime --lib visual_batches -- --ignored 运行。arena-runtime 的 installed_model_snapshots 还需要完整的前端模型资源。arena-webots 的编译依赖 Webots SDK，未纳入无 SDK 的作业。
 
 自动检查通过不能证明真实控制器已上电或机构已运动。
+
+## 设置与资源中心
+
+- frontend/tests/unit/application/navigation.test.ts 和 settingsSearch.test.ts 覆盖权限、默认路径、搜索目标和资源标签。
+- frontend/tests/components/settings 覆盖持久存储、键盘搜索与日志级别。frontend/tests/components/downloads 覆盖按需下载、移除确认、标签切换和主机安装器。
+- frontend/tests/integration/App.test.tsx 与 Accounts.test.tsx 覆盖新旧路径、主导航焦点、清单等待和账号角色。services/arena-accounts/startup_test.go 校验入口和会话权限。

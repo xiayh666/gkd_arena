@@ -28,7 +28,7 @@
 
 账号服务通过 Sessions.authorized 同时约束工作区的取得和使用。退出操作由站点持有，因此可以等待发起退出的工作区完成清理。切换身份或撤权时先撤销访问、释放监听和在途操作，再关闭资源通道并请求新文档。即使页面跳转受阻，旧工作区也已停止。
 
-application/workspace.ts 导出的 Platform 描述公共能力，WorkspaceServices 描述授权后增加的能力，Services 是二者的并集。桌面模式的 desktopLayer 额外启动本机库存读取。独立示教台使用 workspaceLayer，跳过库存扫描。访问下载中心或账号管理页无需启动工作台。
+application/workspace.ts 导出的 Platform 描述公共能力，WorkspaceServices 描述授权后增加的能力，Services 是二者的并集。桌面模式的 desktopLayer 额外启动本机库存读取。独立示教台使用 workspaceLayer，跳过库存扫描。访问资源中心或账号管理页无需启动工作台。
 
 ## 新业务如何接入
 

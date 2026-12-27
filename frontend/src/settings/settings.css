@@ -1,0 +1,179 @@
+.preferences {
+  container: settings / inline-size;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  background: #f8f9fc;
+  font-size: 14px;
+  color: #242328;
+}
+.preferences-header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  height: 72px;
+  padding: 0 28px;
+  background: #fff;
+  border-bottom: 1px solid #e9e8ed;
+}
+.preferences-header > h1 { width: 232px; }
+.preferences-search {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: min(100%, 660px);
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px 0 20px;
+  border-radius: 24px;
+  background: #f1f2f7;
+  color: #555660;
+  transition: background-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+.preferences-search:focus-within {
+  background: #fff;
+  box-shadow: 0 1px 5px #27213a25, 0 0 0 1px #c4bbdf;
+}
+.preferences-search .MuiInputBase-root { min-width: 0; font-size: 15px; }
+.preferences-search input::placeholder { color: #585763; opacity: 1; }
+.preferences-search input::-webkit-search-cancel-button { display: none; }
+.preferences-nav {
+  grid-row: 2 / 4;
+  width: 260px;
+  padding: 28px 14px;
+  overflow-y: auto;
+  background: #fff;
+  border-right: 1px solid #e9e8ed;
+}
+.preferences-nav .MuiListItemButton-root {
+  min-height: 46px;
+  gap: 16px;
+  margin-bottom: 4px;
+  padding: 8px 18px;
+  border-radius: 24px;
+  color: #45464f;
+  font-weight: 500;
+  line-height: 22px;
+}
+.preferences-nav .MuiListItemButton-root.Mui-selected { color: #46357b; background: #ebe6fc; }
+.preferences-nav .MuiListItemButton-root.Mui-selected:hover { background: #e2dbf7; }
+.preferences-nav .compact-name { display: none; }
+.preferences-main {
+  grid-row: 2 / 4;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 32px 36px 60px;
+  scrollbar-gutter: stable;
+  outline: none;
+}
+.preferences-inner {
+  max-width: 740px;
+  margin: 0 auto;
+}
+.preferences-inner[data-section="resources"] { max-width: 1024px; }
+.preferences-inner h2 { font-size: 20px; font-weight: 500; line-height: 32px; }
+.preferences-heading,
+.preferences-inner > h2,
+.preferences-inner > section > h2:not(.MuiTypography-root) { margin: 0 0 16px; }
+.preferences-heading { display: flex; justify-content: space-between; align-items: center; }
+.preferences-heading h2 { margin: 0; }
+.preferences-inner h3 {
+  margin: 28px 0 12px 2px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #51525d;
+}
+.preferences-group {
+  background: #fff;
+  border: 1px solid #e8e9ed;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.preferences-group > * + * { border-top: 1px solid #eceef1; }
+.preferences-row, .preferences-group .preferences-link {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 19px 22px;
+  line-height: 22px;
+  width: 100%;
+  text-align: left;
+}
+.preferences-row { flex-wrap: wrap; }
+.preferences-row .MuiButton-root { font-size: 13px; border-radius: 20px; padding: 6px 16px; }
+.preferences-row .MuiInputBase-root { min-width: 144px; font-size: 14px; border-radius: 8px; }
+.preferences-label { flex: 1 1 252px; min-width: 0; }
+.preferences-label p { font-size: 13px; line-height: 20px; margin: 5px 0 0; color: #60616c; }
+.preferences-label p[role="status"] { color: #8d4d00; }
+.preferences-status, .preferences-usage { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.preferences-status span, .preferences-usage span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #686875;
+  font-size: 13px;
+}
+.preferences-status span[data-granted="true"] { color: #137442; }
+.preferences-usage { justify-content: space-between; }
+.preferences-usage span { font-variant-numeric: tabular-nums; }
+.preferences-label .MuiLinearProgress-root { border-radius: 6px; height: 6px; margin: 14px 0 9px; background: #eeebf7; }
+.preferences-group .preferences-link { padding-block: 16px; }
+.preferences-group .preferences-link span:first-of-type { flex: 1; }
+.preferences-group .preferences-link:hover { background: #f6f6fa; }
+.preferences-group .preferences-link svg { color: #62636b; }
+.preferences .MuiButtonBase-root.Mui-focusVisible { outline: 2px solid #6750a4; outline-offset: -3px; }
+.preferences-empty {
+  padding: 72px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  color: #656570;
+}
+@container settings (max-width: 970px) {
+  .preferences-nav { width: 212px; padding-inline: 10px; }
+  .preferences-header > h1 { width: 188px; }
+  .preferences-main { padding: 24px 22px 40px; scrollbar-gutter: auto; }
+}
+@container settings (max-width: 740px) {
+  .preferences-header { height: 62px; gap: 18px; padding: 0 18px; }
+  .preferences-header > h1 { width: auto; font-size: 20px; }
+  .preferences-search { height: 40px; padding-inline: 14px 8px; gap: 8px; }
+  .preferences-nav {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: 8px 10px;
+    gap: 4px;
+    border-right: 0;
+    border-bottom: 1px solid #e9e8ed;
+  }
+  .preferences-nav .MuiListItemButton-root {
+    min-height: 40px;
+    padding: 6px;
+    gap: 7px;
+    flex: 1 1 0;
+    justify-content: center;
+    margin: 0;
+  }
+  .preferences-main { grid-row: 3; grid-column: 1 / -1; min-height: 0; padding: 20px 14px 36px; }
+  .preferences-inner > h2, .preferences-heading { margin-bottom: 12px; }
+  .preferences-row, .preferences-group .preferences-link { padding: 16px; gap: 12px; }
+}
+@container settings (max-width: 410px) {
+  .preferences-header { gap: 10px; padding: 0 12px; }
+  .preferences-header > h1 { font-size: 18px; }
+  .preferences-nav .MuiListItemButton-root { font-size: 13px; gap: 5px; padding-inline: 3px; }
+  .preferences-nav .MuiListItemButton-root > span:first-of-type { display: none; }
+  .preferences-nav .compact-name { display: inline; }
+  .preferences-main { padding-inline: 10px; }
+}
+.preferences-group > .preferences-link + .preferences-link,
+.preferences-group > .preferences-row + .preferences-link { border-top: 1px solid #eceef1; }
+.preferences-link small { display: block; color: #656570; font-size: 12px; }
+.preferences-row:focus-visible { outline: 2px solid #6750a4; outline-offset: -3px; border-radius: 10px; }

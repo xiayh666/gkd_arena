@@ -5,7 +5,7 @@ import {useAccount} from './accounts/account';
 import {Members} from './accounts/Members';
 import {LaunchProgress} from './accounts/LaunchProgress';
 import NavigationPrompt from './ui/NavigationPrompt';
-import {missingSelection, routesFor, sections, type Page, type Section} from './application/navigation';
+import {missingSelection, routesFor, sections, settingsPaths, type Section, type SettingsSection} from './application/navigation';
 import {createContext, lazy, Suspense, useContext, type ReactNode} from "react";
 import {browserWorker} from "./simulation/engine";
 const ObstacleExperiment=lazy(()=>import("./navigation/ObstacleExperiment"));
@@ -21,7 +21,6 @@ import {
   Routes,
   Route,
   Navigate,
-  useNavigate,
   useParams,
   useLocation,
 } from "react-router-dom";
@@ -72,25 +71,32 @@ function CatalogNotice() {
 function AppRoutes() {
   const loading = useContext(WorkspaceLoading);
   const account=useAccount();
-  const {workspace, users, home, pages} = routesFor(account?.user);
-  const pending=(page:Page)=>loading&&<DirectoryPage page={page} loading={loading}/>;
+  const {admitted, workspace, storage, users, home} = routesFor(account?.user);
+  const {pathname, search, hash} = useLocation();
+  const navigate = useWorkspaceRoute();
+  if (!admitted) return pathname === home ? null : <Navigate to={home} replace/>;
+  const pending = loading && <Box component="main" sx={{minWidth:0}}>{loading}</Box>;
+  const settings = (section:SettingsSection) => <SettingsPage section={section} workspace={workspace}
+    storage={storage} navigate={navigate} resources={loading || <ResourceCenter/>}/>;
   return (
       <Notifications>
         <CatalogNotice/>
         <NavigationPrompt/>
         <PeerDownloads>
         <Routes>
-          {workspace&&<Route path="/experiments/obstacles" element={pending("projects")||<Suspense fallback={<LaunchProgress done={5} label="正在加载避障实验"/>}><ObstacleExperiment/></Suspense>} />}
+          {workspace&&<Route path="/experiments/obstacles" element={pending||<Suspense fallback={<LaunchProgress done={5} label="正在加载避障实验"/>}><ObstacleExperiment/></Suspense>} />}
           {['/','/login','/register','/index.html'].map(path=><Route key={path} path={path} element={<Navigate to={home} replace/>}/>)}
           <Route element={<WorkspaceShell/>}>
-            {users&&<Route path="/users" element={<DirectoryPage page="users"/>}/>}
-            {pages.includes('settings')&&<Route path="/settings" element={<DirectoryPage page="settings"/>}/>}
-            <Route path="/resources" element={pending("resources")||<DirectoryPage page="resources"/>}/>
+            {users&&<Route path="/users" element={<Members/>}/>}
+            <Route path={settingsPaths.storage} element={storage ? settings('storage') : <Navigate to={home} replace/>}/>
+            <Route path={settingsPaths.console} element={workspace ? settings('console') : <Navigate to={home} replace/>}/>
+            <Route path={settingsPaths.resources} element={settings('resources')}/>
+            <Route path="/resources" element={<Navigate replace to={{pathname:settingsPaths.resources, search, hash}}/>}/>
             {workspace&&sections.map(section => (
               <Route
                 key={section}
                 path={"/" + section + "/:item?"}
-                element={pending(section)||<Workbench />}
+                element={pending||<Workbench />}
               />
             ))}
           </Route>
@@ -104,18 +110,10 @@ function AppRoutes() {
             }
           />
         </Routes>
-        <StoragePrompt/>
+        {storage && <StoragePrompt/>}
         </PeerDownloads>
       </Notifications>
   );
-}
-function DirectoryPage({page,loading}:{page:Page;loading?:ReactNode}) {
-  const account=useAccount();
-  const navigate=useNavigate();
-  if(loading)return <Box component="main" sx={{minWidth:0}}>{loading}</Box>;
-  if(page==='settings')return <SettingsPage workspace={routesFor(account?.user).workspace}
-    openResources={()=>navigate('/resources?tab=local')}/>;
-  return page==='users'?<Members/>:<ResourceCenter/>;
 }
 function Workbench() {
   const changeRoute = useWorkspaceRoute();
@@ -193,7 +191,7 @@ function Workbench() {
       onCategoryChange={setRobotCategory} onRefresh={refresh}
       connected={connected} busy={busy}/>;
   if (page === "devices")
-    return <Suspense fallback={<DirectoryPage page="devices" loading={<LaunchProgress embedded done={5} label="正在加载设备面板"/>}/>}><DeviceWorkspace models={models} selected={selected} onSelect={setSelected}
+    return <Suspense fallback={<Box component="main" sx={{minWidth:0}}><LaunchProgress embedded done={5} label="正在加载设备面板"/></Box>}><DeviceWorkspace models={models} selected={selected} onSelect={setSelected}
       connected={connected}/></Suspense>;
   return (
     <Box className="app-shell">

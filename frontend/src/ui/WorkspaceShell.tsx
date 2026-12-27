@@ -1,11 +1,11 @@
-import {useEffect, useState} from 'react';
+import {useEffect, useLayoutEffect, useState} from 'react';
 import {flushSync} from 'react-dom';
 import {Outlet, useLocation, useNavigate} from 'react-router-dom';
 import {Badge, Box, Drawer, IconButton, List, ListItemButton, Tooltip, Typography, useMediaQuery} from '@mui/material';
-import {Bot, Cpu, FolderOpen, Menu as NavigationMenu, PackageOpen, Settings, Users} from 'lucide-react';
+import {Bot, Cpu, FolderOpen, Menu as NavigationMenu, Settings, Users} from 'lucide-react';
 import {AccountMenu} from '../accounts/AccountMenu';
 import {useAccount} from '../accounts/account';
-import {routesFor, sections, type Page} from '../application/navigation';
+import {routesFor, sections, settingsPaths, type Page} from '../application/navigation';
 import {PeerStatus} from '../downloads/PeerTransfer';
 import {robotRouteMotion} from '../navigation/route-motion';
 import {useServices} from './Application';
@@ -16,7 +16,6 @@ export const navigation = [
   { id: "devices" as const, label: "设备", Icon: Cpu },
   { id: "users" as const, label: "用户管理", Icon: Users },
   { id: "settings" as const, label: "设置", Icon: Settings },
-  { id: "resources" as const, label: "下载中心", Icon: PackageOpen },
 ];
 
 // Only the outlet changes on navigation. The drawer, focus and Material
@@ -24,20 +23,20 @@ export const navigation = [
 export function WorkspaceShell() {
   const account = useAccount();
   const {workspace, pages} = routesFor(account?.user);
-  const [section, item] = useLocation().pathname.split('/').slice(1);
+  const [section, item] = useLocation().pathname.toLowerCase().split('/').slice(1);
   const page = pages.find(id => id === section);
-  const focused = !!item && sections.some(id => id === page);
+  const layout = page === 'settings' ? 'settings' : item && sections.some(id => id === page) ? 'detail' : 'directory';
   const changeRoute = useWorkspaceRoute();
   const [override, setOverride] = useState<boolean>();
   const narrow = useMediaQuery('(max-width:899px)');
   const [mobileOpen, setMobileOpen] = useState(false);
-  const expanded = !narrow && (override ?? (workspace && !focused));
+  const expanded = !narrow && (override ?? (workspace && layout === 'directory'));
   const width = expanded ? 240 : narrow ? 64 : 80;
-  useEffect(() => setOverride(undefined), [focused]);
+  useLayoutEffect(() => setOverride(undefined), [layout]);
   useEffect(() => { if (!narrow) setMobileOpen(false); }, [narrow]);
   const open = (target:Page) => {
     setMobileOpen(false);
-    changeRoute('/' + target);
+    changeRoute(target === 'settings' ? (workspace ? settingsPaths.storage : settingsPaths.resources) : '/' + target);
   };
   const paper = {boxSizing:'border-box', bgcolor:'#f7f2fa', border:0, overflowX:'hidden'};
   const resize = 'width var(--motion-layout) var(--motion-standard)';
@@ -141,7 +140,7 @@ function WorkspaceNavigation({page, expanded, narrow, onToggle, onNavigate}: {
               onClick={() => onNavigate(id)}
               sx={{
                 flex: "0 0 auto",
-                mt: id === "settings" || (id === "resources" && !access.pages.includes('settings')) ? "auto" : 0,
+                mt: id === "settings" ? "auto" : 0,
                 minHeight: expanded ? 56 : 72,
                 transition:"min-height var(--motion-layout) var(--motion-standard), border-radius var(--motion-layout) var(--motion-standard), background-color var(--motion-fast) var(--motion-standard)",
                 borderRadius: expanded ? "28px" : "16px",
