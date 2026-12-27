@@ -50,7 +50,7 @@ function fixture() {
         scene:{id:input.document.id, phase:'running', competition_enabled:false, physics_running:true, robots:[]},
         close() { if (!closed) worker.terminate(); closed = true; },
         response:vi.fn(), check:vi.fn(), togglePause:vi.fn(), subscribe:vi.fn(),
-        motorFaults:[], motorFault:vi.fn(),
+        logs:[], motorFaults:[], motorFault:vi.fn(),
         program:(path, signal) => {
           calls.push(signal!);
           if (path === 'invalid') return Promise.reject(Error('invalid operation'));

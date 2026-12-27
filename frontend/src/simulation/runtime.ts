@@ -11,6 +11,7 @@ export type SimResponse = (path:string, init?:RequestInit) => Promise<Response>;
 export type BodyPose = {id:string; base:number[]; head?:number[]; q?:number[]; enabled?:boolean; program?:boolean;
   initializing?:boolean; navigation?:string;navigationError?:string|null; links?:{name:string;rest:number[];pose:number[]}[]};
 export type SimulationFrame = {ms:number; paused:boolean; contacts:number; poses:BodyPose[]};
+export type ControlLog = {id:number; robot:string; stream:'stdout'|'stderr'|'warning'; text:string};
 export type LiveView = {subscribe:(fn:(frame:SimulationFrame)=>void)=>()=>void};
 type Phase = 'starting'|'running'|'stopped'|'failed';
 type Listener = (frame:SimulationFrame) => void;
@@ -84,6 +85,9 @@ export class BrowserSimulation implements LiveView {
   private readonly worker:Worker;
   private readonly listeners = new Set<Listener>();
   private readonly pending = new Map<number,Pending>();
+  private logSequence = 0;
+  private publishedLog = 0;
+  readonly logs: ControlLog[] = [];
   private seq = 0;
   private phase:Phase = 'starting';
   private lastFrame?:SimulationFrame;
@@ -107,6 +111,13 @@ export class BrowserSimulation implements LiveView {
     this.worker.onmessageerror = ()=>this.fail('浏览器无法读取仿真数据。');
     this.worker.onmessage = ({data})=>{
       if (this.closed) return;
+      if (data.type==='control-log') {
+        if (!['stdout','stderr','warning'].includes(data.stream) || typeof data.text !== 'string' ||
+            !this.input.document.robots.some(robot => robot.id === data.robot)) return;
+        this.logs.push({id:++this.logSequence, robot:data.robot, stream:data.stream, text:data.text.slice(0,4096)});
+        if (this.logs.length > 500) this.logs.shift();
+        return;
+      }
       if (data.type==='error') return this.fail(data.error);
       if (data.type==='prepared') {
         this.lastUpdate = performance.now();
@@ -130,7 +141,8 @@ export class BrowserSimulation implements LiveView {
       } else if (data.type==='frame') {
         this.lastUpdate = performance.now();
         this.lastFrame = data;
-        let changed = this.phase==='starting';
+        let changed = this.phase==='starting' || this.publishedLog !== this.logSequence;
+        this.publishedLog = this.logSequence;
         for (const p of data.poses as BodyPose[]) if (p.program!==undefined) {
           const program = this.programs.get(p.id);
           if (!program || program.running!==p.program || program.navigation!==p.navigation ||

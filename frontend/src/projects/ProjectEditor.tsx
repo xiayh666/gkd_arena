@@ -17,6 +17,7 @@ import PropertySection from "../ui/PropertySection";
 import InspectorField from "../ui/InspectorField";
 import GroundFrictionField from "../scene/GroundFrictionField";
 import {PropertyRow,PropertyRows} from "../ui/PropertyRows";
+import SceneConsole from '../scene/SceneConsole';
 import SceneStatusBar from "../scene/SceneStatusBar";
 import SceneSelector from "../scene/SceneSelector";
 import NavigationView from "../navigation/NavigationView";
@@ -664,16 +665,8 @@ export default function ProjectEditor({
               devices:<ObjectPanelFrame {...context} panel="devices">
                 {robot&&<SceneDevices target={robot} motor={motor} focusRequest={focusRequest} focusMotor={focusMotor} faults={faults}/>}
               </ObjectPanelFrame>,
-              console:<Stack spacing={1} sx={{alignItems:"flex-start"}}>
-                {browser && <Typography variant="body2" color={simulation.session?.error?'error':'text.secondary'}>
-                  {simulation.session?.error || 'MuJoCo 在当前标签页运行。切到后台会暂停并释放操控，返回后需要重新解锁。'}
-                </Typography>}
-                {simulation.session?.error ? null : !online ? <Typography variant="body2">连接已断开，无法获取运行故障。</Typography> :
-                  issues.length ? issues.map(({key,name,details}) =>
-                    <Typography key={key} color="error" variant="body2" sx={{overflowWrap:'anywhere'}}>
-                      {name} · {details.join('、')}
-                    </Typography>) : <Typography variant="body2">暂无运行故障</Typography>}
-              </Stack>,
+              console:<SceneConsole logs={simulation.session?.logs} error={simulation.session?.error}
+                issues={issues} offline={!browser && !online}/>,
             };
             return (
               <Box className={"dock-content dock-content-" + node.getId()}>

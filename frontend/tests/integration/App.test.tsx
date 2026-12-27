@@ -147,9 +147,9 @@ test("navigation, live robot status and scene operation", async () => {
     screen.getByRole("button", { name: "robot-a 的 control 程序 重启" }),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("tab", { name: "控制台" }));
-  expect(screen.getByText("暂无运行故障")).toBeVisible();
+  expect(screen.getByText("空空如也~")).toBeVisible();
   fireEvent.click(screen.getByRole("tab", { name: "场景视图" }));
-  expect(screen.getByText("暂无运行故障")).not.toBeVisible();
+  expect(screen.getByText("空空如也~")).not.toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "启动场景" }));
   await screen.findByText("启动场景：完成");
   expect(fetch).toHaveBeenCalledWith(
