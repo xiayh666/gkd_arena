@@ -156,12 +156,12 @@ test('startup uses the existing ready channel without waiting for an optional ne
   expect(ready.send).toHaveBeenCalledWith('ok');
   expect(client.route()).toEqual({transport:'webrtc'});
   hint('wg0');
-  expect(routeLabels(client.route()!).status).toBe('已直连一体机 · WebRTC');
+  expect(routeLabels(client.route()!).status).toBe('已直连服务器 · WebRTC');
   const changed = vi.fn();
   const unsubscribe = client.subscribeRoute(changed);
   hint('tailscale');
   expect(client.route()).toEqual({transport:'webrtc', network:'tailscale'});
-  expect(routeLabels(client.route()!).status).toBe('已连接一体机 · Tailscale');
+  expect(routeLabels(client.route()!).status).toBe('已连接服务器 · Tailscale');
   expect(changed).toHaveBeenCalledOnce();
   expect(stages).toEqual([3, 4, 5]);
   unsubscribe();
@@ -201,7 +201,7 @@ test('LAN hints survive a missing ICE API but cannot follow a fallback or a repl
   expect(observed).toEqual(['网站转发']);
   expect(client.route()).toEqual({transport:'webrtc', network:'lan'});
   stale({data:'tailscale'});
-  expect(routeLabels(client.route()!).status).toBe('已连接一体机 · 局域网直连');
+  expect(routeLabels(client.route()!).status).toBe('已连接服务器 · 局域网直连');
   client.close();
 });
 

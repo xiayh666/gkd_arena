@@ -73,7 +73,7 @@ sudo ./install.sh --user robot --tailscale
 4. 在「机器人」打开目标机器人，进入「组件」，在模块树中选择「车载 NUC」。选择已添加的设备，或直接新增。绑定以机器人定义和版本为准，各项目可复用。
 5. 在项目「调试 → 车载 NUC」打开 SSH 终端或快捷指令。选择目标并点「连接 SSH」。若 WSS 正常但登录失败，检查允许的普通用户、回环 SSH 服务、主机公钥和登录凭据。登录后可按需打开终端。电机监测和 CAN 监视选择 NUC 数据来源后可共享连接。右键标签关闭。
 
-浏览器通过 WSS 直接连接 NUC，登录信息不会发往 Arena 工作空间或一体机。交互终端拥有该 SSH 账户本身的命令权限。监测工具仅通过登录后的 `candump -L` 读取帧。快捷指令只接受 `/etc/arena-agent/config.json` 中定义的 ID，默认提供系统负载、磁盘、内存和 CAN 接口查询。调试工具见 doc/vehicle-debug/README.md。
+浏览器通过 WSS 直接连接 NUC，登录信息不会发往 Arena 工作空间服务器。交互终端拥有该 SSH 账户本身的命令权限。监测工具仅通过登录后的 `candump -L` 读取帧。快捷指令只接受 `/etc/arena-agent/config.json` 中定义的 ID，默认提供系统负载、磁盘、内存和 CAN 接口查询。调试工具见 doc/vehicle-debug/README.md。
 
 ## 从网页更新
 

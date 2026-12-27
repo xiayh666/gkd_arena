@@ -1,0 +1,8 @@
+{
+  "fallback_nm": 1,
+  "products": [
+    {"model":"DM_J4310", "product_key":"dm-j4310", "shaft_peak_nm":7},
+    {"model":"DM_J4340", "product_key":"dm-j4340", "shaft_peak_nm":27},
+    {"model":"DM_J8009P", "product_key":"dm-j8009p", "shaft_peak_nm":40}
+  ]
+}

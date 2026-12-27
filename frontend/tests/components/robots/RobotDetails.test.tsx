@@ -1,12 +1,65 @@
 import {afterEach,expect,test,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,within} from '../../fixtures/render';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '../../fixtures/render';
 import {useState} from 'react';
 vi.mock('@/robots/RobotModel',()=>({default:()=> <div>模型</div>}));
 import RobotDetails,{robotModules} from '@/robots/RobotDetails';
-import type {Definition} from '@/api';
+import type {Definition, RobotVariant} from '@/api';
+import builtins from '../../../../crates/arena-devices/src/models.json';
 const definition:Definition={instance_id:'a',definition_id:'robot',version:'1',can_buses:['can0','can1'],serial_ports:['tty0'],motors:[{name:'yaw',bus:'can0',model:'motor',id:1,joint:'yaw'}],imus:[{name:'imu',serial_port:'tty0'}],remotes:[],programs:[{id:'control',depends_on:['driver'],critical:true},{id:'driver',depends_on:[],critical:true}]};
 function Harness(){const [category,setCategory]=useState('component');return <><button onClick={()=>setCategory('program')}>程序分类</button><RobotDetails definition={definition} category={category} onCategoryChange={setCategory}/></>}
-afterEach(cleanup);
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
+
+test('the base drive is read-only. A copied assembly can override and restore one motor without changing its feedback', async () => {
+ const model=builtins.find(m=>m.name==='DM_J4310')!;
+ const robot:Definition={...definition,definition_id:'damiao-test',motors:[
+  {...definition.motors[0],model:model.name,drive:{control_mode:'mit'},feedback:{master_id:17,velocity_range_rad_s:45}},
+ ]};
+ const base:RobotVariant={id:'default',revision:'base',visual:null,prototype:'base.proto',
+  spec:{name:'默认装配',colors:{},motors:{yaw:model.name}}};
+ let custom={...base,id:'tuned',revision:'r1',spec:{...base.spec,name:'调试装配'}};
+ const writes:RobotVariant['spec'][]=[];
+ vi.spyOn(globalThis,'fetch').mockImplementation(async (url,options)=>{
+  if(options?.method==='PUT'){
+   const body=JSON.parse(String(options.body));
+   writes.push(body.spec);
+   custom={...custom,spec:body.spec,revision:'r'+(writes.length+1)};
+   return Response.json(custom);
+  }
+  if(String(url).endsWith('/variants'))return Response.json([base,custom]);
+  return Response.json([]);
+ });
+ render(<RobotDetails definition={robot} deviceModels={[model]}/>);
+ const selector=screen.getByLabelText('PROTO');
+ await waitFor(()=>expect(selector).toBeEnabled());
+ fireEvent.click(screen.getByRole('treeitem',{name:'电机 yaw'}));
+ const mode=()=>screen.getByRole('combobox',{name:'指令模式'});
+ expect(mode()).toHaveTextContent('MIT');
+ expect(mode()).toHaveAttribute('aria-disabled','true');
+ expect(screen.getByText(/默认装配只读/)).toBeVisible();
+ expect(screen.getByText('协议量程')).toBeVisible();
+ expect(screen.getByText(/实际输出受电机机械性能限制/)).toBeVisible();
+ expect(screen.getByText('±45 rad/s')).toBeVisible();
+ expect(screen.queryByText('velocity')).toBeNull();
+ fireEvent.click(selector);
+ fireEvent.click(await screen.findByRole('button',{name:'调试装配'}));
+ fireEvent.keyDown(screen.getByRole('dialog',{name:'PROTO 管理'}),{key:'Escape'});
+ await waitFor(()=>expect(screen.queryByRole('dialog',{name:'PROTO 管理'})).toBeNull());
+ fireEvent.mouseDown(mode());
+ fireEvent.click(await screen.findByRole('option',{name:'位置速度'}));
+ fireEvent.click(await screen.findByRole('button',{name:/仿真伺服参数/}));
+ const integral=await screen.findByLabelText(/位置环 Ki/);
+ fireEvent.change(integral,{target:{value:'-1'}});
+ expect(screen.getByText('待修正')).toBeVisible();
+ fireEvent.change(integral,{target:{value:'0'}});
+ await waitFor(()=>expect(writes.at(-1)?.motor_drives).toEqual({
+  yaw:{control_mode:'position_velocity',servo:{position_ki:0}},
+ }),{timeout:3000});
+ fireEvent.click(screen.getByRole('button',{name:'恢复装配设置'}));
+ expect(mode()).toHaveTextContent('MIT');
+ await waitFor(()=>expect(writes.at(-1)?.motor_drives).toBeUndefined(),{timeout:3000});
+ expect(screen.getByText('±45 rad/s')).toBeVisible();
+ expect(robot.motors[0].drive).toEqual({control_mode:'mit'});
+});
 // 跨分类跳转必须保留目标选择，接口返回只显示实际连接组件。
 test('follows motor bus and serial connections across categories',()=>{
  render(<Harness/>);

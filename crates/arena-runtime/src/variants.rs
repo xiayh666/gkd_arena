@@ -8,6 +8,7 @@ use std::io::{Read, Write};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -80,6 +81,10 @@ pub struct Spec {
     pub name: String,
     pub colors: BTreeMap<String, String>,
     pub motors: BTreeMap<String, String>,
+    /// Base motor identifiers are stable across display-name and interface changes.
+    /// Omit an empty map to preserve the content hash of pre-drive snapshots.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub motor_drives: BTreeMap<String, arena_devices::DriveSettings>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -123,6 +128,12 @@ fn preview(proto: &Path) -> Result<Option<Value>> {
         Ok(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
+    }
+}
+
+pub(crate) fn remove_geometry_revision(visual: &mut Value) {
+    if let Some(object) = visual.as_object_mut() {
+        object.remove("geometry_revision");
     }
 }
 fn asset_path(url: &str) -> Result<PathBuf> {
@@ -207,6 +218,7 @@ pub fn base_variant(proto: &Path, definition: &RobotDefinition) -> Result<Varian
     let mut manifest = preview(proto)?;
     if let Some(manifest) = &mut manifest {
         manifest["visual"] = crate::model_preview::visual(proto)?.context("missing visual")?;
+        remove_geometry_revision(&mut manifest["visual"]);
         let gltf = glb_json(&asset_path(
             manifest["visual"]["url"].as_str().context("missing GLB")?,
         )?)?;
@@ -254,6 +266,7 @@ pub fn base_variant(proto: &Path, definition: &RobotDefinition) -> Result<Varian
         name: "默认配置".into(),
         colors,
         motors,
+        motor_drives: BTreeMap::new(),
         parts: BTreeMap::new(),
         mesh_colors,
         entries: BTreeMap::new(),
@@ -273,9 +286,309 @@ pub fn base_variant(proto: &Path, definition: &RobotDefinition) -> Result<Varian
     };
     Ok(default)
 }
+
+/// The registration tool binds the source preview to hardware and authoring
+/// metadata. Its revision includes the original motor order and the versioned
+/// registration salt. Keep these bytes stable for already published robots.
+pub fn registered_variant(
+    proto: &Path,
+    definition: &RobotDefinition,
+    mut variant: Variant,
+) -> Result<Variant> {
+    let manifest = preview(proto)?.context("missing registration preview")?;
+    let hardware = definition.hardware.as_ref();
+    if let Some(names) = manifest.get("component_names") {
+        variant.spec.component_names = serde_json::from_value(names.clone())?;
+        variant.spec.component_names.retain(|key, _| {
+            hardware
+                .into_iter()
+                .flat_map(|h| &h.devices.motors)
+                .any(|m| key == &format!("motor:{}", m.name))
+        });
+    }
+    // Imported previews can bind each motor directly to its own mesh part.
+    for motor in hardware.into_iter().flat_map(|h| &h.devices.motors) {
+        let part = match motor.joint.as_str() {
+            "gimbal_yaw" => "yaw",
+            "gimbal_pitch" => "pitch",
+            joint => joint,
+        };
+        if let Some(meshes) = variant.visual.as_ref().and_then(|v| {
+            v["joint_meshes"]
+                .get(&motor.joint)
+                .or_else(|| v["part_meshes"].get(part))
+        }) {
+            variant.spec.parts.insert(
+                format!("motor:{}", motor.name),
+                serde_json::from_value(meshes.clone())?,
+            );
+        }
+    }
+    // Remote transmissions can bind the fixed input motor and driven link.
+    if let Some(parts) = manifest.get("component_parts") {
+        let parts: std::collections::BTreeMap<String, Vec<String>> =
+            serde_json::from_value(parts.clone())?;
+        for (key, meshes) in parts {
+            ensure!(
+                variant.spec.parts.contains_key(&key),
+                "unknown component {key}"
+            );
+            variant.spec.parts.insert(key, meshes);
+        }
+    }
+    let mut interfaces = arena_config::InterfaceConfiguration::from_robot(definition);
+    for motor in hardware.into_iter().flat_map(|h| &h.devices.motors) {
+        interfaces.components.insert(
+            format!("motor:{}", motor.name),
+            arena_config::Connection {
+                interface: motor.bus.clone(),
+                address: Some(motor.id),
+            },
+        );
+    }
+    for remote in hardware.into_iter().flat_map(|h| &h.remotes) {
+        interfaces.components.insert(
+            format!("remote:{}", remote.name),
+            arena_config::Connection {
+                interface: remote.serial_port.clone(),
+                address: None,
+            },
+        );
+    }
+    variant.spec.interfaces = Some(interfaces);
+    let mut revision_bytes = std::fs::read(proto)?;
+    revision_bytes.extend(serde_json::to_vec(&variant.spec)?);
+    revision_bytes.extend(serde_json::to_vec(&definition.hardware)?);
+    revision_bytes.extend_from_slice(b"visual-snapshot-revision-v3-electromagnets");
+    variant.revision = fingerprint(&revision_bytes);
+    if let Some(visual) = variant.visual.as_mut() {
+        visual["model_revision"] = json!(variant.revision);
+    }
+    Ok(variant)
+}
+
+/// A registration has its own immutable hash. The geometry below is derived
+/// from the deployment files, never copied from a client or a stored marker.
+pub(crate) struct RegisteredGeometry {
+    default: Variant,
+    assets: Arc<DeploymentAssets>,
+}
+
+// A deployment's files are immutable for the lifetime of the open store.
+// Only sibling projects share this projection. A new deployment starts cold.
+struct DeploymentAssets {
+    prototype: PathBuf,
+    model: PathBuf,
+    manifest: Value,
+    definition: Value,
+    base: Variant,
+}
+
+// Only these declaration fields contribute to the default variant.
+fn geometry_definition(source: &RobotDefinition) -> Result<Value> {
+    Ok(serde_json::to_value((
+        &source.id,
+        &source.version,
+        &source.hardware,
+        arena_config::InterfaceConfiguration::from_robot(source),
+    ))?)
+}
+
+fn same_asset(a: &Value, b: &Value) -> bool {
+    ["url", "source_sha256", "model_revision"]
+        .iter()
+        .all(|field| a[*field] == b[*field])
+}
+
+impl RegisteredGeometry {
+    pub(crate) fn projected_default(&self) -> Variant {
+        let mut default = self.default.clone();
+        if let Some(visual) = &mut default.visual {
+            self.project(visual);
+        }
+        default
+    }
+
+    pub(crate) fn project(&self, visual: &mut Value) {
+        if self
+            .default
+            .visual
+            .as_ref()
+            .is_some_and(|v| same_asset(visual, v))
+        {
+            visual["geometry_revision"] = json!(self.assets.base.revision);
+        }
+    }
+
+    fn matches(&self, default: &Variant, source: &Variant) -> Result<bool> {
+        Ok(self.assets.base.revision == source.revision
+            && self.default.revision == default.revision
+            && self.default.prototype == default.prototype
+            && self
+                .default
+                .visual
+                .as_ref()
+                .zip(default.visual.as_ref())
+                .is_some_and(|(a, b)| same_asset(a, b) && b.get("geometry_revision").is_none())
+            && self
+                .default
+                .visual
+                .as_ref()
+                .zip(source.visual.as_ref())
+                .is_some_and(|(a, b)| {
+                    a["url"] == b["url"] && a["source_sha256"] == b["source_sha256"]
+                })
+            && serde_json::to_value(&self.default.spec)? == serde_json::to_value(&default.spec)?)
+    }
+}
+
+fn ordered_hardware(definition: &RobotDefinition) -> Result<Value> {
+    let mut hardware = definition.hardware.clone();
+    if let Some(h) = &mut hardware {
+        // PostgreSQL returns component rows by entry key. The registration
+        // hash still uses source order, only this equality check sorts rows.
+        h.devices.motors.sort_by(|a, b| a.name.cmp(&b.name));
+        h.electromagnets.sort_by(|a, b| a.name.cmp(&b.name));
+        h.remotes.sort_by(|a, b| a.name.cmp(&b.name));
+        h.imus.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+    Ok(serde_json::to_value(hardware)?)
+}
+
+pub(crate) fn registered_geometry(
+    proto: &Path,
+    source: &RobotDefinition,
+    frozen: &RobotDefinition,
+    default: &Variant,
+    previous: Option<&RegisteredGeometry>,
+) -> Result<Option<RegisteredGeometry>> {
+    if default.id != "default"
+        || !has_drive(&default.spec)
+        || default.visual.is_none()
+        || crate::model_preview::revision(proto)?.as_deref() == Some(default.revision.as_str())
+    {
+        return Ok(None);
+    }
+    let Some(manifest) = preview(proto)? else {
+        return Ok(None);
+    };
+    let prototype = proto.canonicalize()?;
+    let model =
+        asset_path(manifest["visual"]["url"].as_str().context("missing GLB")?)?.canonicalize()?;
+    let definition = geometry_definition(source)?;
+    let reusable = previous.filter(|v| {
+        v.default.revision == default.revision
+            && v.assets.prototype == prototype
+            && v.assets.model == model
+            && v.assets.manifest == manifest
+            && v.assets.definition == definition
+    });
+    let assets = match reusable {
+        Some(v) => v.assets.clone(),
+        None => Arc::new(DeploymentAssets {
+            prototype,
+            model,
+            manifest,
+            definition,
+            base: base_variant(proto, source)?,
+        }),
+    };
+    let verified = registration_candidate(proto, source, frozen, default, assets)?;
+    if verified.is_some() && reusable.is_none() {
+        crate::model_preview::verify(proto)?;
+    }
+    Ok(verified)
+}
+
+fn registration_candidate(
+    proto: &Path,
+    source: &RobotDefinition,
+    frozen: &RobotDefinition,
+    default: &Variant,
+    assets: Arc<DeploymentAssets>,
+) -> Result<Option<RegisteredGeometry>> {
+    let base = &assets.base;
+    let Some(visual) = base.visual.as_ref() else {
+        return Ok(None);
+    };
+    if visual["model_revision"] != base.revision
+        || !visual["source_sha256"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    {
+        return Ok(None);
+    }
+    let mut expected = source.clone();
+    let registration = (
+        source.id.as_str(),
+        source.version.as_deref(),
+        default.revision.as_str(),
+        base.revision.as_str(),
+    );
+    let sequential = matches!(
+        registration,
+        (
+            "heavy",
+            Some("1.0.6"),
+            "21bba6a2452a45a8",
+            "ae2fcd2172e49a2f"
+        )
+    );
+    if sequential && let Some(h) = &mut expected.hardware {
+        // The first published Heavy used sequential feedback addresses,
+        // unit transmission and no encoder calibration on either arm.
+        for motor in &mut h.devices.motors {
+            if arena_devices::damiao_drive(motor).is_some() {
+                motor.protocol_config = json!({"master_id":16 + motor.id});
+                motor.ratio = 1.;
+                motor.direction = 1;
+                motor.encoder_offset_rad = 0.;
+            }
+        }
+    }
+    if ordered_hardware(&expected)? != ordered_hardware(frozen)? {
+        return Ok(None);
+    }
+    let mut registered = registered_variant(proto, &expected, base.clone())?;
+    if sequential {
+        registered.spec.colors.clear();
+        registered.spec.mesh_colors.clear();
+    }
+    // Historical hashes are immutable. Their exact source pairing still
+    // requires an independently reconstructed spec and hardware match.
+    if sequential
+        || matches!(
+            registration,
+            (
+                "heavy",
+                Some("1.0.7"),
+                "2268a22200bb8bbb",
+                "62d44df22a55a98a"
+            )
+        )
+    {
+        registered.revision.clone_from(&default.revision);
+        registered
+            .visual
+            .as_mut()
+            .context("missing registered visual")?["model_revision"] = json!(default.revision);
+    }
+    let verified = RegisteredGeometry {
+        default: registered,
+        assets,
+    };
+    if !verified.matches(default, &verified.assets.base)? {
+        return Ok(None);
+    }
+    Ok(Some(verified))
+}
+
 pub fn list(proto: &Path, definition: &RobotDefinition) -> Result<Vec<Variant>> {
     let mut all = vec![base_variant(proto, definition)?];
-    all.extend(index(proto, definition)?.variants);
+    for mut variant in index(proto, definition)?.variants {
+        verify_geometry_revision(proto, &all[0], &mut variant)?;
+        all.push(variant);
+    }
     Ok(all)
 }
 pub fn snapshots(proto: &Path, definition: &RobotDefinition) -> Result<Vec<(Variant, bool)>> {
@@ -283,12 +596,10 @@ pub fn snapshots(proto: &Path, definition: &RobotDefinition) -> Result<Vec<(Vari
         .into_iter()
         .map(|v| (v, true))
         .collect();
-    all.extend(
-        index(proto, definition)?
-            .history
-            .into_iter()
-            .map(|v| (v, false)),
-    );
+    for mut variant in index(proto, definition)?.history {
+        verify_geometry_revision(proto, &all[0].0, &mut variant)?;
+        all.push((variant, false));
+    }
     Ok(all)
 }
 pub fn apply(robot: &mut arena_config::LoadedRobot, proto: &Path, variant: &Variant) -> Result<()> {
@@ -377,7 +688,7 @@ fn apply_spec(definition: &mut RobotDefinition, spec: &Spec, proto: &Path) -> Re
         }
         definition.programs = crate::programs::apply(&program_base, programs)?;
     }
-    apply_motors(definition, &spec.motors)?;
+    apply_motors(definition, spec)?;
     remove_components(definition, &spec.removed_components)?;
     apply_entries(definition, &spec.entries)?;
     if let Some(interfaces) = &spec.interfaces {
@@ -494,7 +805,7 @@ fn apply_entries(
     }
     Ok(())
 }
-fn apply_motors(definition: &mut RobotDefinition, motors: &BTreeMap<String, String>) -> Result<()> {
+fn apply_motors(definition: &mut RobotDefinition, spec: &Spec) -> Result<()> {
     let actual: Vec<_> = definition
         .hardware
         .iter()
@@ -502,13 +813,43 @@ fn apply_motors(definition: &mut RobotDefinition, motors: &BTreeMap<String, Stri
         .map(|m| m.name.clone())
         .collect();
     ensure!(
-        motors.len() == actual.len() && actual.iter().all(|n| motors.contains_key(n)),
+        spec.motors.len() == actual.len() && actual.iter().all(|n| spec.motors.contains_key(n)),
         "variant must declare every existing motor"
     );
     if let Some(hardware) = &mut definition.hardware {
         for motor in &mut hardware.devices.motors {
-            motor.model = motors[&motor.name].clone();
+            motor.model.clone_from(&spec.motors[&motor.name]);
         }
+    }
+    if spec.motor_drives.is_empty() {
+        return Ok(());
+    }
+    let hardware = definition
+        .hardware
+        .as_mut()
+        .context("robot has no motor hardware")?;
+    let registry = hardware.registry()?;
+    for (name, settings) in &spec.motor_drives {
+        let motor = hardware
+            .devices
+            .motors
+            .iter_mut()
+            .find(|m| &m.name == name)
+            .context("drive settings require an existing base motor")?;
+        ensure!(
+            !spec.removed_components.contains(&format!("motor:{name}")),
+            "removed motor cannot retain drive settings: {name}"
+        );
+        let model = registry.model(&motor.model)?;
+        ensure!(
+            model.protocol == "float_velocity"
+                && model.parameters["command_base"].as_u64() == Some(0x200),
+            "motor {name} does not support Damiao drive settings"
+        );
+        settings.validate()?;
+        // Preserve the version's wire options, including its legacy MIT
+        // selection. Removing this override restores the original drive.
+        motor.drive = Some(*settings);
     }
     Ok(())
 }
@@ -675,12 +1016,112 @@ pub fn delete(proto: &Path, base: &RobotDefinition, id: &str, request: Delete) -
     std::fs::rename(temporary, path)?;
     Ok(())
 }
+fn has_drive(spec: &Spec) -> bool {
+    arena_devices::builtin_models().iter().any(|model| {
+        model.protocol == "float_velocity"
+            && model.parameters["command_base"].as_u64() == Some(0x200)
+            && spec.motors.values().any(|name| name == &model.name)
+    })
+}
+
+/// A copy may have just a new display name, including when its last drive
+/// override was cleared. Every other authoring field must be identical.
+fn drive_copy(default: &Variant, spec: &Spec) -> Result<bool> {
+    if default.id != "default" || !has_drive(&default.spec) || !default.spec.motor_drives.is_empty()
+    {
+        return Ok(false);
+    }
+    let mut inherited = spec.clone();
+    inherited.name.clone_from(&default.spec.name);
+    inherited.motor_drives.clear();
+    Ok(serde_json::to_value(inherited)? == serde_json::to_value(&default.spec)?)
+}
+
+fn drive_visual(default: &Variant, revision: &str) -> Result<Value> {
+    let mut visual = default.visual.clone().context("missing default visual")?;
+    ensure!(
+        visual["model_revision"] == default.revision,
+        "default visual revision mismatch"
+    );
+    if visual.get("geometry_revision").is_none() {
+        visual["geometry_revision"] = json!(default.revision);
+    }
+    visual["model_revision"] = json!(revision);
+    Ok(visual)
+}
+
+/// Imported metadata and file-backed indexes are not a source of geometry
+/// compatibility. Only accept a replica of the generated default-based asset.
+pub(crate) fn verify_geometry_revision(
+    proto: &Path,
+    default: &Variant,
+    v: &mut Variant,
+) -> Result<()> {
+    let Some(visual) = v
+        .visual
+        .as_ref()
+        .filter(|value| value.get("geometry_revision").is_some())
+    else {
+        return Ok(());
+    };
+    let canonical = drive_visual(default, &v.revision)?;
+    let stem = v
+        .prototype
+        .strip_suffix(".proto")
+        .context("invalid variant prototype")?;
+    ensure!(
+        v.id != "default"
+            && drive_copy(default, &v.spec)?
+            && stem.starts_with("ArenaVariant")
+            && stem.bytes().all(|b| b.is_ascii_alphanumeric())
+            && [
+                "geometry_revision",
+                "model_revision",
+                "url",
+                "source_sha256"
+            ]
+            .iter()
+            .all(|key| visual[*key] == canonical[*key]),
+        "invalid drive geometry reference"
+    );
+    let expected = recolor(&std::fs::read_to_string(proto)?, &BTreeMap::new(), stem)?;
+    let path = proto.parent().unwrap().join(&v.prototype);
+    let source = preview(proto)?.context("missing default preview")?;
+    let glb = source["glb_fingerprint"]
+        .as_str()
+        .context("missing GLB fingerprint")?;
+    let generated = preview(&path)?.context("missing drive preview")?;
+    ensure!(
+        std::fs::read_to_string(&path)? == expected
+            && variant_revision(&expected, &v.spec, glb)? == v.revision
+            && generated["prototype_fingerprint"] == fingerprint(expected.as_bytes())
+            && generated["model_revision"] == v.revision
+            && generated["glb_fingerprint"] == glb
+            && same_asset(&generated["visual"], &canonical)
+            && generated["visual"]["geometry_revision"] == canonical["geometry_revision"],
+        "drive prototype differs from default geometry"
+    );
+    v.visual = Some(canonical);
+    Ok(())
+}
+
 pub fn generate(
     proto: &Path,
     base: &RobotDefinition,
     id: &str,
     request: Save,
     all: &[Variant],
+) -> Result<Variant> {
+    generate_with_registration(proto, base, id, request, all, None)
+}
+
+pub(crate) fn generate_with_registration(
+    proto: &Path,
+    base: &RobotDefinition,
+    id: &str,
+    request: Save,
+    all: &[Variant],
+    registration: Option<&RegisteredGeometry>,
 ) -> Result<Variant> {
     ensure!(
         id != "default"
@@ -851,6 +1292,40 @@ pub fn generate(
     }
     let mut manifest = preview(proto)?.context("PROTO has no editable generated preview")?;
     crate::model_preview::verify(proto)?;
+    remove_geometry_revision(&mut manifest["visual"]);
+    let stem = format!(
+        "ArenaVariant{}",
+        arena_robot_runtime::generation().replace('-', "")
+    );
+    if drive_copy(&all[0], &request.spec)? {
+        // A database import can carry its own visual metadata. Re-derive the
+        // default from the verified source before endorsing a shared GLB.
+        let mut default = base_variant(proto, base)?;
+        let mut verified = default.revision == all[0].revision
+            && default.prototype == all[0].prototype
+            && default
+                .visual
+                .as_ref()
+                .zip(all[0].visual.as_ref())
+                .is_some_and(|(a, b)| same_asset(a, b))
+            && drive_copy(&default, &request.spec)?;
+        if !verified
+            && let Some(registration) = registration
+            && registration.matches(&all[0], &default)?
+        {
+            default = registration.projected_default();
+            verified = true;
+        }
+        if verified {
+            let text = recolor(&std::fs::read_to_string(proto)?, &BTreeMap::new(), &stem)?;
+            let glb_fingerprint = manifest["glb_fingerprint"]
+                .as_str()
+                .context("missing GLB fingerprint")?;
+            let revision = variant_revision(&text, &request.spec, glb_fingerprint)?;
+            manifest["visual"] = drive_visual(&default, &revision)?;
+            return write_variant(proto, id, request.spec, &stem, &text, manifest, revision);
+        }
+    }
     let original = std::fs::read(asset_path(
         manifest["visual"]["url"]
             .as_str()
@@ -967,31 +1442,41 @@ pub fn generate(
         &asset_name.replace(".glb", "-edges.json"),
         &serde_json::to_vec(&edges)?,
     )?;
-    let stem = format!(
-        "ArenaVariant{}",
-        arena_robot_runtime::generation().replace('-', "")
-    );
-    let text = crate::cameras::inject(&std::fs::read_to_string(proto)?, &request.spec)?;
-    let text = crate::lidars::inject(&text, &request.spec)?;
-    let text = recolor(&text, &shape_colors, &stem)?;
-    let prototype = format!("{stem}.proto");
-    let path = proto.parent().unwrap().join(&prototype);
-    let mut revision_bytes = text.as_bytes().to_vec();
-    revision_bytes.extend(serde_json::to_vec(&request.spec)?);
-    revision_bytes.extend(fingerprint(&bytes).as_bytes());
-    let revision = fingerprint(&revision_bytes);
-    manifest["prototype_fingerprint"] = json!(fingerprint(text.as_bytes()));
-    manifest["glb_fingerprint"] = json!(fingerprint(&bytes));
-    // SHA fields refer to the original exporter; do not retain stale values after editing.
-    manifest.as_object_mut().unwrap().remove("prototype_sha256");
+    let text = recolor(&mounted, &shape_colors, &stem)?;
+    let glb_fingerprint = fingerprint(&bytes);
+    let revision = variant_revision(&text, &request.spec, &glb_fingerprint)?;
+    manifest["glb_fingerprint"] = json!(glb_fingerprint);
     manifest.as_object_mut().unwrap().remove("glb_sha256");
-    manifest["model_revision"] = json!(revision);
-    manifest["visual"]["model_revision"] = json!(revision);
     manifest["visual"]
         .as_object_mut()
         .unwrap()
         .remove("source_sha256");
     manifest["visual"]["url"] = json!(format!("/assets/robots/{asset_name}"));
+    write_variant(proto, id, request.spec, &stem, &text, manifest, revision)
+}
+
+fn variant_revision(text: &str, spec: &Spec, glb_fingerprint: &str) -> Result<String> {
+    let mut revision_bytes = text.as_bytes().to_vec();
+    revision_bytes.extend(serde_json::to_vec(spec)?);
+    revision_bytes.extend(glb_fingerprint.as_bytes());
+    Ok(fingerprint(&revision_bytes))
+}
+
+fn write_variant(
+    proto: &Path,
+    id: &str,
+    spec: Spec,
+    stem: &str,
+    text: &str,
+    mut manifest: Value,
+    revision: String,
+) -> Result<Variant> {
+    let prototype = format!("{stem}.proto");
+    let path = proto.parent().unwrap().join(&prototype);
+    manifest["prototype_fingerprint"] = json!(fingerprint(text.as_bytes()));
+    manifest.as_object_mut().unwrap().remove("prototype_sha256");
+    manifest["model_revision"] = json!(revision);
+    manifest["visual"]["model_revision"] = json!(revision);
     std::fs::write(&path, text)?;
     std::fs::write(
         path.with_extension("editor.json"),
@@ -1000,7 +1485,7 @@ pub fn generate(
     let variant = Variant {
         id: id.into(),
         revision,
-        spec: request.spec,
+        spec,
         prototype,
         visual: Some(manifest["visual"].clone()),
     };
@@ -1039,7 +1524,7 @@ pub(crate) fn hardware_snapshot(base: &RobotDefinition, spec: &Spec) -> Result<R
             h.models.push(m.clone());
         }
     }
-    apply_motors(&mut d, &spec.motors)?;
+    apply_motors(&mut d, spec)?;
     remove_components(&mut d, &spec.removed_components)?;
     apply_entries(&mut d, &spec.entries)?;
     if let Some(i) = &spec.interfaces {
@@ -1053,6 +1538,365 @@ pub(crate) fn hardware_snapshot(base: &RobotDefinition, spec: &Spec) -> Result<R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn drive_base() -> (RobotDefinition, Spec) {
+        let robot = serde_json::from_value(json!({
+            "config_version":1,"id":"arm","programs":[],"can_buses":["can0"],
+            "model":{"prototype":"arm.proto"},
+            "hardware":{"devices":{"schema_version":1,"command_timeout_ms":50,
+                "sample_timeout_ms":50, "motors":[{
+                    "name":"elbow","joint":"joint","model":"DM_J4310","bus":"can0","id":3,
+                    "ratio":0.5,"direction":-1,"encoder_offset_rad":-3.0,
+                    "protocol_config":{"master_id":21,"dm_queries":true,"mit":true,
+                        "timeout_ticks":2000,"position_range_rad":12.5,"velocity_range_rad_s":30.0}
+                }]}}
+        }))
+        .unwrap();
+        let spec = serde_json::from_value(json!({
+            "name":"arm","colors":{},"motors":{"elbow":"DM_J4310"}
+        }))
+        .unwrap();
+        (robot, spec)
+    }
+
+    #[test]
+    fn drive_overrides_match_runtime_and_frozen_hardware() {
+        let (base, mut spec) = drive_base();
+        assert_eq!(
+            serde_json::to_string(&spec).unwrap(),
+            r#"{"name":"arm","colors":{},"motors":{"elbow":"DM_J4310"}}"#
+        );
+        assert_eq!(
+            json!(crate::catalog::motors(&base)[0].drive),
+            json!({"control_mode":"mit"})
+        );
+        spec.component_names
+            .insert("motor:elbow".into(), "Changed label".into());
+        let drive = json!({"control_mode":"position_force",
+            "servo":{"position_kp":15.0,"velocity_ki":0.0,"deceleration_rad_s2":110.0}});
+        spec.motor_drives.insert(
+            "elbow".into(),
+            serde_json::from_value(drive.clone()).unwrap(),
+        );
+        let frozen = hardware_snapshot(&base, &spec).unwrap();
+        let mut runtime = base.clone();
+        apply_spec(&mut runtime, &spec, Path::new("arm.proto")).unwrap();
+        assert_eq!(json!(runtime.hardware), json!(frozen.hardware));
+        let original = &base.hardware.as_ref().unwrap().devices.motors[0];
+        let selected = &runtime.hardware.as_ref().unwrap().devices.motors[0];
+        assert_eq!(selected.protocol_config, original.protocol_config);
+        assert_eq!(json!(selected.drive), drive);
+        assert_eq!(
+            json!(crate::catalog::motors(&frozen)),
+            json!([{
+                "name":"elbow","joint":"joint","model":"DM_J4310","bus":"can0","id":3,
+                "feedback":{"master_id":21,"position_range_rad":12.5,"velocity_range_rad_s":30.0},
+                "drive":drive
+            }])
+        );
+        // Removing the knob values must also remove an inherited servo block.
+        spec.motor_drives.insert(
+            "elbow".into(),
+            serde_json::from_value(json!({"control_mode":"velocity"})).unwrap(),
+        );
+        let cleared = hardware_snapshot(&frozen, &spec).unwrap();
+        let motor = &cleared.hardware.as_ref().unwrap().devices.motors[0];
+        assert_eq!(motor.protocol_config, original.protocol_config);
+        assert_eq!(json!(motor.drive), json!({"control_mode":"velocity"}));
+
+        // An omitted override restores a native base drive or the legacy
+        // protocol default, without synthesizing a new drive field.
+        spec.motor_drives.clear();
+        let inherited = hardware_snapshot(&frozen, &spec).unwrap();
+        assert_eq!(json!(inherited.hardware), json!(frozen.hardware));
+        let legacy = hardware_snapshot(&base, &spec).unwrap();
+        assert_eq!(json!(legacy.hardware), json!(base.hardware));
+        assert!(json!(original).get("drive").is_none());
+        assert_eq!(
+            json!(crate::catalog::motors(&legacy)[0].drive),
+            json!({"control_mode":"mit"})
+        );
+    }
+
+    #[test]
+    fn drive_overrides_cannot_target_unknown_removed_or_incompatible_motors() {
+        let (base, mut spec) = drive_base();
+        let settings = serde_json::from_value(json!({"control_mode":"velocity"})).unwrap();
+        for name in ["missing", "motor:elbow"] {
+            spec.motor_drives = BTreeMap::from([(name.into(), settings)]);
+            assert!(hardware_snapshot(&base, &spec).is_err());
+        }
+        spec.motor_drives = BTreeMap::from([("elbow".into(), settings)]);
+        spec.removed_components.push("motor:elbow".into());
+        assert!(hardware_snapshot(&base, &spec).is_err());
+        spec.removed_components.clear();
+        for model in ["J6006", "DJI_M2006", "unknown"] {
+            spec.motors.insert("elbow".into(), model.into());
+            assert!(hardware_snapshot(&base, &spec).is_err());
+        }
+        let mut custom = arena_devices::builtin_models()
+            .into_iter()
+            .find(|m| m.name == "DM_J4310")
+            .unwrap();
+        custom.name = "custom_drive".into();
+        spec.motors.insert("elbow".into(), custom.name.clone());
+        spec.device_models = vec![custom];
+        let custom = hardware_snapshot(&base, &spec).unwrap();
+        assert_eq!(crate::catalog::motors(&custom)[0].drive, Some(settings));
+    }
+
+    #[test]
+    fn drive_overrides_reject_unpublished_fields_and_invalid_loop_parameters() {
+        let (base, spec) = drive_base();
+        for invalid in [
+            json!({}),
+            json!({"control_mode":"pid"}),
+            json!({"control_mode":"velocity","master_id":8}),
+            json!({"control_mode":"mit","mit":true}),
+            json!({"control_mode":"velocity","servo":{"private":1}}),
+            json!({"control_mode":"velocity","servo":{"velocity_kp":0.0}}),
+            json!({"control_mode":"position_velocity","servo":{"position_ki":-1.0}}),
+            json!({"control_mode":"position_force","servo":{"position_kp":10001.0}}),
+            json!({"control_mode":"velocity","servo":{"acceleration_rad_s2":100001.0}}),
+            json!({"control_mode":"velocity","servo":{"deceleration_rad_s2":0.0}}),
+        ] {
+            let mut document = json!(spec);
+            document["motor_drives"] = json!({"elbow":invalid});
+            if let Ok(parsed) = serde_json::from_value::<Spec>(document) {
+                assert!(
+                    hardware_snapshot(&base, &parsed).is_err(),
+                    "accepted {invalid}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn registered_heavy_requires_the_matching_deployment_and_can_configuration() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for (file, version, revision, geometry) in [
+            (
+                "assembly27-1.0.6.json",
+                "1.0.6",
+                "21bba6a2452a45a8",
+                "ae2fcd2172e49a2f",
+            ),
+            (
+                "assembly27.json",
+                "1.0.7",
+                "2268a22200bb8bbb",
+                "62d44df22a55a98a",
+            ),
+        ] {
+            let source: RobotDefinition = serde_json::from_slice(
+                &std::fs::read(root.join("configs/robots").join(file)).unwrap(),
+            )
+            .unwrap();
+            let proto = root
+                .join("assets/robots/assembly27")
+                .join(version)
+                .join("model/Heavy.proto");
+            let manifest = preview(&proto).unwrap().unwrap();
+            assert_eq!(manifest["model_revision"], geometry);
+            assert_eq!(
+                manifest["prototype_fingerprint"],
+                fingerprint(&std::fs::read(&proto).unwrap())
+            );
+            let mut frozen = source.clone();
+            let motors = &mut frozen.hardware.as_mut().unwrap().devices.motors;
+            let mut visual = manifest["visual"].clone();
+            let mut spec = drive_base().1;
+            spec.name = "默认配置".into();
+            spec.motors.clear();
+            for m in motors.iter_mut() {
+                spec.motors.insert(m.name.clone(), m.model.clone());
+                // This unit fixture uses the shipped PROTO, component names,
+                // linkage overrides and motors without downloading large GLBs.
+                visual["part_meshes"][&m.joint] = json!([m.joint]);
+                if version == "1.0.6" && m.bus == "can0" {
+                    m.ratio = 1.;
+                    m.direction = 1;
+                    m.encoder_offset_rad = 0.;
+                    m.protocol_config = json!({"master_id": 16 + m.id});
+                }
+            }
+            motors.reverse();
+            let source_variant = Variant {
+                id: "default".into(),
+                revision: geometry.into(),
+                spec,
+                prototype: "Heavy.proto".into(),
+                visual: Some(visual),
+            };
+            let mut default = registered_variant(&proto, &source, source_variant.clone()).unwrap();
+            default.revision = revision.into();
+            default.visual.as_mut().unwrap()["model_revision"] = json!(revision);
+            assert_eq!(default.spec.parts.len(), 12);
+            assert_eq!(default.spec.component_names.len(), 8);
+            let assets = Arc::new(DeploymentAssets {
+                prototype: proto.clone(),
+                model: asset_path(manifest["visual"]["url"].as_str().unwrap()).unwrap(),
+                manifest,
+                definition: geometry_definition(&source).unwrap(),
+                base: source_variant,
+            });
+            let check = |robot: &RobotDefinition, v: &Variant| {
+                registration_candidate(&proto, &source, robot, v, assets.clone()).unwrap()
+            };
+            let verified = check(&frozen, &default).unwrap();
+            let projected = verified.projected_default();
+            assert_eq!(
+                projected.visual.as_ref().unwrap()["geometry_revision"],
+                geometry
+            );
+            let mut copy = projected.spec.clone();
+            copy.name = "Copy".into();
+            assert!(drive_copy(&projected, &copy).unwrap());
+            copy.motor_drives
+                .insert("arm_left_base_motor".into(), Default::default());
+            assert!(drive_copy(&projected, &copy).unwrap());
+            let visual = drive_visual(&projected, "copy").unwrap();
+            assert_eq!(visual["model_revision"], "copy");
+            assert_eq!(visual["geometry_revision"], geometry);
+            copy.component_names.clear();
+            assert!(!drive_copy(&projected, &copy).unwrap());
+            let mut forged = default.clone();
+            forged.spec.parts.clear();
+            assert!(check(&frozen, &forged).is_none());
+            let mut forged = default.clone();
+            forged.revision = "unknown".into();
+            forged.visual.as_mut().unwrap()["model_revision"] = json!("unknown");
+            assert!(check(&frozen, &forged).is_none());
+            let mut forged = default.clone();
+            forged.visual.as_mut().unwrap()["source_sha256"] = json!("other");
+            assert!(check(&frozen, &forged).is_none());
+            frozen.hardware.as_mut().unwrap().devices.motors[0].protocol_config["master_id"] =
+                json!(42);
+            assert!(check(&frozen, &default).is_none());
+        }
+    }
+
+    #[test]
+    fn sibling_projects_reuse_assets_but_recheck_their_hardware_and_default() {
+        let id = arena_robot_runtime::generation();
+        let root = std::env::temp_dir().join(&id);
+        std::fs::create_dir(&root).unwrap();
+        let proto = root.join("Arm.proto");
+        let original = "PROTO Arm [] { Robot { children [] } }";
+        std::fs::write(&proto, original).unwrap();
+        let url = format!("/assets/robots/registration-{id}.glb");
+        let path = asset_path(&url).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let glb = b"glTF\x02\0\0\0\x18\0\0\0\x04\0\0\0JSON{}  ";
+        std::fs::write(&path, glb).unwrap();
+        let mut manifest = json!({
+            "prototype_fingerprint":fingerprint(original.as_bytes()), "mesh_fingerprints":{},
+            "glb_fingerprint":fingerprint(glb), "model_revision":"geometry",
+            "visual":{"url":url,"model_revision":"geometry","source_sha256":"a".repeat(64)}
+        });
+        let editor = proto.with_extension("editor.json");
+        std::fs::write(&editor, manifest.to_string()).unwrap();
+        let source = drive_base().0;
+        let base = base_variant(&proto, &source).unwrap();
+        let default = registered_variant(&proto, &source, base).unwrap();
+        let first = registered_geometry(&proto, &source, &source, &default, None)
+            .unwrap()
+            .unwrap();
+        let open = |path: &Path, robot: &RobotDefinition, frozen: &RobotDefinition, v: &Variant| {
+            registered_geometry(path, robot, frozen, v, Some(&first))
+        };
+        let next = open(&proto, &source, &source, &default).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&first.assets, &next.assets));
+
+        let mut changed = source.clone();
+        changed.hardware.as_mut().unwrap().devices.motors[0].id = 4;
+        assert!(open(&proto, &source, &changed, &default).unwrap().is_none());
+        let mut edited = default.clone();
+        edited.spec.name.push_str(" edited");
+        assert!(open(&proto, &source, &source, &edited).unwrap().is_none());
+
+        // The registration hash does not include the robot ID or the folder.
+        // Even byte-identical assets in different deployments start cold.
+        let mut other = source.clone();
+        other.id = "another".into();
+        let renamed = open(&proto, &other, &other, &default).unwrap().unwrap();
+        assert!(!Arc::ptr_eq(&first.assets, &renamed.assets));
+        let second = root.join("another/Arm.proto");
+        std::fs::create_dir(second.parent().unwrap()).unwrap();
+        std::fs::copy(&proto, &second).unwrap();
+        std::fs::copy(&editor, second.with_extension("editor.json")).unwrap();
+        let moved = open(&second, &source, &source, &default).unwrap().unwrap();
+        assert!(!Arc::ptr_eq(&first.assets, &moved.assets));
+        manifest["mesh_fingerprints"]["missing.obj"] = json!("invalid");
+        std::fs::write(&editor, manifest.to_string()).unwrap();
+        assert!(open(&proto, &source, &source, &default).is_err());
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn only_verified_parameter_copies_share_the_original_geometry() {
+        let root = std::env::temp_dir().join(arena_robot_runtime::generation());
+        std::fs::create_dir(&root).unwrap();
+        let proto = root.join("Arm.proto");
+        let original = "PROTO Arm [] { Robot { children [] } }";
+        std::fs::write(&proto, original).unwrap();
+        let default = Variant {
+            id: "default".into(),
+            revision: "geometry".into(),
+            spec: drive_base().1,
+            prototype: "Arm.proto".into(),
+            visual: Some(json!({"url":"/assets/robots/arm.glb","model_revision":"geometry"})),
+        };
+        let manifest = json!({"glb_fingerprint":"model","visual":default.visual});
+        std::fs::write(proto.with_extension("editor.json"), manifest.to_string()).unwrap();
+        let mut spec = default.spec.clone();
+        spec.name = "Edited".into();
+        spec.motor_drives.insert(
+            "elbow".into(),
+            serde_json::from_value(json!({"control_mode":"position_force"})).unwrap(),
+        );
+        let stem = "ArenaVariant1";
+        let expected = recolor(original, &BTreeMap::new(), stem).unwrap();
+        let revision = variant_revision(&expected, &spec, "model").unwrap();
+        let mut manifest = manifest;
+        manifest["visual"] = drive_visual(&default, &revision).unwrap();
+        let mut copy =
+            write_variant(&proto, "drive", spec, stem, &expected, manifest, revision).unwrap();
+        verify_geometry_revision(&proto, &default, &mut copy).unwrap();
+        let mut other = copy.clone();
+        other.spec.motor_drives.insert(
+            "elbow".into(),
+            serde_json::from_value(json!({"control_mode":"velocity"})).unwrap(),
+        );
+        assert_ne!(
+            variant_revision(&expected, &other.spec, "model").unwrap(),
+            copy.revision
+        );
+        assert!(verify_geometry_revision(&proto, &default, &mut other).is_err());
+        let mut forged = copy.clone();
+        forged.visual.as_mut().unwrap()["url"] = json!("/assets/robots/other.glb");
+        assert!(verify_geometry_revision(&proto, &default, &mut forged).is_err());
+        for field in ["geometry_revision", "model_revision", "source_sha256"] {
+            let mut forged = copy.clone();
+            forged.visual.as_mut().unwrap()[field] = json!("other");
+            assert!(verify_geometry_revision(&proto, &default, &mut forged).is_err());
+        }
+        let mut modified = copy.clone();
+        modified
+            .spec
+            .motors
+            .insert("elbow".into(), "DM_J4340".into());
+        assert!(!drive_copy(&default, &modified.spec).unwrap());
+        std::fs::write(
+            root.join(&copy.prototype),
+            expected.replace("children []", "children [ Solid {} ]"),
+        )
+        .unwrap();
+        assert!(verify_geometry_revision(&proto, &default, &mut copy).is_err());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn generated_meshes_have_editable_shape_names() {
         let dir =

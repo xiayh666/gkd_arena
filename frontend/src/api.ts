@@ -71,6 +71,7 @@ export interface VisualModel {
   part_meshes?:Record<string,string[]>;
   source_kind?: "webots_proto";
   model_revision?: string;
+  geometry_revision?: string;
   url: string;
   poster?: string;
   triangles: number;
@@ -156,6 +157,7 @@ export interface Workspace {
   templates: {
     key: string;
     model_revision?:string|null;
+    motors?:Definition['motors'];
     variant_id?:string;
     is_current?:boolean;
     variant_name?:string;
@@ -183,10 +185,10 @@ export interface ProgramSpec {
 export interface ProgramDocument {revision:string;programs:ProgramSpec[]}
 
 
-export interface RobotVariantSpec {programs?:ProgramSpec[];device_models?:DeviceModel[];interfaces?:InterfaceConfiguration;component_names?:Record<string,string>;removed_components?:string[];entries?:Record<string,ComponentEntry>;parts?:Record<string,string[]>;mesh_colors?:Record<string,string>;name:string;colors:Record<string,string>;motors:Record<string,string>}
+export interface RobotVariantSpec {motor_drives?:Record<string,MotorDrive>;programs?:ProgramSpec[];device_models?:DeviceModel[];interfaces?:InterfaceConfiguration;component_names?:Record<string,string>;removed_components?:string[];entries?:Record<string,ComponentEntry>;parts?:Record<string,string[]>;mesh_colors?:Record<string,string>;name:string;colors:Record<string,string>;motors:Record<string,string>}
 export interface RobotVariant {id:string;revision:string;spec:RobotVariantSpec;prototype:string;visual:VisualModel|null}
 
-export interface MotorConfiguration {name:string;model:string;bus:string;id:number;joint:string;ratio:number;direction:number;encoder_offset_rad:number;protocol_config?:unknown}
+export interface MotorConfiguration {name:string;model:string;bus:string;id:number;joint:string;ratio:number;direction:number;encoder_offset_rad:number;protocol_config?:unknown;drive?:MotorDrive}
 export interface ComponentEntry {lidar?:{housing?:boolean;bracket?:boolean;enabled:boolean;mount:{parent:string;translation_m:[number,number,number];rotation:[number,number,number,number]};horizontal_resolution:number;vertical_resolution:number;max_range_m:number};camera?:{enabled?:boolean;mount?:{parent:string;translation_m:[number,number,number];rotation:[number,number,number,number]};width:number;height:number;fps:number;fov_deg:number};video?:{codec:"h264"|"h265";bitrate_mbps:number};description?:string;name:string;kind:"component"|"appearance";component_type?:"custom"|"camera"|"video"|"motor"|"lidar";model?:string;motor?:MotorConfiguration|null}
 
 export interface CanInterface {name:string;bitrate:number}

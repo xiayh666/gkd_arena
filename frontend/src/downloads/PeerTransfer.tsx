@@ -37,9 +37,9 @@ export function PeerStatus() {
   const route = useSyncExternalStore(link.subscribeRoute, link.route);
   const notify = useNotifications();
   const text = {
-    idle: '连接一体机',
-    connecting: site ? '正在通过网站连接一体机' : '正在直连一体机',
-    connected: route ? routeLabels(route).status + (route.transport === 'wss' ? ' · 点击重试直连' : '') : '连接一体机',
+    idle: '连接服务器',
+    connecting: site ? '正在通过网站连接服务器' : '正在直连服务器',
+    connected: route ? routeLabels(route).status + (route.transport === 'wss' ? ' · 点击重试直连' : '') : '连接服务器',
     failed: '连接中断，点击重试',
   }[state];
   const Icon = state === 'connected' ? Cable : state === 'failed' ? Unplug : PlugZap;

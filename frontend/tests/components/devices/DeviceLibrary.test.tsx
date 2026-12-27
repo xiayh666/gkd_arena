@@ -22,6 +22,39 @@ beforeEach(()=>{const data=new Map<string,string>();Object.defineProperty(window
 afterEach(()=>{cleanup();vi.restoreAllMocks();select.mockReset();});
 function element(selected:string|null){return <Notifications><DeviceLibrary models={records.map(e=>e.definition)} selected={selected} onSelect={select}/></Notifications>;}
 const setup=(selected:string|null)=>render(element(selected));
+test('Damiao profiles distinguish manufacturer specifications, output-shaft feedback and per-instance mode', async () => {
+ const definition=builtins.find(m=>m.name==='DM_J4310')!;
+ records=[{definition,read_only:true,revision:'dm-1'}];
+ setup(definition.name);
+ const panel=within(await screen.findByLabelText('型号信息面板'));
+ expect(await panel.findByText('厂家控制模式')).toBeVisible();
+ expect(panel.getByText('由机器人组件逐台设置')).toBeVisible();
+ expect(panel.getByText('指令模式')).toBeVisible();
+ expect(panel.getByText('输出轴')).toBeVisible();
+ expect(panel.getByLabelText('输出轴峰值（N·m）')).toHaveValue(7);
+ expect(panel.getByLabelText('输出轴峰值（N·m）')).toHaveAttribute('readonly');
+ expect(panel.getByLabelText('力矩反馈范围（N·m）')).toHaveValue('10');
+ expect(panel.queryByText('速度')).toBeNull();
+ expect(panel.getByLabelText('速度指令上限（rad/s）')).toHaveAttribute('readonly');
+ expect(panel.getByRole('combobox',{name:'协议'})).toHaveTextContent('达妙 CAN');
+ expect(panel.queryByLabelText('减速比')).toBeNull();
+ expect(panel.getByText(/已有装配的参数快照/)).toBeVisible();
+ expect(writes).toBe(0);
+});
+test('custom Damiao shaft limits can be edited and cleared without rewriting the CAN range', async () => {
+ const base=builtins.find(m=>m.name==='DM_J8009P')!;
+ const definition={...base,name:'Arm_motor',product_key:'dm-j8009p'};
+ records=[{definition,read_only:false,revision:'arm-1'}];
+ setup(definition.name);
+ const field=await screen.findByLabelText('输出轴峰值（N·m）');
+ expect(field).toHaveAttribute('placeholder','40');
+ fireEvent.change(field,{target:{value:'18'}});
+ await waitFor(()=>expect(records[0].definition.torque_nm_at_limit).toBe(18),{timeout:3000});
+ fireEvent.change(screen.getByLabelText('输出轴峰值（N·m）'),{target:{value:''}});
+ await waitFor(()=>expect(records[0].definition.torque_nm_at_limit).toBeNull(),{timeout:3000});
+ expect(records[0].definition.parameters).toEqual(base.parameters);
+ expect(screen.getByLabelText('力矩反馈范围（N·m）')).toHaveValue('54');
+});
 test('a model without a 3D resource opens from its data without creating a renderer', async () => {
  const entry = records[1];
  entry.definition = {...entry.definition, product_key:undefined};

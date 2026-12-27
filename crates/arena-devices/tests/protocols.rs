@@ -180,18 +180,27 @@ fn damiao_speed_mode_uses_offset_and_requires_enable() {
             )
             .unwrap();
         devices.receive("can0", speed, 6).unwrap();
-        assert_eq!(devices.commands(7)["axis"], PhysicalCommand::Velocity(1.25));
-        let feedback = devices.feedback(7).unwrap()[0].1;
+        // A fresh physics sample advances the shaft's speed ramp. At 1 rad/s
+        // the motor must still accelerate toward the requested 1.25 rad/s.
+        devices.update(sample(0.), 25_000_006).unwrap();
+        assert!(matches!(
+            devices.commands(25_000_007)["axis"],
+            PhysicalCommand::Torque(t) if t.is_finite() && t > 0.
+        ));
+        let feedback = devices.feedback(25_000_007).unwrap()[0].1;
         assert_eq!(feedback.id, 0);
         assert_eq!(feedback.data[0], 0x11);
         devices
             .receive(
                 "can0",
                 CanFrame::new(0x201, &[255, 255, 255, 255, 255, 255, 255, 253]).unwrap(),
-                8,
+                25_000_008,
             )
             .unwrap();
-        assert_eq!(devices.commands(9)["axis"], PhysicalCommand::Torque(0.));
+        assert_eq!(
+            devices.commands(25_000_009)["axis"],
+            PhysicalCommand::Torque(0.)
+        );
     }
 }
 // IMU 串口保持原 key1 的角度顺序与陀螺仪单位，拒绝 NaN。
@@ -255,6 +264,13 @@ fn heavy_measured_dm_queries_and_encoder_coordinates() {
     assert!(d.can_command_ids()["can0"].contains(&0x7ff));
     d.update(samples.clone(), 1).unwrap();
     let read = |id, rid| CanFrame::new(0x7ff, &[id, 0, 0x33, rid, 0, 0, 0, 0]).unwrap();
+    // This snapshot predates explicit drive settings. The left arm uses the
+    // legacy MIT flag while the right arm inherits the default velocity mode.
+    for id in 1..=8 {
+        let mode = d.query("can0", &read(id, 10), 2).unwrap().unwrap();
+        let expected: u32 = if id <= 4 { 1 } else { 3 };
+        assert_eq!(mode.data[4..], expected.to_le_bytes());
+    }
     for (id, master) in [(1, 17), (2, 19), (3, 21), (4, 23)] {
         let r = d.query("can0", &read(id, 8), 2).unwrap().unwrap();
         assert_eq!(r.id, master);
@@ -305,8 +321,8 @@ fn heavy_measured_dm_queries_and_encoder_coordinates() {
         d.commands(8)["arm_left_elbow"],
         PhysicalCommand::Torque(-2. * (2. * 2560. / 4095. - 1.) * 10.)
     );
-    // Position +12.5 rad at Kp=500 saturates the encoder at +10 Nm.
-    // A reversed 2:1 transmission produces -20 Nm at the joint.
+    // The J4310's 10 Nm wire range is wider than its 7 Nm shaft peak.
+    // A reversed 2:1 transmission produces -14 Nm at the joint.
     assert!(d
         .receive(
             "can0",
@@ -316,7 +332,7 @@ fn heavy_measured_dm_queries_and_encoder_coordinates() {
         .unwrap());
     assert_eq!(
         d.commands(10)["arm_left_elbow"],
-        PhysicalCommand::Torque(-20.)
+        PhysicalCommand::Torque(-14.)
     );
     d.update(samples, 40_000_000).unwrap();
     assert_eq!(

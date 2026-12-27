@@ -17,7 +17,7 @@ export function LaunchProgress({ label, done, total = 6, embedded, action }: Pro
   const site = useSyncExternalStore(peer.subscribe, peer.viaSite);
   const completed = done ?? connected;
   const message = done !== undefined || connected === 5 ? label
-    : site ? '正在通过网站连接' : connected === 4 ? '正在建立直连' : '正在联系一体机';
+    : site ? '正在通过网站连接' : connected === 4 ? '正在建立直连' : '正在连接服务器';
   return (
     <div className={embedded ? 'arena-opening embedded' : 'arena-opening'} role="status">
       <strong>GKD Arena</strong>

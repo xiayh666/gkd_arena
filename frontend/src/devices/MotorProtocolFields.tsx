@@ -1,14 +1,15 @@
 import {PropertyTextField as TextField} from '../ui/InspectorContext';
 import {Box} from '@mui/material';
 import type {DeviceModel,MotorConfiguration} from '../api';
+import DamiaoDriveFields from './DamiaoDriveFields';
+import {isDamiao, motorDriveFor, motorWithDrive} from './damiao';
+export {invalidMotorProtocol} from './motor-joints';
 function options(motor:MotorConfiguration){return (motor.protocol_config&&typeof motor.protocol_config==='object'?motor.protocol_config:{}) as Record<string,unknown>;}
-export function invalidMotorProtocol(motor:MotorConfiguration,models:DeviceModel[]){
- if(models.find(m=>m.name===motor.model)?.protocol!=='a0_current')return false;
- const value=options(motor),speed=value.speed_rad_per_count,counts=value.encoder_counts_per_turn??65535;
- return typeof speed!=='number'||!Number.isFinite(speed)||speed<=0||typeof counts!=='number'||!Number.isInteger(counts)||counts<1||counts>65536;
-}
 export default function MotorProtocolFields({motor,models,disabled,onChange}:{motor:MotorConfiguration;models:DeviceModel[];disabled:boolean;onChange:(motor:MotorConfiguration)=>void}){
- if(models.find(m=>m.name===motor.model)?.protocol!=='a0_current')return null;
+ const model=models.find(m=>m.name===motor.model);
+ if(isDamiao(model))return <DamiaoDriveFields drive={motorDriveFor(motor)}
+   disabled={disabled} onChange={drive=>onChange(motorWithDrive(motor,drive))}/>;
+ if(model?.protocol!=='a0_current')return null;
  const config=options(motor),speed=config.speed_rad_per_count,counts=config.encoder_counts_per_turn??65535;
  const update=(key:string,value:string)=>{const next={...config};if(value==='')delete next[key];else next[key]=Number(value);onChange({...motor,protocol_config:next});};
  return <Box data-parameter-pair sx={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:2}}>

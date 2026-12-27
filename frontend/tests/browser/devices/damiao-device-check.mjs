@@ -31,7 +31,11 @@ try{
   await expect(canvas).toHaveAttribute('data-model-source',product.model);
   await expect(page.getByRole('heading',{name:'厂家性能规格',exact:true})).toBeVisible();
   await expect(page.getByText(product.specifications[0].rows.find(r=>r.label==='额定扭矩').value,{exact:true})).toBeVisible();
-  await expect(page.getByLabel('反馈换算比',{exact:true})).toHaveValue('1');
+  await expect(page.getByText('输出轴',{exact:true})).toBeVisible();
+  await expect(page.getByText('由机器人组件逐台设置',{exact:true})).toBeVisible();
+  await expect(page.getByLabel('速度指令上限（rad/s）',{exact:true})).toHaveAttribute('readonly','');
+  await expect(page.getByLabel('输出轴峰值（N·m）',{exact:true})).toHaveValue(
+    String({'dm-j4310':7,'dm-j4340':27,'dm-j8009p':40}[product.key]));
   const box=await canvas.boundingBox(),before=await canvas.getAttribute('data-camera-position');
   await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5);await page.mouse.down();
   await page.mouse.move(box.x+box.width*.65,box.y+box.height*.53,{steps:12});await page.mouse.up();

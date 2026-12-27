@@ -10,12 +10,12 @@
     "transforms": 1
   },
   "workers": {
-    "mujoco": "59cd47793854bdb53dca52d3935396c3b39470883d23a2c27291b2268bcab58b",
+    "mujoco": "3eb367c0ae37c6dfc15830931656e2954c34aa10d4305b79ff868da2eff5eeca",
     "navigation": "f824ca6c8570770a25ac63bd6a78ab7b3adc2bfb40af0c8d25a4cfeb19b32c45",
     "planner": "36c98dd0fc3db7580fcad6d099f0bbfd9ea69847cbfed05099cb841fcfa90363"
   },
   "sizes": {
-    "mujoco": 11257609,
+    "mujoco": 11270928,
     "navigation": 857347,
     "planner": 32657178
   }

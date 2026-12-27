@@ -2,7 +2,7 @@ import {DropDownIcon, menuPosition} from '../ui/menu-trigger';
 import {menuColors} from '../ui/material-menu';
 import SelectionPanel from '../ui/SelectionPanel';
 import {robotKey} from './robot-definition';
-import {canLeaveVariant, configuredRobot, createVariant as createProto, patchVariant, removeVariant, variantRules} from './editing';
+import {canLeaveVariant, configuredRobot, createVariant as createProto, patchVariant, removeVariant, variantRules, variantIssue} from './editing';
 import {useLayoutEffect,useEffect,useMemo,useRef,useState} from 'react';
 import {Box,Button,Chip,MenuItem,ListItemIcon,TextField,Typography} from '@mui/material';
 import {Copy,Pencil,RefreshCw,Trash2,Layers} from 'lucide-react';
@@ -52,11 +52,12 @@ export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],a
   replace:(values, saved) => values.map(v => v.id === saved.id ? saved : v),
   failed:reason => notify('PROTO 加载失败：' + reason.message, 'error'),
   rules:{
-   ...variantRules(key, id), paused:!!naming,
+   ...variantRules(key, id, models), paused:!!naming,
    rejected:reason => notify('自动保存失败：' + reason.message + '，本地修改已保留', 'error'),
   },
  });
  const draft = edit.draft ?? null, dirty = edit.dirty, syncing = edit.busy;
+ const issue = dirty && draft ? variantIssue(draft, models) : undefined;
  const selection = {selected, dirty, busy:syncing};
  const canLeave = canLeaveVariant(selection);
  useLayoutEffect(() => {
@@ -82,7 +83,7 @@ export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],a
   select({key:selectionKey, id:next});
  }
  async function createVariant(spec: RobotVariantSpec) {
-  await mutation.submit(createProto(key, selection, spec), {
+  await mutation.submit(createProto(key, selection, spec, models), {
    success(saved) {
     listing.update(values => [...values, saved]);
     select({key:selectionKey, id:saved.id});
@@ -113,7 +114,7 @@ export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],a
    failure(error) { notify('删除 PROTO 失败：' + error, 'error'); },
   });
  }
- const effective = configuredRobot(definition, selected, draft);
+ const effective = configuredRobot(definition, selected, draft, models);
  const startName=(mode:'copy'|'rename')=>{cancelName.current=false;setName(mode==='copy'?(draft?.name||'配置')+' 副本':draft?.name||'');setNaming(mode);};
   const nameEditor=<TextField autoFocus fullWidth size="small" label="PROTO 名称" value={name} error={nameTooLong} onChange={e=>setName(e.target.value)} onBlur={()=>void finishName()} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void finishName();}if(e.key==='Escape'){e.stopPropagation();cancelName.current=true;setNaming(null);}}}/>;
  const context=(event:React.MouseEvent,target?:string)=>{
@@ -137,7 +138,8 @@ export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],a
   <Button ref={trigger} aria-label="PROTO" aria-haspopup="dialog" aria-expanded={!!anchor} aria-controls={anchor?'robot-variant-panel':undefined} disabled={!selected} onClick={event=>{setSearch('');setAnchor(event.currentTarget);}} onContextMenu={event=>context(event)} startIcon={<Layers size={17}/>} endIcon={<DropDownIcon open={!!anchor}/>} sx={{borderRadius:'8px',px:1.25,minWidth:112,maxWidth:240,color:'text.primary',bgcolor:anchor?menuColors.secondaryContainer:'action.hover',whiteSpace:'nowrap'}}>
    <Typography component="span" variant="body2" noWrap>{draft?.name||selected?.spec.name||'PROTO'}</Typography>
   </Button>
-  {(dirty||syncing||error)&&<Chip size="small" color={error?'error':dirty?'warning':'default'} label={error?'保存失败':syncing?'正在保存':'待保存'}/>}
+  {(dirty||syncing||error)&&<Chip size="small" color={error||issue?'error':dirty?'warning':'default'} title={issue}
+    label={error?'保存失败':issue?'待修正':syncing?'正在保存':'待保存'}/>}
   <SelectionPanel id="robot-variant-panel" open={!!anchor} anchor={anchor} onClose={() => setAnchor(null)}
     title="PROTO" labels={{dialog:'PROTO 管理', search:'搜索 PROTO', list:'PROTO 列表', empty:'没有匹配的 PROTO', manage:'管理 PROTO'}}
     search={search} onSearch={setSearch} currentKey={id} icon={<Layers size={20}/>}

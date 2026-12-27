@@ -39,6 +39,6 @@ export function responseError(code: number) {
     : code === 429 || code === 503 ? '传输服务繁忙，请稍后重试'
     : code === 413 ? '模型超过上传限制'
     : code === 409 || code === 404 ? '资源版本已变化，请刷新列表后重试'
-    : '一体机暂时无法提供该资源，请重试';
+    : '服务器暂时无法提供该资源，请重试';
   return new ServiceError({code, message});
 }

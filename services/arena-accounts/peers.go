@@ -568,7 +568,7 @@ func (g *gateway) connectPeer(w http.ResponseWriter, r *http.Request) {
 	}
 	local := pc.LocalDescription()
 	if local == nil || !strings.Contains(local.SDP, "a=candidate:") {
-		problem(w, 503, "一体机没有可用的直连网络")
+		problem(w, 503, "服务器没有可用的直连网络")
 		return
 	}
 	success = true

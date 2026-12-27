@@ -305,6 +305,353 @@ fn scene_transform_columns_round_trip() {
     assert_eq!(versions(&mut sql), (1..=10).collect::<Vec<_>>());
 }
 
+#[test]
+#[ignore = "requires a disposable authoring PostgreSQL database"]
+fn damiao_drive_snapshots_round_trip() {
+    use arena_runtime::project::{ProjectStore, Save};
+    let url = std::env::var("ARENA_TEST_DATABASE_URL").unwrap();
+    let f = fixture();
+    let mut robot: Value =
+        serde_json::from_slice(&std::fs::read(f.root.join("robot.json")).unwrap()).unwrap();
+    let protocol = json!({"master_id":17,"dm_queries":true,"mit":true,
+        "position_range_rad":12.5,"velocity_range_rad_s":30.0,"timeout_ticks":2000});
+    let native = json!({"control_mode":"position_force","servo":{"velocity_kp":2.5}});
+    robot["hardware"]["devices"]["joints"] = json!(["wheel", "shoulder", "wrist"]);
+    robot["hardware"]["devices"]["motors"] = json!([
+        {"name":"drive","model":"DM_J4310","bus":"can0","id":1,"joint":"wheel",
+         "direction":-1,"encoder_offset_rad":-0.25,"protocol_config":protocol},
+        {"name":"shoulder","model":"DM_J4340","bus":"can0","id":2,"joint":"shoulder",
+         "drive":native}
+    ]);
+    f.write("robot.json", robot.clone());
+    let open = || {
+        let db = Arc::new(arena_runtime::device_models::database_connect(&url).unwrap());
+        let config = arena_config::load(f.root.join("platform.json")).unwrap();
+        let store =
+            ProjectStore::with_database(&config, &f.root.join("state"), db.clone(), None).unwrap();
+        (store, db)
+    };
+    let (store, db) = open();
+    let key = "fixture:unversioned";
+    let version = db
+        .project_directory("debug")
+        .unwrap()
+        .dependencies
+        .into_iter()
+        .find(|d| d.alias == "fixture" && d.version.is_empty())
+        .unwrap()
+        .version_id;
+    let original = db.robot_definition(version).unwrap();
+    assert_eq!(
+        original["motors"][0],
+        json!({
+            "name":"drive","model":"DM_J4310","bus":"can0","id":1,"joint":"wheel",
+            "feedback":{"master_id":17,"position_range_rad":12.5,"velocity_range_rad_s":30.0},
+            "drive":{"control_mode":"mit"}
+        })
+    );
+    assert_eq!(original["motors"][1]["drive"], native);
+    let hardware = db.base_hardware(version).unwrap().unwrap();
+    assert!(hardware["devices"]["motors"][0].get("drive").is_none());
+    assert_eq!(hardware["devices"]["motors"][1]["drive"], native);
+    assert!(hardware["devices"]["motors"][1]["protocol_config"].is_null());
+    let default = store.variants(key).unwrap().remove(0);
+    let mut spec = default.spec;
+    assert!(spec.motor_drives.is_empty());
+    spec.name = "Position".into();
+    let tuning = json!({"control_mode":"position_velocity",
+        "servo":{"position_kp":6.0,"velocity_ki":0.5,"acceleration_rad_s2":42.0}});
+    spec.motor_drives.insert(
+        "drive".into(),
+        serde_json::from_value(tuning.clone()).unwrap(),
+    );
+    let saved = store
+        .save_variant(
+            key,
+            "tuned",
+            variants::Save {
+                revision: None,
+                spec: spec.clone(),
+            },
+        )
+        .unwrap();
+    let visual = saved.visual.as_ref().unwrap();
+    assert_ne!(saved.prototype, default.prototype);
+    assert_ne!(saved.revision, default.revision);
+    assert_eq!(visual["model_revision"], saved.revision);
+    assert_eq!(visual["geometry_revision"], default.revision);
+    assert_eq!(visual["url"], original["visual"]["url"]);
+    let mut scene = store.document("debug").unwrap().document;
+    let pinned = format!("fixture@tuned@{}", saved.revision);
+    scene.id = "pinned".into();
+    scene.robots[0].template = pinned.clone();
+    scene.robots[0].model_revision = Some(saved.revision.clone());
+    store
+        .save(
+            "pinned",
+            Save {
+                revision: None,
+                document: scene,
+            },
+        )
+        .unwrap();
+    spec.motor_drives.insert(
+        "drive".into(),
+        serde_json::from_value(json!({"control_mode":"velocity"})).unwrap(),
+    );
+    let updated = store
+        .save_variant(
+            key,
+            "tuned",
+            variants::Save {
+                revision: Some(saved.revision.clone()),
+                spec: spec.clone(),
+            },
+        )
+        .unwrap();
+    assert_ne!(updated.revision, saved.revision);
+    assert_eq!(
+        updated.visual.unwrap()["geometry_revision"],
+        default.revision
+    );
+    spec.component_names
+        .insert("motor:drive".into(), "Display name".into());
+    let custom_drive = json!({"control_mode":"mit","servo":{"position_kp":3.0}});
+    let custom_protocol = json!({"master_id":31,"dm_queries":true,"mit":false});
+    spec.entries.insert(
+        "component:wrist".into(),
+        serde_json::from_value(json!({
+            "kind":"component","name":"Wrist","component_type":"motor",
+            "motor":{"name":"wrist","model":"DM_J4310","bus":"can1","id":2,"joint":"wrist",
+                     "protocol_config":custom_protocol,"drive":custom_drive}
+        }))
+        .unwrap(),
+    );
+    spec.interfaces.as_mut().unwrap().components.insert(
+        "motor:drive".into(),
+        arena_config::Connection {
+            interface: "can1".into(),
+            address: Some(3),
+        },
+    );
+    let head = store
+        .save_variant(
+            key,
+            "tuned",
+            variants::Save {
+                revision: Some(updated.revision),
+                spec,
+            },
+        )
+        .unwrap();
+    assert!(head.visual.unwrap().get("geometry_revision").is_none());
+    let mut sql = postgres::Client::connect(&url, postgres::NoTls).unwrap();
+    let rows = sql
+        .query(
+            "SELECT m.motor_name, m.protocol_options, c.parameters->'motor_drive'
+             FROM arena_catalog.motor_configuration m
+             JOIN arena_catalog.proto_component c USING (proto_revision_id,entry_key)
+             JOIN arena_catalog.proto_revision r ON r.id=m.proto_revision_id
+             JOIN arena_catalog.proto p ON p.id=r.proto_id
+             WHERE p.robot_version_id=$1 AND p.proto_key='tuned' AND r.revision=$2",
+            &[&version, &head.revision],
+        )
+        .unwrap();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        let (options, drive) = match row.get::<_, &str>(0) {
+            "drive" => (protocol.clone(), json!({"control_mode":"velocity"})),
+            "shoulder" => (json!({}), native.clone()),
+            "wrist" => (custom_protocol.clone(), custom_drive.clone()),
+            name => panic!("unexpected motor {name}"),
+        };
+        assert_eq!(row.get::<_, Value>(1), options);
+        assert_eq!(row.get::<_, Value>(2), drive);
+    }
+    drop(sql);
+    drop(store);
+    drop(db);
+    // The deployment source may change independently of the frozen base.
+    robot["hardware"]["devices"]["motors"][0]["protocol_config"]["mit"] = json!(false);
+    robot["hardware"]["devices"]["motors"][1]["drive"] = json!({"control_mode":"velocity"});
+    f.write("robot.json", robot);
+    let (reopened, db) = open();
+    let restored = reopened
+        .variants(key)
+        .unwrap()
+        .into_iter()
+        .find(|v| v.id == "tuned")
+        .unwrap();
+    assert_eq!(json!(restored.spec), json!(head.spec));
+    let templates = reopened.workspace().unwrap().templates;
+    let base = templates
+        .iter()
+        .find(|t| t.variant_id == "default")
+        .unwrap();
+    assert_eq!(json!(base.motors), original["motors"]);
+    let current = templates
+        .iter()
+        .find(|t| t.is_current && t.variant_id == "tuned")
+        .unwrap();
+    let drive = current.motors.iter().find(|m| m.name == "drive").unwrap();
+    assert_eq!(json!(drive.drive), json!({"control_mode":"velocity"}));
+    assert_eq!(drive.bus, "can1");
+    assert_eq!(drive.id, 3);
+    let wrist = current.motors.iter().find(|m| m.name == "wrist").unwrap();
+    assert_eq!(json!(wrist.drive), custom_drive);
+    assert_eq!(wrist.feedback.master_id, Some(31));
+    let previous = templates.iter().find(|t| t.key == pinned).unwrap();
+    assert!(!previous.is_current);
+    let mut expected = original["motors"][0].clone();
+    expected["drive"] = tuning.clone();
+    assert_eq!(json!(previous.motors[0]), expected);
+    assert_eq!(json!(previous.motors[1].drive), native);
+    assert_eq!(
+        previous.visual.as_ref().unwrap()["geometry_revision"],
+        default.revision
+    );
+    reopened
+        .delete_variant(
+            key,
+            "tuned",
+            variants::Delete {
+                revision: head.revision,
+            },
+        )
+        .unwrap();
+    let stored = db
+        .proto_snapshot(version, "tuned", previous.model_revision.clone())
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored["spec"]["motor_drives"], json!({"drive":tuning}));
+    let document = reopened.document("pinned").unwrap().document;
+    let loaded = reopened.validate("pinned", &document).unwrap();
+    let motors = &loaded.robots[0]
+        .definition
+        .hardware
+        .as_ref()
+        .unwrap()
+        .devices
+        .motors;
+    assert_eq!(json!(motors[1].drive), native);
+    assert!(motors[1].protocol_config.is_null());
+    let motor = &motors[0];
+    assert_eq!(json!(motor.drive), tuning);
+    assert_eq!(motor.protocol_config, protocol);
+    assert_eq!(motor.encoder_offset_rad, -0.25);
+    assert_eq!(motor.direction, -1);
+    registered_drive_copies(&url);
+}
+
+// Use a second project and robot in the same disposable database. Registered
+// defaults include their motor bindings and an independent revision hash.
+fn registered_drive_copies(url: &str) {
+    use arena_runtime::project::ProjectStore;
+    let f = fixture();
+    let read = |file: &str| -> Value {
+        serde_json::from_slice(&std::fs::read(f.root.join(file)).unwrap()).unwrap()
+    };
+    let mut scene = read("scene.json");
+    scene["id"] = json!("registered");
+    f.write("scene.json", scene);
+    let mut robot = read("robot.json");
+    robot["id"] = json!("registered");
+    robot["version"] = json!("1.0.7");
+    // Deliberately use an order different from PostgreSQL's entry keys.
+    robot["hardware"]["devices"]["joints"] = json!(["wheel", "arm"]);
+    robot["hardware"]["devices"]["motors"] = json!([
+        {"name":"wheel","model":"DJI_M3508","bus":"can1","id":1,"joint":"wheel"},
+        {"name":"arm","model":"DM_J4310","bus":"can0","id":1,"joint":"arm",
+         "protocol_config":{"master_id":17,"dm_queries":true,"mit":true}}
+    ]);
+    f.write("robot.json", robot.clone());
+    let mut manifest = read("Fixture.editor.json");
+    manifest["visual"]["source_sha256"] = json!("a".repeat(64));
+    manifest["visual"]["joint_meshes"] = json!({"arm":["BODY"]});
+    manifest["component_names"] = json!({"motor:arm":"Drive motor"});
+    f.write("Fixture.editor.json", manifest.clone());
+    let proto = f.root.join("Fixture.proto");
+    let definition = serde_json::from_value(robot.clone()).unwrap();
+    let source = variants::base_variant(&proto, &definition).unwrap();
+    let registered = variants::registered_variant(&proto, &definition, source.clone()).unwrap();
+    let mut legacy_bytes = std::fs::read(&proto).unwrap();
+    legacy_bytes.extend(serde_json::to_vec(&registered.spec).unwrap());
+    legacy_bytes.extend(serde_json::to_vec(&definition.hardware).unwrap());
+    legacy_bytes.extend_from_slice(b"visual-snapshot-revision-v3-electromagnets");
+    assert_eq!(registered.revision, fingerprint(&legacy_bytes));
+    assert_ne!(registered.revision, source.revision);
+    assert_eq!(registered.spec.parts["motor:arm"], ["BODY"]);
+    assert!(
+        registered
+            .visual
+            .as_ref()
+            .unwrap()
+            .get("geometry_revision")
+            .is_none()
+    );
+    let key = "registered:1.0.7";
+    let import = json!({"schema_version":1,"project_id":"registered",
+        "variants":{(key):[registered]}});
+    let db = Arc::new(arena_runtime::device_models::database_connect(url).unwrap());
+    let open = |import: Option<&Value>| {
+        let config = arena_config::load(f.root.join("platform.json")).unwrap();
+        ProjectStore::with_database(&config, &f.root.join("state"), db.clone(), import).unwrap()
+    };
+    let store = open(Some(&import));
+    let default = store.workspace().unwrap().templates.remove(0);
+    assert_eq!(default.model_revision.as_ref(), Some(&registered.revision));
+    assert_eq!(
+        default.visual.unwrap()["geometry_revision"],
+        source.revision
+    );
+    let mut spec = registered.spec.clone();
+    spec.name = "Copy".into();
+    let mut revision = None;
+    for mode in [None, Some("position_velocity"), None] {
+        spec.motor_drives.clear();
+        if let Some(mode) = mode {
+            spec.motor_drives.insert(
+                "arm".into(),
+                serde_json::from_value(json!({"control_mode":mode})).unwrap(),
+            );
+        }
+        let copy = store
+            .save_variant(
+                key,
+                "copy",
+                variants::Save {
+                    revision,
+                    spec: spec.clone(),
+                },
+            )
+            .unwrap();
+        let visual = copy.visual.unwrap();
+        assert_eq!(visual["geometry_revision"], source.revision);
+        assert_eq!(visual["source_sha256"], manifest["visual"]["source_sha256"]);
+        assert_eq!(visual["model_revision"], copy.revision);
+        revision = Some(copy.revision);
+    }
+    spec.interfaces
+        .as_mut()
+        .unwrap()
+        .components
+        .get_mut("motor:arm")
+        .unwrap()
+        .address = Some(3);
+    let edited = store
+        .save_variant(key, "copy", variants::Save { revision, spec })
+        .unwrap();
+    assert!(edited.visual.unwrap().get("geometry_revision").is_none());
+    drop(store);
+    // The address is absent from the mesh fingerprint. It must still match
+    // the frozen hardware before the server may endorse registered geometry.
+    robot["hardware"]["devices"]["motors"][1]["protocol_config"]["master_id"] = json!(19);
+    f.write("robot.json", robot);
+    let reopened = open(None);
+    let default = reopened.workspace().unwrap().templates.remove(0);
+    assert!(default.visual.unwrap().get("geometry_revision").is_none());
+}
+
 // 整条作者配置链读写关系表；停止读旧索引，跨连接冲突、历史引用及加载配置保持。
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a disposable authoring PostgreSQL database"]

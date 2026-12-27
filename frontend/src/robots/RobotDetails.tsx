@@ -4,6 +4,9 @@ import {RobotPreviewModel as RobotModel} from '../downloads/ModelPreview';
 import {useThumbnail} from '../downloads/thumbnail';
 import {AssemblySteps,stages} from './RobotAssembly';
 import {motorEditorDefinition} from '../devices/motor-joints';
+import {damiaoRanges, isDamiao} from '../devices/damiao';
+import DamiaoDriveFields from '../devices/DamiaoDriveFields';
+import {variantModels} from './editing';
 import {resolveRobot,robotComponents,type LoadedParts} from './robot-definition';
 import {InspectorContext,PropertyTextField} from '../ui/InspectorContext';
 import PropertySection from '../ui/PropertySection';
@@ -197,8 +200,13 @@ export default function RobotDetails({
   const sourceEntry=selected?variantEditor.spec?.entries?.[selected]:undefined;
   const entryConnection=sourceEntry?.motor?variantEditor.spec?.interfaces?.components['motor:'+sourceEntry.motor.name]:undefined;
   const selectedEntry=sourceEntry&&entryConnection&&sourceEntry.motor?{...sourceEntry,motor:{...sourceEntry.motor,bus:entryConnection.interface,id:entryConnection.address??sourceEntry.motor.id}}:sourceEntry;
-  const motor = d.motors.find(m => "motor:" + m.name === selected)||selectedEntry?.motor;
-  const model = variantEditor.spec?.device_models?.find(m=>m.name===motor?.model)||deviceModels.find(m => m.name === motor?.model);
+  const baseMotor = d.motors.find(m => "motor:" + m.name === selected);
+  const motor = baseMotor || selectedEntry?.motor;
+  const models = variantModels(variantEditor.spec, deviceModels);
+  const model = models.find(m => m.name === motor?.model);
+  const damiao = isDamiao(model);
+  const overrides = variantEditor.spec?.motor_drives ?? {};
+  const frozen = !!variantEditor.spec?.device_models?.some(item=>item.name === model?.name);
   const receiver = d.imus.find(m => "imu:" + m.name === selected) || d.remotes.find(m => "remote:" + m.name === selected);
   const program = d.programs.find(p => "program:" + p.id === selected);
   const connections = selectedEntry?.motor ? ['can:'+selectedEntry.motor.bus] : selected?.startsWith("can:")
@@ -360,7 +368,7 @@ export default function RobotDetails({
       {category === "program" ? programEditor.list : <ModuleTree selected={selected} onSelect={toggleSelected} onContextMenu={entryContext} extra={entryEditing&&!entryEditing.id?entryInput:undefined} groups={Array.from(new Set(modules.filter(m=>accepts(m.id)).map(m=>m.kind))).map(kind=>({id:'kind:'+kind,label:kind,items:modules.filter(m=>accepts(m.id)&&m.kind===kind).map(m=>({id:m.id,label:m.name,ariaLabel:m.kind+' '+m.name,icon:m.id.startsWith('appearance:')?<Box sx={{display:'flex',width:16,height:16,borderRadius:'4px',overflow:'hidden',border:'1px solid #0002'}}>
         {appearanceColors(m.id).map(color=><Box key={color} sx={{flex:1,bgcolor:color}}/>)}
       </Box>:<m.Icon size={16}/>,detail:m.id===nucId?nuc.detail:m.id.startsWith('appearance:')?appearanceColors(m.id).join(' / '):d.motors.find(motor=>'motor:'+motor.name===m.id)?.model,editor:entryEditing?.id===m.id?entryInput:undefined}))}))}/>}
-      {creatingComponent&&<ComponentDialog definition={motorEditorDefinition(d,variantEditor.spec)} models={deviceModels} names={modules.filter(m=>!m.id.startsWith('appearance:')).map(m=>m.name)} onClose={()=>setCreatingComponent(false)} onCreate={entry=>{const id='component:'+crypto.randomUUID();variantEditor.patch({entries:{...variantEditor.spec?.entries,[id]:entry},parts:{...variantEditor.spec?.parts,...(entry.motor?{}:{[id]:[]})}});setSelected(id);setCreatingComponent(false);}}/>}
+      {creatingComponent&&<ComponentDialog definition={motorEditorDefinition(d,variantEditor.spec)} models={models} names={modules.filter(m=>!m.id.startsWith('appearance:')).map(m=>m.name)} onClose={()=>setCreatingComponent(false)} onCreate={entry=>{const id='component:'+crypto.randomUUID();variantEditor.patch({entries:{...variantEditor.spec?.entries,[id]:entry},parts:{...variantEditor.spec?.parts,...(entry.motor?{}:{[id]:[]})}});setSelected(id);setCreatingComponent(false);}}/>}
       <Menu disableRestoreFocus open={!!entryMenu} onClose={()=>setEntryMenu(null)} anchorReference="anchorPosition" anchorPosition={entryMenu?{left:entryMenu.left,top:entryMenu.top}:undefined} slotProps={{transition:{onExited:()=>{pendingEntry.current?.();pendingEntry.current=null;}}}}>
         {!entryId && <MenuItem disabled={variantEditor.readOnly || !!entryEditing}
           onClick={()=>{pendingEntry.current=()=>startEntry(null);setEntryMenu(null);}}>
@@ -405,7 +413,7 @@ export default function RobotDetails({
           <PropertySection title="基本属性"><PropertyRows>
             {Object.entries(values).map(([label,value])=><PropertyRow key={label} label={label}>
               {motor&&label==='型号'?<TextField select size="small" variant="standard" value={motor.model} disabled={variantEditor.readOnly} slotProps={{select:{inputProps:{'aria-label':'电机型号'}}}} onChange={event=>variantEditor.patch({motors:{...variantEditor.spec!.motors,[motor.name]:event.target.value}})}>
-                {!deviceModels.some(model=>model.name===motor.model)&&<MenuItem value={motor.model}>{motor.model}</MenuItem>}{deviceModels.map(model=><MenuItem key={model.name} value={model.name}>{model.name}</MenuItem>)}
+                {!models.some(model=>model.name===motor.model)&&<MenuItem value={motor.model}>{motor.model}</MenuItem>}{models.map(model=><MenuItem key={model.name} value={model.name}>{model.name}</MenuItem>)}
               </TextField>:<Typography variant="body2" sx={{fontSize:13,py:.5,overflowWrap:'anywhere'}}>{value}</Typography>}
             </PropertyRow>)}
           </PropertyRows></PropertySection>
@@ -421,12 +429,27 @@ export default function RobotDetails({
             </PropertySection>
             {!!dependents.length && <Box sx={{mt:3}}><PropertySection title="被以下程序依赖"><Stack spacing={1}>{dependents.map(id => <Button key={id} variant="outlined" onClick={()=>visit(id)}>{id.slice(8)}</Button>)}</Stack></PropertySection></Box>}
           </Box>}
-          {selectedEntry?.kind==='component'&&<Box sx={{mt:3}}><PropertySection title="组件参数"><ComponentFields entry={selectedEntry} definition={d} models={deviceModels} disabled={variantEditor.readOnly} onChange={entry=>variantEditor.patch({entries:{...variantEditor.spec?.entries,[selected!]:entry},...(entry.motor&&variantEditor.spec?.interfaces?{interfaces:{...variantEditor.spec.interfaces,components:{...variantEditor.spec.interfaces.components,['motor:'+entry.motor.name]:{interface:entry.motor.bus,address:entry.motor.id}}}}:{})})}/></PropertySection></Box>}
+          {baseMotor && damiao && <Box sx={{mt:3}}><PropertySection title="电机驱动">
+            <DamiaoDriveFields key={variantEditor.id} drive={baseMotor.drive} disabled={variantEditor.readOnly}
+              defaultAssembly={variantEditor.id==='default'}
+              onChange={drive=>variantEditor.patch({motor_drives:{...overrides,[baseMotor.name]:drive}})}
+              reset={Object.hasOwn(overrides,baseMotor.name) ? ()=>{
+                const next = {...overrides};
+                delete next[baseMotor.name];
+                variantEditor.patch({motor_drives:next});
+              } : undefined}/>
+          </PropertySection></Box>}
+          {selectedEntry?.kind==='component'&&<Box sx={{mt:3}}><PropertySection title="组件参数"><ComponentFields entry={selectedEntry} definition={d} models={models} disabled={variantEditor.readOnly} onChange={entry=>variantEditor.patch({entries:{...variantEditor.spec?.entries,[selected!]:entry},...(entry.motor&&variantEditor.spec?.interfaces?{interfaces:{...variantEditor.spec.interfaces,components:{...variantEditor.spec.interfaces.components,['motor:'+entry.motor.name]:{interface:entry.motor.bus,address:entry.motor.id}}}}:{})})}/></PropertySection></Box>}
           {partEditor}
           {model && <Box sx={{mt:3}}>
-            <PropertySection title="设备型号参数">
+            <PropertySection title={damiao ? '协议量程' : '设备型号参数'}>
             <Stack spacing={1}>
-              {Object.entries({协议:model.protocol,控制模式:model.command_mode,指令上限:model.command_limit,减速比:model.reduction,极限扭矩:model.torque_nm_at_limit === null ? "未定义" : `${model.torque_nm_at_limit} N·m`,...model.parameters}).map(([label,value]) => <PropertyRows key={label}><PropertyRow label={label}><Typography variant="body2" sx={{fontSize:13,py:.5,overflowWrap:"anywhere"}}>{typeof value === "object" ? JSON.stringify(value) : String(value)}</Typography></PropertyRow></PropertyRows>)}
+              {damiao && <Typography variant="caption" color="text.secondary">CAN 报文按这些量程编码和解码。实际输出受电机机械性能限制。</Typography>}
+              {damiao && frozen && <Typography variant="caption" color="text.secondary">此装配使用已保存的型号快照。</Typography>}
+              {Object.entries(damiao ? {
+                协议:'达妙 CAN',
+                ...damiaoRanges(model,baseMotor?.feedback ?? selectedEntry?.motor?.protocol_config),
+              } : {协议:model.protocol,控制模式:model.command_mode,指令上限:model.command_limit,减速比:model.reduction,极限扭矩:model.torque_nm_at_limit === null ? "未定义" : `${model.torque_nm_at_limit} N·m`,...model.parameters}).map(([label,value]) => <PropertyRows key={label}><PropertyRow label={label}><Typography variant="body2" sx={{fontSize:13,py:.5,overflowWrap:"anywhere"}}>{typeof value === "object" ? JSON.stringify(value) : String(value)}</Typography></PropertyRow></PropertyRows>)}
               <PropertyRows><PropertyRow label="参数来源"><Typography variant="body2" sx={{fontSize:13,overflowWrap:"anywhere"}}>{model.parameter_source}</Typography></PropertyRow></PropertyRows>
             </Stack></PropertySection>
           </Box>}

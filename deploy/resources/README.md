@@ -6,9 +6,9 @@
 
 托管站点在 `/register` 注册，管理员在 `/users` 授权。选择「浏览资源」后可以搜索资源包、查看缩略图和包内文件信息。选择「下载资源」还可以下载单个文件和 ZIP，并使用「本机资源」缓存模型。「使用工作空间」还包括共享项目和仿真操作。具体说明见 [站点运维](../site/README.md)。
 
-托管站点的「资源库」优先通过 WebRTC 直连一体机获取目录、原文件和 ZIP。无法直连时可自动改用同域 WSS。下载时可查看进度和速度，支持取消、重试和完整性校验。保存到下载目录的文件与 IndexedDB 预览缓存分别管理。内网独立 Resource Store 与本地 Compose 保留原有入口。
+托管站点的「资源库」优先通过 WebRTC 直连服务器获取目录、原文件和 ZIP。无法直连时可自动改用同域 WSS。下载时可查看进度和速度，支持取消、重试和完整性校验。保存到下载目录的文件与 IndexedDB 预览缓存分别管理。内网独立 Resource Store 与本地 Compose 保留原有入口。
 
-设备卡片使用单独的三维首帧和轻量模型。工作空间加载可见卡片时，浏览器经授权的数据通道读取清单中相应模型的 `preview`，校验大小和 SHA-256，按账号和内容摘要缓存。卡片预览不会将完整模型标成已下载，也不会加入用户的下载队列。重新发布设备模型时按[站点构建步骤](../site/README.md#构建站点)更新预览。生成的 GLB 只部署到一体机的私有预览目录。
+设备卡片使用单独的三维首帧和轻量模型。工作空间加载可见卡片时，浏览器经授权的数据通道读取清单中相应模型的 `preview`，校验大小和 SHA-256，按账号和内容摘要缓存。卡片预览不会将完整模型标成已下载，也不会加入用户的下载队列。重新发布设备模型时按[站点构建步骤](../site/README.md#构建站点)更新预览。生成的 GLB 只部署到服务器的私有预览目录。
 
 进入「设置 → 资源中心 → 本机资源」或访问 `/settings/resources?tab=local`，可按型号、名称、分类或版本查询，在资源包右侧点下载，或展开包后只下载一项。已下载、待下载、任务三种筛选用于查找本机状态。没有选择资源时不会预取大型模型。目录只加载缩略图和业务数据。
 
@@ -20,7 +20,7 @@
 
 ### 在新界面调用资源中心
 
-1. 将网页用到的 GLB、STL 或 BIN 通过资源发布流程纳入 `deploy/resources/catalog.json`。本地构建由 Vite 提取 `frontend/dist/` 下的条目。托管站点在一体机上读取清单，浏览器经授权的数据通道获取网页子集。发布清单或封面更新后要重启站点账号服务。
+1. 将网页用到的 GLB、STL 或 BIN 通过资源发布流程纳入 `deploy/resources/catalog.json`。本地构建由 Vite 提取 `frontend/dist/` 下的条目。托管站点在服务器上读取清单，浏览器经授权的数据通道获取网页子集。发布清单或封面更新后要重启站点账号服务。
 2. 在需要预览的位置使用 `frontend/src/downloads/DownloadGate.tsx`。传入当前操作需要的文件 URL。列表开启前在隐藏区域准备视图时，提供 `onDefer` 回调关闭准备状态。普通视图直接显示下载入口，无需跳转路由。
 3. 在子组件中用 `loadGLB(url)` 解析本机模型，其他二进制格式用 `loadBinary`。已登记的文件只从本机读取，下载按钮统一使用 `downloads.enqueue`，业务页面不要在挂载时调用它。可参考 `SceneViewport.tsx`、`scene-view.ts` 和 `DeviceModelViewport.tsx`。
 4. 新的二进制资源、上传与运行时输出使用 `downloads/resources.ts` 的 `resourceResponse`。工作空间请求使用 `downloads/workspace.ts` 的 `workspaceResponse`。在 `services/arena-accounts` 中按需登记允许的路径与权限。托管站点不支持直接用 `fetch`、静态图片 URL 或下载链接读取资源。
@@ -35,7 +35,7 @@
 
 请按[站点运维](../site/README.md)构建独立站点。资源清单、封面、文件、模型与工作空间数据优先使用 WebRTC 直连。无法直连时，支持备用通道的站点通过同域 WSS 传输，文件仍受账号权限保护。可从左下角的插头图标重试直连。后续章节中的内网 HTTP 地址用于管理资源服务和安装主机资源，不应发布到公网。
 
-## 一体机
+## 服务器
 
 已使用 systemd 的 Linux 主机可按[用户服务部署指南](../../services/resource-store/systemd/README.md)运行单文件程序。服务可在 SSH 退出后保持在线。管理操作在服务根目录执行，将下文的 `docker compose run --rm admin` 改为 `./current/resource-store`，将 `/inbox/release` 改为 `inbox/release`。以下启动命令适用于 Compose。
 
@@ -49,11 +49,11 @@ docker compose up -d --build --wait
 curl -f http://127.0.0.1:8090/readyz
 ```
 
-浏览器打开 `http://一体机地址:8090/`，按资源包或文件查找模型，使用格式、标签和自定义筛选，点击文件可预览 GLB、OBJ 和 STL。批量下载可自动合并依赖。网页 ZIP 供查看、分享和独立使用。安装到仿真主机时使用下方的「一键补齐」，它会按软件固定的清单恢复目录结构。
+浏览器打开 `http://服务器地址:8090/`，按资源包或文件查找模型，使用格式、标签和自定义筛选，点击文件可预览 GLB、OBJ 和 STL。批量下载可自动合并依赖。网页 ZIP 供查看、分享和独立使用。安装到仿真主机时使用下方的「一键补齐」，它会按软件固定的清单恢复目录结构。
 
 ### 接入其他程序
 
-打开 `/#api` 选择接口并发送请求，可复制示例或导入 `/api/v1/openapi.json`。以下命令在一体机本地执行，若绑定了指定网卡请调整地址。
+打开 `/#api` 选择接口并发送请求，可复制示例或导入 `/api/v1/openapi.json`。以下命令在服务器本地执行，若绑定了指定网卡请调整地址。
 
 ```bash
 base=http://127.0.0.1:8090
@@ -71,7 +71,7 @@ curl -fL "$base/api/v1/download?resource=heavy&resource=world&deps=1" -o selecti
 
 ## 仿真主机安装
 
-在解压后的 `gkd-arena` 目录创建 `.env`，把 `ARENA_RESOURCE_URL` 设为一体机的**根地址**，例如 `ARENA_RESOURCE_URL=http://192.168.1.20:8090`。另一台机器上的服务必须使用实际可达的地址。如果使用了网络代理，请为一体机 IP 设置 `NO_PROXY` 或 `no_proxy`，保证下载进程直连。
+在解压后的 `gkd-arena` 目录创建 `.env`，把 `ARENA_RESOURCE_URL` 设为服务器的**根地址**，例如 `ARENA_RESOURCE_URL=http://192.168.1.20:8090`。另一台机器上的服务必须使用实际可达的地址。如果使用了网络代理，请为服务器 IP 设置 `NO_PROXY` 或 `no_proxy`，保证下载进程直连。
 
 执行 `docker compose up -d`，打开 `http://127.0.0.1:17900/settings/resources?target=server`，点击「一键补齐」。启动所需的普通场地、机器人和设备依赖会按顺序下载。完成后 Arena 自动启动，其他主机资源可在仿真服务页单独安装。下载器需要对本地资源目录有写权限，默认 UID/GID 1000，可用 `ARENA_RESOURCE_UID`、`ARENA_RESOURCE_GID` 调整。
 
@@ -92,7 +92,7 @@ python3 tools/package_compose.py --software-only /tmp/arena-software.tar.gz
 
 同次发布生成两份清单。只把 `catalog.json` 和 `objects/` 随资源服务交付。服务端清单以 `filename`、`label` 和 `group` 描述文件，场地模型相同的预览副本合并，步兵网格归入 Infantry。含安装路径的 `arena-install.json` 仅随软件交付，复制到软件端的 `deploy/resources/catalog.json`。生成时检查两份清单覆盖的摘要和大小完全一致。不要把服务端清单复制到软件端。
 
-已有 0.1.0 数据时，可用下列命令从固定的安装清单重新生成服务端元数据。升级一体机程序后，将生成的 `catalog.json` 放入一体机空的 `inbox/release/`，再执行下方发布命令。相同摘要的数据只校验和复用，缺少对象时发布会停止。
+已有 0.1.0 数据时，可用下列命令从固定的安装清单重新生成服务端元数据。升级资源服务后，将生成的 `catalog.json` 放入服务器上空的 `inbox/release/`，再执行下方发布命令。相同摘要的数据只校验和复用，缺少对象时发布会停止。
 
 ```bash
 python3 tools/resource_library.py deploy/resources/catalog.json .resource-store/metadata
@@ -105,7 +105,7 @@ python3 services/resource-store/package.py /tmp/arena-resource-store-0.2.0-linux
   --data .resource-store --version 0.2.0 --arch amd64
 ```
 
-日常更新将 `.resource-store/` 内的 `catalog.json` 和 `objects/` 传到一体机的 `resource-store/inbox/release/`，不要覆盖在线的 `store/`。在一体机服务目录执行下列命令。
+日常更新将 `.resource-store/` 内的 `catalog.json` 和 `objects/` 传到服务器的 `resource-store/inbox/release/`，不要覆盖在线的 `store/`。在资源服务目录执行下列命令。
 
 ```bash
 docker compose run --rm admin publish -from /inbox/release -dry-run
