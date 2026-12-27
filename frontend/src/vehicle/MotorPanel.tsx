@@ -24,8 +24,9 @@ export default function MotorPanel({v,monitor:m}:{v:DebugTools;monitor:Monitor})
           {rows.map(motor=>{
             const b=mapping.find(link=>link.motor.name===motor.name);
             const raw=b&&motors.get(b)?.feedback;
-            const stale=raw&&now-raw.seen>1500;
-            const state=stale?'反馈过期':b?.damiao?(raw?damiaoStatus(raw.frame):'暂无反馈'):undefined;
+            const historic=m.state==='stopped'?'上次反馈':m.paused?'已冻结':undefined;
+            const stale=raw&&(historic||now-raw.seen>1500);
+            const state=stale?(historic??'反馈过期'):b?.damiao?(raw?damiaoStatus(raw.frame):'暂无反馈'):undefined;
             const s=b&&raw?b.decode(raw.frame):[];
             const show=(index:number)=>{
               const item=s[index];

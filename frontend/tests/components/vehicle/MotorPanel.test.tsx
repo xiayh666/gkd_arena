@@ -95,3 +95,16 @@ test('CAN command details contain only command targets, and a replay never impli
   expect(screen.getByText('反馈状态').nextElementSibling).toHaveTextContent('失能');
   expect(screen.queryByText('前馈力矩')).toBeNull();
 });
+
+test('stopping acquisition immediately demotes the last enabled status and command to history',()=>{
+  const {v,monitor,add}=fixture();
+  add(1,'8000800000000800',1);
+  add(17,'118000800FFF2119',2);
+  add(0x7ff,'0100330A',3);
+  add(17,'0100330A02000000',4);
+  render(<MotorPanel v={v} monitor={{...monitor(4),state:'stopped'}}/>);
+  expect(screen.getByText('反馈状态').nextElementSibling).toHaveTextContent('已停止 · 上次使能');
+  expect(screen.getByText('最近运动指令').nextElementSibling).toHaveTextContent('MIT · 0x001 · 已停止');
+  expect(screen.getByText('模式读取应答').nextElementSibling).toHaveTextContent('位置速度 · 已停止');
+  expect(screen.getByRole('row',{name:'base'})).toHaveTextContent('上次反馈');
+});

@@ -15,20 +15,21 @@ export function DriveReadings({link,monitor}:{link:Binding;monitor:Monitor}){
   const {motors,now}=monitor.snapshot;
   const {feedback,command,modeReply}=motors.get(link)??{};
   const configured=link.motor.drive?.control_mode;
-  const expired=(seen:number)=>now-seen>1500;
+  const history=monitor.state==='stopped'?'已停止':monitor.paused?'已冻结':undefined;
+  const mark=(seen:number)=>history?' · '+history:now-seen>1500?' · 过期':'';
   const status=feedback?damiaoStatus(feedback.frame):'暂无反馈';
-  const stale=feedback&&expired(feedback.seen);
+  const stale=feedback&&(history||now-feedback.seen>1500);
   return <Box component="dl" sx={{m:0,display:'grid',gridTemplateColumns:'auto 1fr',columnGap:1.5,rowGap:.5,typography:'body2',
     '& dt':{color:'text.secondary'},'& dd':{m:0,overflowWrap:'anywhere'}}}>
     <dt>装配预设</dt><dd>{configured?damiaoModeLabels[configured]:'未知'}</dd>
-    <dt>最近运动指令</dt><dd>{command?damiaoModeLabels[command.mode]+' · 0x'+idText(command.frame)+(expired(command.seen)?' · 过期':''):'未观测到'}</dd>
+    <dt>最近运动指令</dt><dd>{command?damiaoModeLabels[command.mode]+' · 0x'+idText(command.frame)+mark(command.seen):'未观测到'}</dd>
     {modeReply&&<>
       <dt>{byte(modeReply.frame,2)===0x33?'模式读取应答':'模式写入回显'}</dt>
-      <dd>{damiaoModeLabels[modeReply.mode]}{expired(modeReply.seen)&&' · 过期'}</dd>
+      <dd>{damiaoModeLabels[modeReply.mode]}{mark(modeReply.seen)}</dd>
     </>}
     <dt>反馈状态</dt>
     <Box component="dd" sx={{color:stale||!feedback?'text.secondary':(byte(feedback.frame,0)>>4)>1?'error.main':'text.primary'}}>
-      {stale?'反馈过期 · 上次'+status:status}
+      {stale?(history??'反馈过期')+' · 上次'+status:status}
     </Box>
   </Box>;
 }

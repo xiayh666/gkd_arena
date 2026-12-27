@@ -49,7 +49,7 @@ export default function FrameBrowser({monitor:m,robot,mapping,initialMotor}:{
           </TableRow></TableHead>
           <TableBody>{rows.map(r=>{
             const f=r.frame;
-            const stale=now-r.seen>1500;
+            const stale=m.state==='stopped'||m.paused||now-r.seen>1500;
             return <TableRow hover selected={current?.frame===r.frame} aria-selected={current?.frame===r.frame} key={r.key} tabIndex={0} sx={{cursor:'pointer'}}
               onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(r);}}} onClick={()=>pick(r)}>
               <TableCell sx={cell}>{f.bus}</TableCell>
