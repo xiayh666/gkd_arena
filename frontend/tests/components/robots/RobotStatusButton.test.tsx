@@ -87,7 +87,7 @@ test('counts affected robots, links to the affected object and updates the open 
     programs ? {label: '查看实例程序', run: () => select(r.instance_id)} : undefined);
   const {rerender} = render(<RobotStatusButton issues={issues}/>);
   const button = screen.getByRole('button', {name: '机器人状态 · 2 台异常'});
-  expect(button).toHaveTextContent('2 台异常');
+  expect(button.textContent).toBe('2');
   fireEvent.click(button);
   const dialog = await screen.findByRole('dialog', {name:'机器人异常'});
   expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
@@ -100,11 +100,13 @@ test('counts affected robots, links to the affected object and updates the open 
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   fireEvent.click(button);
   rerender(<RobotStatusButton issues={[]}/>);
-  expect(button).toHaveTextContent('暂无异常');
+  expect(button).toHaveAccessibleName('机器人状态 · 暂无异常');
+  expect(button.textContent).toBe('');
   expect(screen.getByRole('dialog')).toHaveTextContent('暂无机器人异常');
   expect(screen.queryByText('alpha')).not.toBeInTheDocument();
   rerender(<RobotStatusButton issues={[]} unavailable="连接已断开"/>);
-  expect(button).toHaveTextContent('暂不可用');
+  expect(button).toHaveAccessibleName('机器人状态 · 暂不可用');
+  expect(button.textContent).toBe('');
   expect(screen.getByRole('dialog')).toHaveTextContent('连接已断开');
   expect(screen.queryByText('暂无机器人异常')).not.toBeInTheDocument();
 });

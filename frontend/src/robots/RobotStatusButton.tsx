@@ -1,6 +1,6 @@
 import {useId, useState} from 'react';
-import {Box, Button, Divider, List, ListItemButton, Popover, Stack, Tooltip, Typography} from '@mui/material';
-import {Bot, ChevronRight, CircleAlert} from 'lucide-react';
+import {Badge, Box, Divider, IconButton, List, ListItemButton, Popover, Stack, Tooltip, Typography} from '@mui/material';
+import {Bot, BotOff, ChevronRight, CircleAlert} from 'lucide-react';
 import type {RobotIssue} from './robot-issues';
 
 export default function RobotStatusButton({issues, unavailable}: {
@@ -14,14 +14,13 @@ export default function RobotStatusButton({issues, unavailable}: {
   const label = '机器人状态 · ' + summary;
   return <>
     <Tooltip title={label} describeChild>
-      <Button aria-label={label} aria-haspopup="dialog" aria-expanded={!!anchor} aria-controls={anchor ? id : undefined}
-        color={count ? 'error' : 'inherit'} sx={{minWidth: 32, height: 28, px: .75, gap: .5,
-          fontSize: 12, whiteSpace: 'nowrap', borderRadius: '8px'}}
+      <IconButton size="small" aria-label={label} aria-live="polite" aria-haspopup="dialog"
+        aria-expanded={!!anchor} aria-controls={anchor ? id : undefined} color={count ? 'error' : 'inherit'}
         onClick={event => setAnchor(event.currentTarget)}>
-        <Bot size={17}/>
-        <Box component="span" sx={{'@container project (max-width: 600px)': {display: 'none'}}}>机器人</Box>
-        <span aria-live="polite">{summary}</span>
-      </Button>
+        {count ? <Badge badgeContent={count} color="error" aria-hidden sx={{
+          '& .MuiBadge-badge': {height: 14, minWidth: 14, px: .375, fontSize: 10, fontWeight: 600},
+        }}><Bot size={17}/></Badge> : unavailable ? <BotOff size={17} aria-hidden/> : <Bot size={17} aria-hidden/>}
+      </IconButton>
     </Tooltip>
     <Popover open={!!anchor} anchorEl={anchor} onClose={() => setAnchor(null)}
       anchorOrigin={{vertical: 'top', horizontal: 'right'}} transformOrigin={{vertical: 'bottom', horizontal: 'right'}}

@@ -1,5 +1,7 @@
 # Arena 公开源码
 
+2026-12-27 本机编辑器预览调整设备连接、三维故障提示和状态栏。设备连接按总线及串口分组，顶部选择实例，在设备行选择电机。故障网格直接着色，可点选定位。状态栏以图标、数值和异常徽章呈现。Firefox 在 Heavy 上检查了三种模拟故障与恢复，模型中可见对应部件变红。检查范围为本机浏览器预览。自动套件留给 Actions。
+
 2026-12-27 本机 main 预览整理工作区菜单和停靠面板。项目场景和 PROTO 共用选择面板。「视图」列出已打开的所有面板，紫条跟随停靠内容和键盘焦点。「调试」提供运行诊断、场景兼容性、CAN 记录和 NUC 工具。层级支持缩进和展开动画，右键或 Shift+F10 打开操作。状态栏显示连接、保存、仿真倍率、接触点、电控和异常，场景视图标出机器人状态。新版私有 MuJoCo Worker 支持虚拟电机断电、双向通讯中断和反馈错误。公开主线通过 Worker 能力声明启用控件，托管摘要尚未更新。Firefox 本机预览检查了内容聚焦、层级开合及 Heavy 单电机三种故障设置和恢复。自动套件留给 GitHub Actions，正式站、真车及实际物理效果未验收。使用步骤见 doc/vehicle-debug/README.md，样式约定见 doc/frontend/window-style.md。
 
 2026-12-27 refactor/effect 第三轮把主站入口、授权工作区、按需工作台和对象服务串在同一棵作用域树下。frontend/src/core/application.ts 持有运行时，frontend/src/application/workspace.ts 装配服务。账号撤销等待工作区清理，初次挂载在登记作用域后才执行。障碍图实验以快照状态决定能否立即重试和提交推演。模型、预览图、下载和设备目录变更按工作区隔离。目录入口保留轻量的模型服务，首次请求三维模型时并行加载解码器和模型数据。项目准备见 frontend/src/projects/open.ts。场景历史、装配与程序共用修订、型号编辑、仿真导航锁、调试和 Agent 更新可在无界面环境检查。独立资源站由 services/resource-store/web/src/application/store.ts 管理自己的运行时。接入示例及测试分组见 doc/frontend/effect.md、doc/frontend/preparation.md、tests/README.md。此分支仅执行 Actions，按提交核对结果，不合并或部署。未验收生产账号、私有模型、实车、原生出力和物理效果。

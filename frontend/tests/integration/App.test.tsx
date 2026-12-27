@@ -93,7 +93,7 @@ test("navigation, live robot status and scene operation", async () => {
     expect(screen.getByRole("button", { name: "启动场景" })).toBeEnabled(),
   );
   const statusBar = screen.getByLabelText("场景状态栏");
-  expect(statusBar).toHaveTextContent("已连接");
+  expect(statusBar.textContent).toBe("");
   const connection = within(statusBar).getByRole("button", { name: "连接状态：已连接" });
   expect(within(statusBar).getByRole("button", { name: "场景状态：已加载" })).toBeInTheDocument();
   expect(within(statusBar).getByRole("button", { name: "运行状态：已停止" })).toBeInTheDocument();

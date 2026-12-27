@@ -1,5 +1,5 @@
 import {motorFaultLabels} from '../scene/MotorFaultControls';
-import type {ViewportMarker} from '../scene/SceneViewport';
+import type {FaultPart} from '../scene/part-faults';
 import PanelDock from '../ui/PanelDock';
 import {menuPosition} from '../ui/menu-trigger';
 import ProjectTools from './ProjectTools';
@@ -197,17 +197,19 @@ export default function ProjectEditor({
     showPanel(panel);
   };
   const context={graph,target,open};
-  const pick=(id:ObjectId)=>{
+  const focusMotor=(name:string,entity:SceneEntity=target)=>{
+    if(entity.kind!=='robot'||!entity.definition?.motors.some(motor => motor.name === name))return;
+    setSelected(entity.id,name);
+    if((layout.getNodeById('viewport') as TabNode|undefined)?.isVisible())setFocusRequest(n=>n+1);
+  };
+  const pick=(id:ObjectId,part?:string)=>{
     const entity=graph.byId.get(id);
     if(!entity)return;
-    setSelected(id);
     if(id!==null)setSceneExpanded(true);
-  };
-
-  const focusMotor=(name:string)=>{
-    if(target.kind!=='robot'||!target.definition?.motors.some(motor => motor.name === name))return;
-    setSelected(target.id,name);
-    if((layout.getNodeById('viewport') as TabNode|undefined)?.isVisible())setFocusRequest(n=>n+1);
+    if(part && entity.kind==='robot'){
+      focusMotor(part, entity);
+      showPanel('devices');
+    }else setSelected(id);
   };
   useEffect(()=>{
     setHierarchyMenu(null);setRenaming(null);setSectionRequest(undefined);
@@ -240,7 +242,8 @@ export default function ProjectEditor({
   };
   const addRobot = (key:string) => apply({type:'addRobot', key});
   const addObject = (geometry:ObjectGeometry) => apply({type:'addObject', geometry});
-  const faults = simulation.motorFaults;
+  const faults = simulation.locked ? simulation.motorFaults : undefined;
+  const faultParts: FaultPart[] = [];
   const issues = robotIssues(liveScene, online, (runtime, programs) => {
     const entity = graph.robots.find(item => item.runtime === runtime);
     if (!entity) return;
@@ -251,35 +254,20 @@ export default function ProjectEditor({
   for (const entity of graph.robots) {
     const motorFaults = faults?.states.filter(state => state.robot === entity.id);
     if (!motorFaults?.length) continue;
+    for (const {motor} of motorFaults) {
+      const meshes = entity.parts[motor];
+      if (meshes?.length) faultParts.push({robot:entity.id, motor, meshes});
+    }
     const key = 'sim:' + entity.id;
     const details = motorFaults.map(state => state.motor + ' · ' + motorFaultLabels[state.fault]);
     const issue = issues.find(item => item.key === key);
     if (issue) issue.details.push(...details);
     else issues.push({key, name:entity.label, details, action:{
-      label:'查看电机状态', run:() => {setSelected(entity.id, motorFaults[0].motor); showPanel('devices');},
+      label:'查看电机状态', run:() => pick(entity.id, motorFaults[0].motor),
     }});
   }
   const faultTarget = robot?.definition?.motors.length ? robot
     : graph.robots.find(entity => entity.definition?.motors.length);
-  const markers: ViewportMarker[] = graph.robots.flatMap(entity => {
-    const issue = entity.runtime ? issues.find(item => item.key === 'sim:' + entity.id) : undefined;
-    const runtime = online ? entity.runtime : undefined;
-    const ready = graph.bound && ['running','software_running'].includes(liveScene.phase) &&
-      runtime?.phase === 'running' && runtime.environment_running && runtime.devices_ready;
-    const motorFaults = faults?.states.filter(state => state.robot === entity.id) ?? [];
-    const state = issue ? '异常' : ready ? '运行中' : !online ? '离线'
-      : runtime?.phase === 'starting' ? '启动中' : '未运行';
-    const status = issue?.details.join(' · ') ?? state;
-    return [{
-      id:entity.key, robot:entity.id, label:entity.label + ' · ' + state, detail:status,
-      tone:issue || motorFaults.length ? 'fault' : ready ? 'healthy' : 'idle',
-      select:issue?.action?.run ?? (() => open(entity, 'inspector')),
-    }, ...motorFaults.flatMap(({motor, fault}): ViewportMarker[] => entity.parts[motor]?.length ? [{
-      id:entity.key + '/' + motor, robot:entity.id, meshes:entity.parts[motor], label:motor,
-      detail:motorFaultLabels[fault], tone:'fault',
-      select:() => {setSelected(entity.id, motor); showPanel('devices');},
-    }] : [])];
-  });
   useEffect(() => {
     if (!editor.dirty || simulation.locked) return;
     const guard = (event: BeforeUnloadEvent) => {
@@ -507,7 +495,7 @@ export default function ProjectEditor({
         focusRequest={focusRequest}
         disabled={editDisabled}
         onSelect={pick}
-        markers={markers}
+        faultParts={faultParts}
         partNames={robot&&motor?robot.parts[motor]:undefined}
         onObjectMenu={(id,left,top,mesh)=>{pick(id);setHierarchyMenu({left,top,target:id,mesh});}}
         onChange={(id, value) => apply({type:'pose', id, value})}
@@ -674,7 +662,7 @@ export default function ProjectEditor({
               navigation:<ObjectPanelFrame {...context} panel="navigation">{navigation(node.isVisible())}</ObjectPanelFrame>,
               inspector:<ObjectPanelFrame {...context} panel="inspector">{inspector}</ObjectPanelFrame>,
               devices:<ObjectPanelFrame {...context} panel="devices">
-                {robot&&<SceneDevices target={robot} motor={motor} focusMotor={focusMotor} faults={faults}/>}
+                {robot&&<SceneDevices target={robot} motor={motor} focusRequest={focusRequest} focusMotor={focusMotor} faults={faults}/>}
               </ObjectPanelFrame>,
               console:<Stack spacing={1} sx={{alignItems:"flex-start"}}>
                 {browser && <Typography variant="body2" color={simulation.session?.error?'error':'text.secondary'}>

@@ -11,6 +11,7 @@ vi.mock("@/scene/scene-view", () => ({
   SceneView: class {
     sync = vi.fn();
     setWorld = vi.fn();
+    setPartFaults = vi.fn();
     focus = vi.fn();
     mode = vi.fn();
     dispose = vi.fn();
@@ -85,6 +86,24 @@ test("viewport forwards transforms to current callbacks and disposes on exit", (
   unmount();
   expect(view.dispose).toHaveBeenCalledOnce();
 });
+test("part faults and selection share the viewport without floating status buttons", () => {
+  const props = {
+    instances:[{id:"robot", template:"fixture", translation_m:[0,0,0] as [number,number,number],
+      yaw_rad:0, programs:null}],
+    selected:"robot", disabled:true, onSelect:vi.fn(), onChange:vi.fn(),
+  };
+  const parts = [{robot:"robot", motor:"elbow", meshes:["elbow-mesh"]}];
+  const {rerender} = render(<SceneViewport {...props} faultParts={parts} partNames={parts[0].meshes}/>);
+  const view = state.view;
+  expect(view.setPartFaults).toHaveBeenLastCalledWith(parts);
+  expect(screen.getByLabelText("三维场景视口").querySelector("button")).toBeNull();
+  state.select("robot", "elbow");
+  expect(props.onSelect).toHaveBeenCalledWith("robot", "elbow");
+  rerender(<SceneViewport {...props}/>);
+  expect(state.view).toBe(view);
+  expect(view.setPartFaults).toHaveBeenLastCalledWith([]);
+});
+
 // Material工具按钮与快捷键驱动同一个视口控制器；输入框不应触发场景快捷键。
 test("toolbar and focused viewport shortcuts share editing controls", () => {
   render(

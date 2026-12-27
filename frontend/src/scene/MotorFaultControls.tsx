@@ -1,4 +1,5 @@
-import {Button, MenuItem, Stack, TextField, Typography} from '@mui/material';
+import {Button, MenuItem, Stack, TextField, Tooltip} from '@mui/material';
+import {RotateCcw} from 'lucide-react';
 import type {MotorFault, MotorFaultState} from '../simulation/motorFaults';
 
 export const motorFaultLabels: Record<MotorFault, string> = {
@@ -15,19 +16,24 @@ export type MotorFaultControlsPort = {
   reset: () => Promise<void>;
 };
 
-export default function MotorFaultControls({motor, robot, port}: {
+export default function MotorFaultControls({motor, robot, fault, port}: {
   motor: string;
   robot: string;
+  fault: MotorFault;
   port: MotorFaultControlsPort;
 }) {
-  const fault = port.states.find(item => item.robot === robot && item.motor === motor)?.fault ?? 'none';
-  return <Stack spacing={1} sx={{py:1}}>
+  return <Stack spacing={.5} sx={{pt:1.5, pb:1, pl:4.5, pr:1,
+    '@container (max-width: 240px)':{pl:1}}}>
     <TextField select fullWidth size="small" label="电机仿真故障" value={fault} disabled={port.pending}
+      sx={{'& .MuiOutlinedInput-root':{fontSize:13, borderRadius:'8px'},
+        '& .MuiSelect-select':{py:1, color:fault==='none'?'text.secondary':'error.main'}}}
       onChange={event => void port.set(robot, motor, event.target.value as MotorFault)}>
       {Object.entries(motorFaultLabels).map(([value, label]) => <MenuItem value={value} key={value}>{label}</MenuItem>)}
     </TextField>
-    <Typography variant="caption" color="text.secondary">仅作用于本次浏览器仿真</Typography>
-    {port.states.length > 0 && <Button size="small" disabled={port.pending}
-      onClick={() => void port.reset()}>清除全部模拟故障</Button>}
+    {port.states.length > 0 && <Tooltip describeChild title={'清除本次仿真中所有机器人的 ' + port.states.length + ' 项模拟故障'}>
+      <span><Button size="small" disabled={port.pending} startIcon={<RotateCcw size={14}/>}
+        sx={{px:.75, borderRadius:'8px', fontSize:12, textAlign:'left'}}
+        onClick={() => void port.reset()}>清除全部模拟故障</Button></span>
+    </Tooltip>}
   </Stack>;
 }

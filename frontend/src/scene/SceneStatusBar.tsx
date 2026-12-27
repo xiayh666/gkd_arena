@@ -1,14 +1,30 @@
 import {useEffect, useState, type ReactNode} from 'react';
-import {Box, Button, Tooltip, Typography, type ButtonProps} from '@mui/material';
+import {Box, IconButton, Tooltip, Typography, type IconButtonProps} from '@mui/material';
 import {
-  Activity, CircleAlert, CirclePause, CirclePlay, FileCheck, FileClock,
-  LoaderCircle, Monitor, Pause, Save, Wifi, WifiOff, type LucideIcon,
+  Activity, Blend, CircleAlert, CircleHelp, CirclePause, CirclePlay, CircleStop, Cpu, FileCheck,
+  FileClock, Gauge, LoaderCircle, Monitor, Pause, Save, Timer, Unplug, Wifi, WifiOff, type LucideIcon,
 } from 'lucide-react';
 import {phase} from '../api';
 import {controllersFor, type RobotBinding} from '../robots/robot-issues';
 import type {LiveView} from '../simulation/runtime';
 
 type Reading = {run: LiveView; seconds: string; speed?: string; contacts: number};
+
+function Metric({icon: Icon, label, value, hideBelow}: {
+  icon: LucideIcon; label: string; value: string; hideBelow: number;
+}) {
+  const description = label + '：' + value;
+  return <Tooltip title={description} describeChild>
+    <Typography component="span" variant="caption" role="img" tabIndex={0} aria-label={description} sx={{
+      display: 'inline-flex', alignItems: 'center', gap: .5, mx: .75, whiteSpace: 'nowrap',
+      fontVariantNumeric: 'tabular-nums', borderRadius: '4px',
+      '&:focus-visible': {outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2},
+      ['@container project (max-width: ' + hideBelow + 'px)']: {display: 'none'},
+    }}>
+      <Icon size={15} aria-hidden/>{value}
+    </Typography>
+  </Tooltip>;
+}
 
 function SimulationTime({run, paused}: {run: LiveView; paused: boolean}) {
   const [reading, setReading] = useState<Reading>();
@@ -27,31 +43,21 @@ function SimulationTime({run, paused}: {run: LiveView; paused: boolean}) {
     });
   }, [run, paused]);
   if (reading?.run !== run) return null;
-  return <Tooltip title="仿真时间、实际运行倍率与当前接触点数">
-    <Typography variant="caption" noWrap sx={{fontVariantNumeric: 'tabular-nums', mx: .5,
-      '@container project (max-width: 630px)': {display: 'none'}}}>
-      仿真 {reading.seconds} s{!paused && reading.speed && ' · ' + reading.speed}
-      <Box component="span" sx={{'@container project (max-width: 800px)': {display: 'none'}}}>
-        {' · 接触点 ' + reading.contacts}
-      </Box>
-    </Typography>
-  </Tooltip>;
+  return <>
+    <Metric icon={Timer} label="仿真时间" value={reading.seconds + ' s'} hideBelow={340}/>
+    {!paused && reading.speed && <Metric icon={Gauge} label="实际运行倍率" value={reading.speed} hideBelow={420}/>}
+    <Metric icon={Blend} label="接触点" value={String(reading.contacts)} hideBelow={500}/>
+  </>;
 }
 
-function StatusButton({title, label, caption, icon: Icon, color = 'inherit', onClick, compact = false}: {
-  title: string; label: string; caption: string; icon: LucideIcon;
-  color?: ButtonProps['color']; onClick: () => void; compact?: boolean;
+function StatusButton({title, label, icon: Icon, color = 'inherit', onClick}: {
+  title: string; label: string; icon: LucideIcon;
+  color?: IconButtonProps['color']; onClick: () => void;
 }) {
   return <Tooltip title={label + ' · ' + title} describeChild>
-    <Button aria-label={label} color={color} onClick={onClick} sx={{
-      minWidth: 32, height: 28, px: .75, gap: .5, flexShrink: 0, borderRadius: '8px',
-      whiteSpace: 'nowrap', fontSize: 12,
-    }}>
-      <Icon size={17}/>
-      <Box component="span" sx={{'@container project (max-width: 510px)': {display: compact ? 'none' : 'inline'}}}>
-        {caption}
-      </Box>
-    </Button>
+    <IconButton aria-label={label} color={color} onClick={onClick} size="small">
+      <Icon size={17} aria-hidden/>
+    </IconButton>
   </Tooltip>;
 }
 
@@ -92,36 +98,34 @@ export default function SceneStatusBar({
   const controllers = running ? robots.flatMap(controllersFor) : [];
   const active = controllers.filter(({program}) => program?.phase === 'running').length;
   const openConsole = () => onNavigate('console');
+  const runtimeIcon = failed ? CircleAlert : pending ? LoaderCircle : !available ? Unplug
+    : paused ? CirclePause : running ? CirclePlay : CircleStop;
 
   return <Box component="footer" aria-label="场景状态栏" sx={{
     display: 'flex', alignItems: 'center', gap: .25, px: 1, overflowX: 'auto',
     height: 36, flexShrink: 0, borderTop: 1, borderColor: 'divider',
     bgcolor: 'background.paper', color: 'text.secondary',
+    '& .MuiIconButton-root': {width: 32, height: 28, borderRadius: '8px', flexShrink: 0},
+    '& .MuiIconButton-root.Mui-focusVisible': {outline: '2px solid', outlineColor: 'primary.main'},
   }}>
-    {local ? <StatusButton label="离线项目" caption="离线项目" icon={Monitor}
-      title="查看控制台" onClick={openConsole} compact/>
-      : <StatusButton label={'连接状态：' + connection} caption={connection} icon={connected ? Wifi : WifiOff}
+    {local ? <StatusButton label="离线项目" icon={Monitor}
+      title="查看控制台" onClick={openConsole}/>
+      : <StatusButton label={'连接状态：' + connection} icon={connected ? Wifi : WifiOff}
         color={connected ? 'success' : connected === false ? 'error' : 'inherit'}
-        title="查看控制台" onClick={openConsole} compact/>}
-    <StatusButton label={'场景状态：' + document} caption={document}
+        title="查看控制台" onClick={openConsole}/>}
+    <StatusButton label={'场景状态：' + document}
       icon={working ? LoaderCircle : dirty ? Save : applied || browser ? FileCheck : FileClock}
       color={dirty || working ? 'warning' : applied ? 'success' : 'inherit'}
-      title="打开场景选择" onClick={onOpenScenes} compact/>
+      title="打开场景选择" onClick={onOpenScenes}/>
     <Box sx={{flex: 1}}/>
     {running && simulation && <SimulationTime run={simulation} paused={paused}/>}
-    {controllers.length > 0 && <Tooltip title="运行中的电控数 / 已配置或手动启动的电控数">
-      <Typography variant="caption" noWrap sx={{fontVariantNumeric: 'tabular-nums', mx: .5,
-        '@container project (max-width: 510px)': {display: 'none'}}}>
-        电控 {active}/{controllers.length}
-      </Typography>
-    </Tooltip>}
+    {controllers.length > 0 && <Metric icon={Cpu} label="运行电控 / 已配置或手动启动的电控"
+      value={active + '/' + controllers.length} hideBelow={260}/>}
     {robotStatus}
-    <StatusButton label={'运行状态：' + runtime} caption={runtime}
-      icon={failed ? CircleAlert : pending ? LoaderCircle : running && !paused ? CirclePlay : CirclePause}
+    <StatusButton label={'运行状态：' + runtime} icon={runtimeIcon}
       color={failed ? 'error' : pending || paused ? 'warning' : running ? 'success' : 'inherit'}
       title="查看控制台" onClick={openConsole}/>
-    <StatusButton label={'物理步进：' + physics} caption={'物理 ' + physics}
-      icon={stepping ? Activity : Pause} color={stepping ? 'success' : 'inherit'}
-      title="查看场景视图" onClick={() => onNavigate('viewport')} compact/>
+    <StatusButton label={'物理步进：' + physics} icon={!available ? CircleHelp : stepping ? Activity : Pause}
+      color={stepping ? 'success' : 'inherit'} title="查看场景视图" onClick={() => onNavigate('viewport')}/>
   </Box>;
 }

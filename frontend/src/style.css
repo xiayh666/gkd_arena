@@ -779,34 +779,3 @@ html[data-robot-motion-active="true"] .MuiDrawer-docked { transition: none !impo
   .operator-host .magnet-controls > span { margin: 0; }
   .operator-host .remote-control > :first-child { flex-wrap: wrap; }
 }
-
-.scene-status-marker {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transform: translate(-50%, -115%);
-  padding: 4px 8px;
-  max-width: 180px;
-  border: 1px solid #cac4d0;
-  border-radius: 8px;
-  background: #fffbff;
-  color: #49454f;
-  font: inherit;
-  font-size: 12px;
-  white-space: nowrap;
-  cursor: pointer;
-  pointer-events: auto;
-}
-.scene-status-marker[hidden] { display: none; }
-.scene-status-marker > span:first-child {
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 50%;
-  background: currentColor;
-}
-.scene-status-marker > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.scene-status-marker[data-tone="healthy"] { color: #286347; }
-.scene-status-marker[data-tone="fault"] { color: #a32227; border-color: #db9294; }
-.scene-status-marker:focus-visible { outline: 2px solid #6750a4; outline-offset: 2px; }
