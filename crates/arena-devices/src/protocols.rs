@@ -1,10 +1,10 @@
 //! Built-in codecs. Model-specific limits and addresses are supplied as data.
 use crate::{
-    quantize, CanAddress, CanFrame, CommandMode, CommandState, DecodedCommand, JointSample,
-    ModelDefinition, MotorDriver, MotorSpec, Registry,
+    CanAddress, CanFrame, CommandMode, CommandState, DamiaoMode, DecodedCommand, JointSample,
+    ModelDefinition, MotorDriver, MotorSpec, Registry, quantize,
 };
-use anyhow::{ensure, Context, Result};
-use serde::{de::DeserializeOwned, Deserialize};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::f64::consts::TAU;
 
@@ -140,19 +140,33 @@ struct VelocityParameters {
 struct VelocityOptions {
     #[serde(default)]
     master_id: u32,
-    #[serde(default)]
-    dm_queries: bool,
-    #[serde(default)]
-    mit: bool,
+    dm_queries: Option<bool>,
+    mit: Option<bool>,
     timeout_ticks: Option<u32>,
     position_range_rad: Option<f32>,
     velocity_range_rad_s: Option<f32>,
+}
+const MODES: [DamiaoMode; 4] = [
+    DamiaoMode::Mit,
+    DamiaoMode::PositionVelocity,
+    DamiaoMode::Velocity,
+    DamiaoMode::PositionForce,
+];
+fn control_id(mode: DamiaoMode, id: u8) -> u32 {
+    (mode as u32 - 1) * 0x100 + u32::from(id)
+}
+#[derive(Clone, Copy)]
+struct Registers {
+    mode: DamiaoMode,
+    timeout_ticks: Option<u32>,
 }
 struct Velocity {
     address: CanAddress,
     parameters: VelocityParameters,
     config: VelocityOptions,
     id: u8,
+    registers: Registers,
+    stored: Registers,
 }
 fn velocity(spec: &MotorSpec, model: &ModelDefinition) -> Result<Box<dyn MotorDriver>> {
     require_mode(model, CommandMode::Velocity)?;
@@ -168,12 +182,14 @@ fn velocity(spec: &MotorSpec, model: &ModelDefinition) -> Result<Box<dyn MotorDr
         parameters.max_id <= 15 && spec.id > 0 && spec.id <= parameters.max_id,
         "motor ID outside velocity protocol range"
     );
+    let dm = parameters.command_base == 0x200;
     ensure!(
         parameters
             .command_base
             .checked_add(parameters.max_id as u32)
             .is_some_and(|id| id <= 0x7ff)
-            && config.master_id <= 0x7ff,
+            && config.master_id <= 0x7ff
+            && (!dm || config.master_id != 0x7ff),
         "invalid velocity protocol CAN address"
     );
     ensure!(
@@ -183,111 +199,201 @@ fn velocity(spec: &MotorSpec, model: &ModelDefinition) -> Result<Box<dyn MotorDr
             parameters.torque_range_nm
         ]
         .iter()
-        .all(|v| v.is_finite() && *v > 0.),
+        .all(|&v| (v as f32).is_finite() && (v as f32) > 0.),
         "invalid feedback ranges"
     );
-    let address = CanAddress {
-        command_id: (if config.mit {
-            0
+    ensure!(
+        dm || (config.dm_queries != Some(true) && config.mit != Some(true)),
+        "Damiao settings require a compatible protocol"
+    );
+    let mode = spec
+        .drive
+        .map(|s| s.control_mode)
+        .unwrap_or(if config.mit == Some(true) {
+            DamiaoMode::Mit
         } else {
-            parameters.command_base
-        }) + spec.id as u32,
+            DamiaoMode::Velocity
+        });
+    let address = CanAddress {
+        command_id: parameters.command_base + spec.id as u32,
         command_slot: 0,
         feedback_id: config.master_id,
         feedback_discriminator: Some(spec.id as u16),
     };
-    ensure!(
-        !config.dm_queries || parameters.command_base == 0x200,
-        "DM queries need a 0x200 velocity base"
-    );
+    let registers = Registers {
+        mode,
+        timeout_ticks: config.timeout_ticks,
+    };
     Ok(Box::new(Velocity {
         config,
         address,
         parameters,
         id: spec.id,
+        registers,
+        stored: registers,
     }))
 }
-impl MotorDriver for Velocity {
-    fn uses_mit(&self) -> bool {
-        self.config.mit
+impl Velocity {
+    fn is_dm(&self) -> bool {
+        self.parameters.command_base == 0x200
     }
-    fn query_id(&self) -> Option<u32> {
-        self.config.dm_queries.then_some(0x7ff)
-    }
-    fn query(&self, request: &CanFrame, feedback: CanFrame) -> Result<Option<CanFrame>> {
-        let b = request.data;
-        if b[..2] != [self.id, 0] {
-            return Ok(None);
-        }
-        if request.len == 4 && b[2..4] == [0xcc, 0] {
-            return Ok(Some(feedback));
-        }
-        if request.len != 8 || b[2] != 0x33 || b[4..] != [0; 4] {
-            return Ok(None);
-        }
-        let value = match b[3] {
+    // Only emulate documented registers with an unambiguous value. Simulation
+    // PI gains in shaft SI units are NOT factory ASR/APR register readings.
+    fn read_register(&self, rid: u8, shaft: JointSample) -> Option<u32> {
+        Some(match rid {
             7 => self.address.feedback_id,
             8 => u32::from(self.id),
-            9 => match self.config.timeout_ticks {
-                Some(t) => t,
-                None => return Ok(None),
-            },
-            10 => {
-                if self.config.mit {
-                    1
-                } else {
-                    3
-                }
-            }
+            9 => self.registers.timeout_ticks?,
+            10 => self.registers.mode as u32,
             21 => (self.parameters.position_range_rad as f32).to_bits(),
             22 => (self.parameters.velocity_range_rad_s as f32).to_bits(),
             23 => (self.parameters.torque_range_nm as f32).to_bits(),
+            0x50 | 0x51 if (shaft.position_rad as f32).is_finite() => {
+                (shaft.position_rad as f32).to_bits()
+            }
+            _ => return None,
+        })
+    }
+}
+impl MotorDriver for Velocity {
+    fn drive_mode(&self) -> Option<DamiaoMode> {
+        self.is_dm().then_some(self.registers.mode)
+    }
+    fn timeout_ns(&self) -> Option<u64> {
+        if !self.is_dm() {
+            return None;
+        }
+        self.registers
+            .timeout_ticks
+            .filter(|&t| t > 0)
+            .map(|t| u64::from(t) * 50_000)
+    }
+    fn on_power_cycle(&mut self) {
+        self.registers = self.stored;
+    }
+    fn query_id(&self) -> Option<u32> {
+        self.config
+            .dm_queries
+            .unwrap_or_else(|| self.is_dm())
+            .then_some(0x7ff)
+    }
+    fn replies_to(&self, id: u32) -> bool {
+        self.is_dm() && id & 255 == u32::from(self.id)
+    }
+    fn request(
+        &mut self,
+        request: &CanFrame,
+        feedback: CanFrame,
+        shaft: JointSample,
+        enabled: bool,
+    ) -> Result<Option<CanFrame>> {
+        let mut b = request.data;
+        if b[..2] != [self.id, 0] {
+            return Ok(None);
+        }
+        let len = match (request.len, b[2], b[3]) {
+            (4, 0xcc, 0) => return Ok(Some(feedback)),
+            (4 | 8, 0x33, rid) if request.len == 4 || b[4..] == [0; 4] => {
+                let Some(value) = self.read_register(rid, shaft) else {
+                    return Ok(None);
+                };
+                b[4..].copy_from_slice(&value.to_le_bytes());
+                8
+            }
+            (8, 0x55, rid) => {
+                let value = u32::from_le_bytes(b[4..].try_into()?);
+                match rid {
+                    9 => self.registers.timeout_ticks = Some(value),
+                    10 if (1..=4).contains(&value) => {
+                        self.registers.mode = MODES[(value - 1) as usize]
+                    }
+                    _ => return Ok(None),
+                }
+                8
+            }
+            (4, 0xaa, 1) if !enabled => {
+                self.stored = self.registers;
+                4
+            }
             _ => return Ok(None),
         };
-        let mut reply = b;
-        reply[4..].copy_from_slice(&value.to_le_bytes());
-        Ok(Some(CanFrame::new(self.address.feedback_id, &reply)?))
+        Ok(Some(CanFrame::new(self.address.feedback_id, &b[..len])?))
     }
     fn address(&self) -> CanAddress {
-        self.address
+        let mut address = self.address;
+        if self.is_dm() {
+            address.command_id = control_id(self.registers.mode, self.id);
+        }
+        address
+    }
+    fn command_ids(&self) -> Vec<u32> {
+        if self.is_dm() {
+            MODES.map(|m| control_id(m, self.id)).to_vec()
+        } else {
+            vec![self.address.command_id]
+        }
     }
     fn decode(&self, frame: &CanFrame) -> Result<Option<DecodedCommand>> {
-        if frame.id != self.address.command_id {
+        if frame.id != self.address().command_id {
             return Ok(None);
         }
-        let payload = &frame.data[..frame.len as usize];
-        if payload == [255, 255, 255, 255, 255, 255, 255, 252] {
-            return Ok(Some(DecodedCommand::Enable));
-        }
-        if payload == [255, 255, 255, 255, 255, 255, 255, 253] {
-            return Ok(Some(DecodedCommand::Disable));
-        }
-        if self.config.mit {
-            if payload.len() != 8 || payload[..7] == [255; 7] {
-                return Ok(None);
+        let b = frame.data;
+        if frame.len == 8 && b[..7] == [255; 7] {
+            match b[7] {
+                0xfc => return Ok(Some(DecodedCommand::Enable)),
+                0xfd => return Ok(Some(DecodedCommand::Disable)),
+                0xfb if self.is_dm() => return Ok(Some(DecodedCommand::ClearError)),
+                0xfe if self.is_dm() => return Ok(Some(DecodedCommand::Zero)),
+                _ => {}
             }
-            let word = u64::from_be_bytes(frame.data);
-            let field = |shift: u32| ((word >> shift) & 4095) as f64 / 4095.;
-            let limit = self.parameters.torque_range_nm;
-            return Ok(Some(DecodedCommand::Mit {
-                position: ((word >> 48) as f64 * 2. / 65535. - 1.)
-                    * self.parameters.position_range_rad,
-                velocity: (2. * field(36) - 1.) * self.parameters.velocity_range_rad_s,
-                kp: 500. * field(24),
-                kd: 5. * field(12),
-                feed: (2. * field(0) - 1.) * limit,
-                limit,
-            }));
         }
-        if payload.len() != 4 {
-            return Ok(None);
-        }
-        let value = f32::from_le_bytes(payload.try_into()?) as f64;
-        ensure!(value.is_finite(), "non-finite velocity");
-        Ok(Some(DecodedCommand::Setpoint {
-            value,
-            auto_enable: false,
-        }))
+        let read = |offset: usize| {
+            f64::from(f32::from_le_bytes(
+                b[offset..offset + 4].try_into().unwrap(),
+            ))
+        };
+        let command = match (self.registers.mode, frame.len) {
+            (DamiaoMode::Mit, 8) => {
+                let word = u64::from_be_bytes(b);
+                let field = |shift: u32| ((word >> shift) & 4095) as f64 / 4095.;
+                DecodedCommand::Mit {
+                    position: ((word >> 48) as f64 * 2. / 65535. - 1.)
+                        * self.parameters.position_range_rad,
+                    velocity: (2. * field(36) - 1.) * self.parameters.velocity_range_rad_s,
+                    kp: 500. * field(24),
+                    kd: 5. * field(12),
+                    feed: (2. * field(0) - 1.) * self.parameters.torque_range_nm,
+                }
+            }
+            (DamiaoMode::Velocity, 4) => {
+                let value = read(0);
+                if self.is_dm() && !value.is_finite() {
+                    return Ok(None);
+                }
+                ensure!(value.is_finite(), "non-finite velocity");
+                DecodedCommand::Setpoint {
+                    value,
+                    auto_enable: false,
+                }
+            }
+            (DamiaoMode::PositionVelocity, 8) if read(0).is_finite() && read(4).is_finite() => {
+                DecodedCommand::Position {
+                    position: read(0),
+                    speed_limit: read(4).abs(),
+                    current_fraction: 1.,
+                }
+            }
+            (DamiaoMode::PositionForce, 8) if read(0).is_finite() => {
+                let bounded = |lo, hi| f64::from(u16::from_le_bytes([lo, hi]).min(10000));
+                DecodedCommand::Position {
+                    position: read(0),
+                    speed_limit: bounded(b[4], b[5]) / 100.,
+                    current_fraction: bounded(b[6], b[7]) / 10000.,
+                }
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(command))
     }
     fn feedback(&self, sample: JointSample, command: CommandState) -> Result<CanFrame> {
         fn pack(value: f64, range: f64, maximum: f64) -> u16 {
@@ -309,7 +415,13 @@ impl MotorDriver for Velocity {
         CanFrame::new(
             self.address.feedback_id,
             &[
-                (if command.enabled { 0x10 } else { 0 }) | self.id,
+                (if command.communication_lost {
+                    0xd0
+                } else if command.enabled {
+                    0x10
+                } else {
+                    0
+                }) | self.id,
                 (p >> 8) as u8,
                 p as u8,
                 (v >> 4) as u8,
