@@ -6,15 +6,20 @@ import * as Schema from 'effect/Schema';
 import {attempt, poll} from '../core/tasks';
 import {busName,type Packet} from './can';
 import {channelFailure, channelTimeout} from './agentChannel';
+import {decodeBenchReply, validBenchMessage, type BenchMessage, type BenchReply} from './heavy/protocol';
+import {decodeProgramEvent, validProgramMessage, type ProgramEvent, type ProgramMessage} from './programProtocol';
+export type {ProgramEvent, ProgramMessage, ProgramRelease, InstalledProgram} from './programProtocol';
 
 export type AgentInfo={version:string;arch:string;managed:boolean;signer?:string};
 export type AgentRelease={version:string;arch:string;size:number;sha256:string;signer:string;signature:string};
 export type Shortcut={id:string;name:string};
 export type Status={
   phase:'offline'|'connecting'|'connected';error?:string;
-  buses:string[];shortcuts:Shortcut[];agent?:AgentInfo;
+  buses:string[];shortcuts:Shortcut[];agent?:AgentInfo;heavyLeft?:boolean;programs?:boolean;programSigner?:string;
 };
 type Message =
+ | BenchMessage
+ | ProgramMessage
  | {type:'terminal.open'|'terminal.resize';cols:number;rows:number}
  | {type:'terminal.close'|'can.stop'|'shortcut.stop'|'ping'}
  | {type:'can.start';buses:string[]}
@@ -22,6 +27,8 @@ type Message =
  | {type:'update.begin';release:AgentRelease}
  | {type:'update.commit'};
 export type AgentEvent =
+ | BenchReply
+ | ProgramEvent
  | {type:'can'|'terminal'|'shortcut';state:string}
  | {type:'frames'}&Packet
  | {type:'binary';data:Uint8Array}
@@ -36,7 +43,7 @@ export interface AgentLink {
   subscribe(fn: () => void): () => void;
   listen(fn: Listener): () => void;
   send(message: Message | Uint8Array): boolean;
-  connect(): Effect.Effect<void>;
+  connect(mode?: 'heavy'|'program'): Effect.Effect<void>;
   disconnect(error?: string): void;
 }
 
@@ -50,6 +57,9 @@ export interface AgentPorts {
 
 const ready = Schema.is(Schema.Struct({
   version: Schema.Literal(1),
+  heavyLeft:Schema.optional(Schema.Boolean),
+  programs:Schema.optional(Schema.Boolean),
+  programSigner:Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/))),
   buses: Schema.mutable(Schema.Array(Schema.String.check(Schema.isPattern(busName))).check(Schema.isMaxLength(8))),
   shortcuts: Schema.mutable(Schema.Array(Schema.Struct({id:Schema.String, name:Schema.String})).check(Schema.isMaxLength(32))),
   agent: Schema.optional(Schema.Struct({
@@ -66,7 +76,7 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   const pulse = yield* FiberHandle.makeRuntime<never>();
   const clock = yield* Clock.Clock;
   const listeners = new Set<Listener>(), changes = new Set<() => void>();
-  let state = offline, closed = false;
+  let state = offline, closed = false, heavy = false, program = false;
   // Agent v1 does not attach IDs to CAN batches. Serialize an explicit
   // restart behind the previous channel's final event, even across panels.
   let stoppingCapture = false;
@@ -95,7 +105,14 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   function send(message: Message | Uint8Array) {
     const ws = socket;
     if (!ws || closed || state.phase !== 'connected' || ws.readyState !== 1) return false;
+    if (heavy && (message instanceof Uint8Array || (message.type !== 'bench' && message.type !== 'ping'))) return false;
+    if (program && (!state.programs || !state.programSigner)) return false;
     if (!(message instanceof Uint8Array)) {
+      if (program ? message.type !== 'ping' && !validProgramMessage(message) : message.type.startsWith('program.')) return false;
+      if (message.type === 'bench') {
+        if (!heavy || !state.heavyLeft || !validBenchMessage(message)) return false;
+        if (ws.bufferedAmount && message.request.action !== 'release') return false;
+      }
       if (message.type === 'can.start' && stoppingCapture) {
         if (restart) return false;
         restart = {type:'can.start', buses:[...message.buses]};
@@ -114,7 +131,11 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
     try {
       if (message instanceof Uint8Array) {
         for (let i = 0; i < message.length; i += 16384) ws.send(message.slice(i, i + 16384));
-      } else ws.send(JSON.stringify(message));
+      } else {
+        const text = JSON.stringify(message);
+        if (message.type === 'bench' && new TextEncoder().encode(text).length > 2048) return false;
+        ws.send(text);
+      }
       return true;
     } catch {
       disconnect('连接已关闭。');
@@ -131,6 +152,7 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
     pulse(Effect.delay(Effect.sync(() => { if (socket === ws) timeout(); }), 20_000));
     const heartbeat = Effect.sync(() => {
       if (socket !== ws) return;
+      if (heavy && clock.currentTimeMillisUnsafe() - last < 10_000) return;
       if (clock.currentTimeMillisUnsafe() - last >= 65_000 || !send({type:'ping'})) timeout();
     });
     ws.onopen = () => {
@@ -151,7 +173,7 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
       last = clock.currentTimeMillisUnsafe();
       try {
         if (data instanceof ArrayBuffer) {
-          if (data.byteLength > 32768 || state.phase !== 'connected') throw Error();
+          if (heavy || program || data.byteLength > 32768 || state.phase !== 'connected') throw Error();
           return notify({type:'binary', data:new Uint8Array(data)});
         }
         if (typeof data !== 'string' || data.length > 256 * 1024) throw Error();
@@ -164,7 +186,20 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
         if (msg.type === 'ready' && state.phase === 'connecting') {
           if (!ready(msg) || (msg.agent?.managed && !/^[a-f0-9]{32}$/.test(msg.agent.signer ?? ''))) throw Error();
           pulse(Effect.delay(poll(heartbeat, 10_000), 10_000));
-          return update({phase:'connected', buses:msg.buses, shortcuts:msg.shortcuts, agent:msg.agent});
+          return update({phase:'connected', buses:msg.buses, shortcuts:msg.shortcuts, agent:msg.agent,
+            heavyLeft:msg.heavyLeft, programs:msg.programs, programSigner:msg.programSigner});
+        }
+        if (program) {
+          const reply = decodeProgramEvent(msg);
+          if (state.phase !== 'connected' || !state.programs || !state.programSigner || !reply) throw Error();
+          return notify(reply);
+        }
+        if (heavy) {
+          if (state.phase !== 'connected' || !state.heavyLeft || data.length > 4096 ||
+              new TextEncoder().encode(data).length > 4096) throw Error();
+          const reply = decodeBenchReply(msg);
+          if (!reply) throw Error();
+          return notify(reply);
         }
         if (state.phase !== 'connected' || !['terminal','frames','can','shortcut','output','update'].includes(msg.type) ||
             (msg.type !== 'frames' && msg.type !== 'output' && typeof msg.state !== 'string') ||
@@ -184,8 +219,10 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
     };
   }
 
-  const connect = Effect.fn('Vehicle.connect')(function*() {
+  const connect = Effect.fn('Vehicle.connect')(function*(mode?: 'heavy'|'program') {
     if (closed || state.phase !== 'offline') return;
+    heavy = mode === 'heavy';
+    program = mode === 'program';
     const owner = ++generation;
     update({...offline, phase:'connecting'});
     if (closed || generation !== owner) return;

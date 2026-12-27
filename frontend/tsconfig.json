@@ -12,5 +12,5 @@
     "esModuleInterop": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "tests", "scripts/heavy-preview.tsx", "scripts/nuc-access.tsx", "vite.config.ts"]
 }

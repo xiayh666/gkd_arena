@@ -30,7 +30,7 @@ export const makeTheme = (reduced: boolean) =>
     },
     shape: { borderRadius: 16 },
     typography: {
-      fontFamily: 'Roboto, "Noto Sans SC", system-ui, sans-serif',
+      fontFamily: 'Roboto, "Noto Sans", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif',
       button: { textTransform: 'none', fontWeight: 600 },
     },
     components: {

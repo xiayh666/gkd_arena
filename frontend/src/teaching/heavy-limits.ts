@@ -1,4 +1,8 @@
-import axes from './heavy-planner.json';
+import defaults from './heavy-planner.json';
+
+// Legacy alignment replaces entries. Keep the bundled reference immutable
+// for other views, including the disconnected left-arm preview.
+const axes = defaults.slice();
 
 export function setRealAxes(left:typeof axes){
  for(const a of left){

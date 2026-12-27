@@ -26,7 +26,7 @@ export default function ParkedProject({project,catalog,back,navigation}:{
     {navigation}
     <Box component="main" className="editor-fullscreen" sx={{flex:1,minWidth:0}}>
       <Box className="project-editor">
-        <DebugProvider v={v}>
+        <DebugProvider v={v} benchBlocked={undefined}>
           <Stack direction="row" className="editor-toolbar" sx={{alignItems:'center',gap:1}}>
             <IconButton aria-label="返回项目" onClick={back}><ChevronLeft size={20}/></IconButton>
             <Typography variant="subtitle1" noWrap>{project}</Typography>

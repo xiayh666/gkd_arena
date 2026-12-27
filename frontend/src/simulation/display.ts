@@ -1,4 +1,4 @@
-import {BufferAttribute,BufferGeometry,Group,Mesh,MeshLambertMaterial,MeshStandardMaterial,Color,WebGLRenderer} from 'three';
+import {BufferAttribute,BufferGeometry,Group,Mesh,MeshLambertMaterial,MeshStandardMaterial,Color} from 'three';
 import * as Effect from 'effect/Effect';
 import {SharedReads} from '../core/files';
 import {fromPromise} from '../core/tasks';
@@ -8,10 +8,7 @@ import {sceneModel} from '../downloads/loadModel';
 // names and joint origins intact, and simplify each immutable source once per mode.
 // Authoring, collision data and the downloaded asset are never rewritten.
 const cache = new WeakMap<Group, SharedReads<boolean, Group>>();
-export function softwareGraphics(renderer:WebGLRenderer) {
-  const gl=renderer.getContext(), debug=gl.getExtension('WEBGL_debug_renderer_info');
-  return !!debug && /swiftshader|llvmpipe|software rasterizer/i.test(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL));
-}
+export {softwareGraphics} from '../models/graphics';
 export function motionModel(url:string,software=false) {
   return Effect.flatMap(sceneModel(url), original => {
     let versions = cache.get(original);

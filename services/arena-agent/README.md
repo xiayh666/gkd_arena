@@ -4,6 +4,10 @@
 
 ## 局域网直连
 
+支持快速接入的版本在「设备 → NUC → 安装 Agent」生成一次性文件。管理员在 Linux 或 macOS 调试电脑执行网页给出的命令，系统 SSH 传输文件，车端签发仅覆盖该 IP 的证书，调用本包的 install.py，验证服务并返回接入链接。也可以选单文件方式在 NUC 上执行。打开网页和下载文件不会连接 NUC。调试电脑无需安装服务。
+
+自动流程需要 NUC 上的 Python 3.9+、OpenSSL、systemd、cgroup v2、bpftool 和直连 SSH。首次安装时会放行回环和这台调试电脑的一个 IP。换证或增加新 IP 会重启 Agent，请先结束调试。手动入口「添加或编辑 NUC → 证书与接入」可单独下载 arena-lan.py。两种方式都保留独立的程序管理和台架授权，详见 doc/vehicle-debug/nuc-access.md。以下手动方式适用于已有内部证书、代理或自定义网络规则的设备。
+
 ### 准备地址和证书
 
 NUC 需安装 Linux、支持 `LoadCredential=` 的 systemd、Python 3 和 OpenSSH Server。SSH 服务须允许目标普通用户使用密码登录本机回环地址。监测 CAN 还需安装 `can-utils`，并提前准备好需要读取的接口。安装器不会更改 SSH 配置、设置 CAN 波特率或启动电控。
@@ -20,7 +24,7 @@ NUC 需安装 Linux、支持 `LoadCredential=` 的 systemd、Python 3 和 OpenSS
 
 ### 在 NUC 上安装
 
-在「设备 → NUC」的「Agent 安装包」中按 `uname -m` 选择压缩包。x86_64 使用 amd64，aarch64 使用 arm64。网页保存前自动校验压缩包。另行传到 NUC 后，可用 `sha256sum` 与网页给出的摘要核对。下例假设用户名为 robot。
+在托管版「设备 → NUC → 安装 Agent」的「Agent 安装包」中按 `uname -m` 选择压缩包。x86_64 使用 amd64，aarch64 使用 arm64。网页保存前自动校验压缩包。另行传到 NUC 后，可用 `sha256sum` 与网页给出的摘要核对。下例假设用户名为 robot。
 
 `--tls` 安装完成时服务会立即启动，默认监听所有本机地址的 TCP 17904。**安装前先用防火墙将该端口限制到可信调试电脑或网段**，同时考虑 IPv4 和 IPv6。无需向调试电脑开放 SSH 端口。
 
@@ -74,6 +78,40 @@ sudo ./install.sh --user robot --tailscale
 5. 在项目「调试 → 车载 NUC」打开 SSH 终端或快捷指令。选择目标并点「连接 SSH」。若 WSS 正常但登录失败，检查允许的普通用户、回环 SSH 服务、主机公钥和登录凭据。登录后可按需打开终端。电机监测和 CAN 监视选择 NUC 数据来源后可共享连接。右键标签关闭。
 
 浏览器通过 WSS 直接连接 NUC，登录信息不会发往 Arena 工作空间服务器。交互终端拥有该 SSH 账户本身的命令权限。监测工具仅通过登录后的 `candump -L` 读取帧。快捷指令只接受 `/etc/arena-agent/config.json` 中定义的 ID，默认提供系统负载、磁盘、内存和 CAN 接口查询。调试工具见 doc/vehicle-debug/README.md。
+
+## 可选的车载程序管理
+
+在「机器人 → 组件 → 车载 NUC → 车载程序」中读取已装版本、从服务器目录或本地签名包安装、选择当前版本和回滚。安装与选择都不会启动程序。程序管理默认关闭。旧版 1.1.1 安装包不具备此功能。先用 `./arena-agent --version` 确认安装包支持 `programs-v1`。
+
+程序维护者单独生成 Ed25519 程序签名密钥，只将 `release public` 导出的公钥文件 program.pub 交给 NUC 管理员。第一次安装时为上述预检和安装指令同时加上 `--program-public-key ./program.pub`。已安装的设备在维护窗口使用以下命令，robot 必须是已经允许登录的普通用户。
+
+```sh
+sudo ./install.sh --upgrade --user robot --program-public-key ./program.pub --check
+sudo ./install.sh --upgrade --user robot --program-public-key ./program.pub
+```
+
+安装器将该用户加入 programUsers，在 programPublicKey 固定公钥。重复升级保留已有用户，不自动轮换公钥。清空 programUsers 并重启服务可禁用管理。保持 DynamicUser=yes 和 StateDirectory=arena-agent。程序安装和版本选择独占 Agent，先退出该设备上的其他调试会话。
+
+在已选版本旁点「现场准备」生成本地命令。管理员在 NUC 现场执行形如 `sudo /usr/local/bin/arena-agent --prepare-program heavy-left@1.0.0 --for-user bench` 的命令。它只复核所选程序、以独立普通账号解包并打印新目录。bench 不能是获准登录的 SSH 账号。回滚也需重新准备文件。网页不能执行这条命令。完整操作见 doc/vehicle-debug/programs.md。
+
+## 可选的 Heavy 左臂台架
+
+**默认关闭。** 仅支持 NUC 上另行准备的菜单 4 左臂台架，协议见 doc/vehicle-debug/heavy-bench.md。普通 SSH 调试和浏览器仿真都可以跳过此节。旧版 Agent 没有这项能力，添加配置前须确认程序版本支持该字段。
+
+管理员需要分别设置登录授权和本地文件权限。
+
+1. 在 /etc/arena-agent/config.json 增加 `"heavyLeftUsers": ["operator"]`。替换为获准的普通 SSH 用户名，必须已经列在 `users` 中，不能重复。省略或设为 `[]` 即关闭。重新加载服务配置前先确认台架已安全停用。
+2. 使用专用非 root 台架账号和专用组 `arena-heavy`。台架账号持有目录 /run/arena-heavy，属组为 `arena-heavy`，权限为 `0750`。目录位于临时文件系统，重启后也需由管理员按同样的属主和权限准备。台架自行创建 /run/arena-heavy/terminal.sock，属组同上，权限为 `0660`。Agent 不创建、替换或启动该端点。
+3. 仅为需要这项能力的 Agent 在 /etc/systemd/system/arena-agent.service.d/heavy-left.conf 添加下列配置，保留原服务的 `DynamicUser=yes` 和设备隔离。管理员重新加载 systemd 单元并重启 Agent 后生效。**网页登录账号不得加入该组，也不得拥有切换到台架账号、接管现场终端或修改服务配置的权限。** 交互式 SSH 仍具有登录账号自身的权限。
+
+```ini
+[Service]
+SupplementaryGroups=arena-heavy
+```
+
+网页单独建立经 SSH 身份验证的 WSS 连接。登录回包中的 `heavyLeft: true` 只表示该账号获准访问。登录时 Agent 不查询台架，用户主动检查时才连接固定的本地套接字。该连接不接受终端、CAN 监视、快捷指令或升级流量。Agent 不执行台架命令，不访问设备。网页申请只能预留当前批次，必须由现场人员在 NUC 确认后才能启动。
+
+每个连接独占一条本地流。一次性票据有效期为 100 毫秒，租约最长 500 毫秒。仅在本批次处于 `active`、四轴反馈未满 200 毫秒且目标在限位内时接受位置帧。释放可抢占在途请求，之后该连接只允许查询状态和保活。断开、超时或协议异常会关闭本地流，由台架撤销租约。Agent 不重试、不重放。只有台架逐轴回读后返回 `disabled` 才表示已确认四轴失能。断线、收到释放回执或 `unconfirmed` 时均需现场核实，重力轴有下落风险。
 
 ## 从网页更新
 

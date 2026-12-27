@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/websocket"
@@ -88,18 +89,19 @@ func (u *updater) verifySlot(slot string) (release.Manifest, error) {
 		return m, errors.New("unknown slot")
 	}
 	path := u.binary(slot)
-	meta, err := os.ReadFile(path + ".json")
+	meta, err := readRegularNoFollow(path+".json", 2048)
 	if err != nil || len(meta) > 2048 || !parse(meta, &m) || !m.Verify(u.key, runtime.GOARCH) ||
 		!release.Newer(m.Version, release.Version) {
 		return m, errors.New("bad release manifest")
 	}
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() != m.Size || info.Mode().Perm() != 0700 {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
 		return m, errors.New("invalid executable")
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return m, err
+	info, statErr := f.Stat()
+	if statErr != nil || !info.Mode().IsRegular() || info.Size() != m.Size || info.Mode().Perm() != 0700 {
+		_ = f.Close()
+		return m, errors.New("invalid executable")
 	}
 	defer f.Close()
 	h := sha256.New()
@@ -108,6 +110,24 @@ func (u *updater) verifySlot(slot string) (release.Manifest, error) {
 		return m, errors.New("invalid digest")
 	}
 	return m, nil
+}
+
+func readRegularNoFollow(path string, max int64) ([]byte, error) {
+	// A FIFO must fail the regular-file check without waiting for a writer.
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > max {
+		return nil, errors.New("invalid sidecar")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil || int64(len(data)) > max {
+		return nil, errors.New("invalid sidecar")
+	}
+	return data, nil
 }
 
 // This is an exclusive, SSH-authenticated channel. Binary data is never
@@ -131,7 +151,7 @@ func (a *agent) update(s *session, m *release.Manifest) {
 	busy := s.command != nil || s.monitor != nil || s.shell != nil
 	s.mu.Unlock()
 	a.mu.Lock()
-	if busy || a.updating || len(a.slots) != 1 {
+	if busy || a.updating || a.programBusy || len(a.slots) != 1 {
 		a.mu.Unlock()
 		report("busy")
 		return

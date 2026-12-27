@@ -2,10 +2,12 @@ import * as Effect from 'effect/Effect';
 import {transaction as transact} from '../core/indexeddb';
 import type {StoragePort} from '../core/storage';
 import {fromPromise} from '../core/tasks';
+import type {VerifiedAccess} from './enrollment/profile';
 
 // NUC records belong to an operator's browser. No URL, user or credential
 // travels through the project API. Bindings refer to opaque device IDs.
-export type Nuc={id:string;name:string;host:string;port:number;user:string;revision:string};
+export type Nuc={id:string;name:string;host:string;port:number;user:string;revision:string;
+  access?:Pick<VerifiedAccess,'profile'|'expires'>};
 export type AgentAddress=Pick<Nuc,'host'|'port'>;
 export const defaultAgentPort=17904;
 const sessionPath='/v1/session';
@@ -29,6 +31,9 @@ function hostName(host:string):string|undefined {
 }
 export function validHost(host:string) {
   return !!hostName(host);
+}
+export function validOperator(user:string){
+  return /^[a-zA-Z_][a-zA-Z0-9_.-]{0,62}$/.test(user)&&user!=='root';
 }
 const validPort=(port:number)=>Number.isInteger(port)&&port>=1&&port<=65535;
 
@@ -54,7 +59,7 @@ export function validateDevice(d:Nuc){
   if(!d.name.trim()||d.name.length>64)return '请填写设备名称';
   if(!validHost(d.host))return '请输入 IP 或主机名，不含协议、路径和端口';
   if(!validPort(d.port))return 'Agent 端口范围为 1 到 65535';
-  if(!/^[a-zA-Z_][a-zA-Z0-9_.-]{0,62}$/.test(d.user)||d.user==='root')return '请填写 Agent 允许的普通 SSH 用户名';
+  if(!validOperator(d.user))return '请填写 Agent 允许的普通 SSH 用户名';
   return '';
 }
 export function agentURL(device:Nuc){
@@ -64,6 +69,9 @@ export function agentURL(device:Nuc){
 }
 export function deviceIdentity(scope:string,d:Nuc) {
   return JSON.stringify([scope,d.id,d.user,agentURL(d)]);
+}
+export function sameAuthority(a:Nuc,b:Nuc){
+  return a.access?.profile.root.trim()===b.access?.profile.root.trim();
 }
 export function accountScope(owner?:number){return owner===undefined?'local':'account-'+owner;}
 function database(){
@@ -113,7 +121,7 @@ export function credential(scope: string, device: Nuc) {
   return Effect.gen(function*() {
     const row = yield* transaction<Row | undefined>('readonly', store => store.get([scope,device.id]));
     if (!row || row.device.revision !== device.revision ||
-        deviceIdentity(scope, row.device) !== deviceIdentity(scope, device))
+        deviceIdentity(scope, row.device) !== deviceIdentity(scope, device) || !sameAuthority(row.device, device))
       return yield* Effect.fail(Error('设备已更改，请重新选择。'));
     if (!row.password) return yield* Effect.fail(Error('请在 NUC 设置中填写 SSH 密码。'));
     return row.password;
@@ -124,7 +132,9 @@ export function saveDevice(scope: string, d: Nuc, password: string, old?: Nuc) {
   return Effect.gen(function*() {
     const error = validateDevice(d);
     if (error) return yield* Effect.fail(Error(error));
-    const unchanged = old && deviceIdentity(scope, old) === deviceIdentity(scope, d);
+    if (d.access && agentEndpoint(d.access.profile) !== agentEndpoint(d))
+      return yield* Effect.fail(Error('接入证书与 NUC 地址不匹配，请重新选择接入文件。'));
+    const unchanged = old && deviceIdentity(scope, old) === deviceIdentity(scope, d) && sameAuthority(old,d);
     const secret = password || (old && unchanged ? yield* credential(scope, old) : '');
     if (!secret) return yield* Effect.fail(Error('请输入 SSH 密码'));
     if (new TextEncoder().encode(secret).length > 1024) return yield* Effect.fail(Error('SSH 密码过长'));

@@ -5,6 +5,13 @@ import manifest from '../deploy/resources/catalog.json';
 import heavy106 from '../configs/robots/assembly27-1.0.6.json';
 import heavy107 from '../configs/robots/assembly27.json';
 
+// Vite checks both the physical path and the raw import ID in dev and Vitest.
+// Only these three public installer sources belong to the browser build.
+const enrollmentSources=['lan.py','enroll.py','enroll.sh'].flatMap(name=>{
+  const file='../services/arena-agent/'+name;
+  return [file,file+'?raw'];
+});
+
 // Compatibility for older catalog servers. Only public feedback fields cross
 // the build boundary. A current catalog (including an empty object) wins.
 const legacyFeedback = [heavy106,heavy107].flatMap(robot =>
@@ -40,11 +47,13 @@ export default defineConfig(({ mode }) => {
         name: 'arena-site-entry',
         enforce: 'pre',
         resolveId(id, importer) {
+          if (id === './local-agents') return '\0arena:no-local-agent';
           if (id === './worker-files' && importer?.endsWith('/simulation/engine.ts'))
             return this.resolve('./site-files', importer);
           return id === './local-thumbnails' ? '\0arena:no-static-covers' : null;
         },
         load(id) {
+          if (id === '\0arena:no-local-agent') return 'export const previewAgent = () => undefined';
           return id === '\0arena:no-static-covers' ? 'export const localThumbnails = {}, localDevicePreviews = {}' : null;
         },
         transformIndexHtml: {
@@ -93,6 +102,7 @@ export default defineConfig(({ mode }) => {
       : undefined,
     optimizeDeps: { include: ['@xterm/xterm', '@xterm/addon-fit'] },
     server: {
+      fs: { allow: ['.', ...enrollmentSources] },
       proxy: { '/api/v1/resources': 'http://127.0.0.1:17901', '/api': { target: 'http://127.0.0.1:17900' } },
     },
     test: {

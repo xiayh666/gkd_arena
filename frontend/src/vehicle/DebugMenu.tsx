@@ -21,8 +21,8 @@ type SceneCommands = {
 export function DebugMenu({v, scene}: {v: DebugTools; scene?: SceneCommands}) {
   const monitor = useDebugMonitor();
   const file = useRef<HTMLInputElement>(null);
-  const panels = (ssh: boolean) => debugTools.filter(tool => tool.ssh === ssh).map(({id, label}) => ({
-    id, label, icon:<PanelIcon id={id}/>, action:() => v.open(id),
+  const panels = (vehicle: boolean) => debugTools.filter(tool => (tool.channel !== 'monitor') === vehicle).map(({id, label, channel}) => ({
+    id, label, icon:<PanelIcon id={id}/>, action:() => v.open(id), dividerBefore:channel === 'bench',
   }));
   const signals: EditorMenuEntry[] = panels(false);
   if (scene?.motorFaults) signals.push({

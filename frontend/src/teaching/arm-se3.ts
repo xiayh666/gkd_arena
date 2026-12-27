@@ -53,13 +53,23 @@ export function errorAt(q:number[],goal:Pose){
 // Sequential box-constrained least squares. Solve each convex local subproblem
 // by coordinate minimization, then accept only a decrease in nonlinear cost.
 export function solvePose(start:number[],goal:Pose,side:number,both=false,rotationWeight=.075){
- const initial=bound(start,side,both);
+ const ranges=limits(side),other=limits(1-side);
+ return solvePoseWithin(start,goal,both?ranges.map(([lo,hi],i)=>[
+  Math.max(lo,other[i][0]),Math.min(hi,other[i][1])
+ ]):ranges,rotationWeight);
+}
+
+// A dedicated terminal supplies its own immutable joint box. The numerical
+// loop must not borrow (or mutate) calibration from a different session.
+export function solvePoseWithin(start:number[],goal:Pose,ranges:readonly (readonly number[])[],rotationWeight=.075){
+ const clip=(q:number[])=>q.map((x,i)=>Math.max(ranges[i][0],Math.min(x,ranges[i][1])));
+ const initial=clip(start);
  const residual=(q:number[])=>[
   ...bodyLog(fk(q),goal).map((v,i)=>i<3?v:v*rotationWeight),
   ...q.map((x,i)=>(x-initial[i])*.003)];
  const cost=(q:number[])=>{const e=residual(q);return dot(e,e);};
  function refine(seed:number[]){
-  let q=bound(seed,side,both);
+  let q=clip(seed);
   for(let k=0;k<48;k++){
    const e=residual(q),value=dot(e,e);
    if(value<1e-12)break;
@@ -68,7 +78,7 @@ export function solvePose(start:number[],goal:Pose,side:number,both=false,rotati
     return residual(next).map((x,j)=>(x-e[j])/1e-6);
    });
    const delta=[0,0,0,0],linear=e.slice();
-   const lo=bound(q.map(x=>x-.18),side,both),hi=bound(q.map(x=>x+.18),side,both);
+   const lo=clip(q.map(x=>x-.18)),hi=clip(q.map(x=>x+.18));
    for(let pass=0;pass<24;pass++){
     let change=0;
     for(let i=0;i<4;i++){

@@ -1,7 +1,9 @@
 import {useState} from 'react';
+import {inset,WindowFooter,WindowHeading,windowPaper} from './enrollment/Window';
+import MaintenanceProgress from './MaintenanceProgress';
 import {useAgentUpdates} from './useAgentUpdates';
-import {Alert,Box,Button,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,Stack,Tooltip,Typography} from '@mui/material';
-import {Check,Copy,Download,RefreshCw} from 'lucide-react';
+import {Alert,Box,Button,Dialog,DialogContent,Divider,IconButton,LinearProgress,Stack,Tooltip,Typography} from '@mui/material';
+import {Check,Copy,Download,PackageOpen,Server} from 'lucide-react';
 import {hosted} from '../downloads/peer';
 import PropertySection from '../ui/PropertySection';
 import {PropertyRow,PropertyRows} from '../ui/PropertyRows';
@@ -18,32 +20,26 @@ export function AgentUpdate({scope,device}:{scope:string;device:Nuc}){
   const info=offer?.info,release=offer?.release;
   const arch=info&&Object.hasOwn(archName,info.arch)?archName[info.arch as Arch]:info?.arch;
   const fraction=progress?.fraction;
-  return <PropertySection title="Arena Agent">
+  return <PropertySection title="Arena Agent" icon={<Server size={16}/>} action={
+    !progress&&<Button size="small" onClick={check}>检查更新</Button>}>
     {info&&<PropertyRows>
       <PropertyRow label="运行版本"><Typography variant="body2" sx={{py:.5,overflowWrap:'anywhere'}}>{info.version} · {arch}</Typography></PropertyRow>
       {release&&release.version!==info.version&&<PropertyRow label="发行版本">
         <Typography variant="body2" sx={{py:.5,fontWeight:600}}>{release.version} · {mib(release.size)}</Typography>
       </PropertyRow>}
     </PropertyRows>}
-    {progress?<Stack spacing={1} role="status">
-      <Typography variant="body2">{steps[progress.step]}{fraction!==undefined?' · '+Math.round(fraction*100)+'%':'…'}</Typography>
-      <LinearProgress aria-label={steps[progress.step]} variant={fraction===undefined?'indeterminate':'determinate'} value={(fraction??0)*100}/>
-      {progress.step==='check'||progress.step==='download'||progress.step==='upload'?
-        <Button size="small" sx={{alignSelf:'end'}} onClick={transfer.cancel}>取消</Button>:
-        <Typography color="text.secondary" variant="caption">请保持此页面打开。</Typography>}
-    </Stack>:<>
+    {progress?<MaintenanceProgress title={steps[progress.step]} fraction={fraction}
+      cancel={progress.step==='check'||progress.step==='download'||progress.step==='upload'?transfer.cancel:undefined}/>:<>
       {transfer.error?<Alert severity="error" sx={{overflowWrap:'anywhere'}}>{transfer.error.message}</Alert>:
-        offer?.notice&&<Typography role="status" variant="body2" color="text.secondary" sx={{lineHeight:1.65,overflowWrap:'anywhere'}}>
+        offer?.notice&&<Typography role="status" variant="body2" sx={{lineHeight:1.65,color:'text.secondary',overflowWrap:'anywhere'}}>
           {offer.notice}
         </Typography>}
       {!hosted&&offer?.available&&<Button component="label" variant="outlined" size="small" sx={{overflowWrap:'anywhere'}}>
         {fileName||'选择签名程序 .bin'}<input hidden type="file" accept=".bin" onChange={e=>choose(e.target.files?.[0])}/>
       </Button>}
-      <Stack direction="row" sx={{gap:1,flexWrap:'wrap'}}>
-        {offer?.available&&<Button variant="contained" size="small" onClick={install} disabled={!hosted&&!fileName}>安装并重启</Button>}
-        <Button startIcon={<RefreshCw size={15}/>} variant={offer?.available?'text':'outlined'} size="small" onClick={check}>检查更新</Button>
-        {hosted&&offer?.manual&&<AgentInstaller/>}
-      </Stack>
+      {offer?.available&&<Button variant="contained" sx={{alignSelf:'start'}} size="small" onClick={install}
+        disabled={!hosted&&!fileName}>安装并重启</Button>}
+      {hosted&&offer?.manual&&<AgentInstaller/>}
     </>}
   </PropertySection>;
 }
@@ -59,23 +55,23 @@ export function AgentInstaller(){
   if(!hosted)return null;
   return <>
     <Button size="small" variant="outlined" startIcon={<Download size={16}/>} onClick={()=>{transfer.clear();setCopyHint('');setCopied(undefined);show(true);}}>Agent 安装包</Button>
-    <Dialog open={open} onClose={close} fullWidth maxWidth="sm" slotProps={{paper:{sx:{borderRadius:'12px'}}}}>
-      <DialogTitle>Arena Agent {installers.amd64.release.version}</DialogTitle>
-      <DialogContent dividers>
+    <Dialog open={open} onClose={close} maxWidth={false} slotProps={{paper:{sx:{...windowPaper,width:575}}}}>
+      <WindowHeading icon={PackageOpen} onClose={close}>Arena Agent {installers.amd64.release.version}</WindowHeading>
+      <DialogContent dividers sx={{px:inset,py:2.5}}>
         <Stack spacing={2}>
-          <Typography variant="body2" color="text.secondary">用于车载 Linux 设备。可在 NUC 上运行 <code>uname -m</code> 查看系统架构。</Typography>
+          <Typography variant="body2" sx={{color:'text.secondary'}}>请按车载 Linux 的架构选择安装包。可在 NUC 上运行 <code>uname -m</code> 查看。</Typography>
           {(['amd64','arm64'] as const).map(arch=>{
             const {installer}=installers[arch];
             const label=arch==='amd64'?'x86_64 · amd64':'aarch64 · arm64';
-            return <Box key={arch} sx={{border:1,borderColor:'divider',borderRadius:'10px',p:1.75}}>
+            return <Box key={arch} sx={{pt:1,borderTop:1,borderColor:'divider'}}>
               <Stack direction="row" sx={{alignItems:'center',flexWrap:'wrap',gap:1,mb:1}}>
                 <Typography variant="subtitle2">{label}</Typography>
-                <Typography variant="caption" color="text.secondary" sx={{mr:'auto'}}>{mib(installer.size)}</Typography>
+                <Typography variant="caption" sx={{mr:'auto',color:'text.secondary'}}>{mib(installer.size)}</Typography>
                 <Button size="small" aria-label={'下载 '+arch} disabled={!!progress} startIcon={<Download size={15}/>}
                   onClick={()=>{setCopyHint('');download(arch);}}>下载</Button>
               </Stack>
               <Stack direction="row" sx={{alignItems:'center',gap:1}}>
-                <Typography variant="caption" sx={{fontFamily:'monospace',overflowWrap:'anywhere',userSelect:'all',flex:1,color:'text.secondary'}}>
+                <Typography component="code" variant="caption" sx={{fontSize:12,overflowWrap:'anywhere',userSelect:'all',flex:1,color:'text.secondary'}}>
                   SHA-256 {installer.sha256}
                 </Typography>
                 {navigator.clipboard&&<Tooltip title={copied===arch?'已复制':'复制摘要'}>
@@ -88,12 +84,13 @@ export function AgentInstaller(){
               {progress?.arch===arch&&<LinearProgress variant="determinate" sx={{mt:1.5}} value={progress.fraction*100} aria-label={'下载 '+arch}/>}
             </Box>;
           })}
-          <Typography variant="body2">将安装包复制到 NUC 并解压。首次安装请按包内 README.md 配置，已有旧版请进入解压目录执行 <code>sudo ./install.sh --upgrade</code>。</Typography>
+          <Divider/>
+          <Typography variant="body2" sx={{fontSize:13,lineHeight:1.7}}>在 NUC 解压后，首次安装请按包内 README.md 配置。升级旧版请在解压目录执行 <code>sudo ./install.sh --upgrade</code>。</Typography>
           {copyHint&&<Typography variant="body2" role="status">{copyHint}</Typography>}
           {transfer.error?<Alert severity="error">{transfer.error.message}</Alert>:transfer.saved&&<Typography variant="body2" role="status">{transfer.saved} 已通过校验，已交给浏览器下载。</Typography>}
         </Stack>
       </DialogContent>
-      <DialogActions><Button onClick={close}>{progress?'取消下载':'关闭'}</Button></DialogActions>
+      {progress&&<WindowFooter><Button onClick={close}>取消下载</Button></WindowFooter>}
     </Dialog>
   </>;
 }

@@ -10,7 +10,13 @@
 | React 组件与 Hook | frontend/src/业务目录 | frontend/tests/components/同名目录 | frontend |
 | 多面板流程、路由和仿真会话 | frontend/src | frontend/tests/integration | frontend |
 | 数据库脚本、启动器、导航、模型、机器人、场地几何 | tools/模块名 | tests/python/同名目录 | tools |
+| 左臂台架租约、现场确认、回读和 Go 与 Python 协议互通 | tools/heavy_terminal、services/arena-agent | tests/python/heavy_terminal、services/arena-agent/heavy*_test.go | tools、services |
 | 安装器、站点打包与部署回退 | services/arena-agent、deploy/site | tests/python/agent、tests/python/site | services |
+| NUC 证书请求、浏览器签发、接入、换证与单机授权 | frontend/src/vehicle/enrollment、services/arena-agent/lan.py | frontend/tests/unit/vehicle/enrollment.test.ts、frontend/tests/components/vehicle/Enrollment.test.tsx、tests/python/agent/test_lan.py | frontend、services |
+| NUC 快速接入、车端签发与浏览器互通、一次性安装包和旧版放行 | frontend/src/vehicle/enrollment、services/arena-agent/enroll.py、enroll.sh | frontend/tests/unit/vehicle/invitation.test.ts、setup.test.ts、frontend/tests/components/vehicle/QuickAccess.test.tsx、tests/python/agent/test_enroll.py、test_ssh_enroll.py | frontend、services |
+| 车载程序索引、原子预置和私有资源路径 | deploy/site、services/arena-accounts | tests/python/site/test_program_manifest.py、services/arena-accounts/programs_test.go | services |
+| 车载程序签发、独占传输、版本选择、回滚和现场解包 | services/arena-agent | program*_test.go、cmd/release/program_test.go | services |
+| 车载程序清单、传输、变更核对和现场准备指令 | frontend/src/vehicle | frontend/tests/unit/vehicle/program*.test.ts、frontend/tests/components/vehicle/ProgramManager.test.tsx | frontend |
 | 资源清单、下载器和回环服务 | deploy/resources、tools | tests/python/resources | resources |
 | 账号、Agent 和资源服务 | services 下各 Go 模块 | 包内的 *_test.go | services、resources |
 | 资源库网页的目录、查询、偏好和模型释放 | services/resource-store/web/src | services/resource-store/web/tests/unit | resources |
@@ -51,12 +57,17 @@
 | Python 工具 | python3 tests/python/run.py tools |
 | Agent 安装器 | python3 tests/python/run.py agent |
 | 站点打包和部署 | python3 tests/python/run.py site |
+| 车载程序空索引样例 | python3 deploy/site/check_programs.py |
 | 资源清单与下载器 | python3 tests/python/run.py resources |
 | 单独运行一个 Python 套件 | python3 tests/python/run.py robots |
 
 前端依赖由 frontend/package-lock.json 锁定。Python 工具依赖见 tools/preview/requirements.txt 和 tools/preview/requirements-cad.txt。资源作业把刚构建的 Resource Store 可执行文件路径传给 RESOURCE_STORE_BIN。独立构建方法见 deploy/resources/README.md。Python 按测试方法统计通过数，一个方法内的不同子用例可以分别产生失败记录。
 
+NUC 签发互通用例在 Actions 的临时目录生成 P-256 请求，使用 Web Crypto 签发，再用 Python 和 OpenSSL 严格检查车辆私钥匹配、单地址 SAN 和签名链。需要 Python 3 和 OpenSSL。车端文件回退和访问名单测试使用隔离目录，替换 systemd 和网络调用。浏览器组件用例检查显式确认、密码清理和取消，均不读取开发者的浏览器配置或连接车辆。
+
 ## 需要专用环境的检查
+
+services/arena-agent/program_integration_test.go 的 TestVehicleProgramLifecycle 使用临时签发密钥、合成归档、回环模拟 SSH 和独立的 Agent 进程。选定版本后重启进程并核对清单。现场准备在断网、只读根目录的临时 Docker 容器中运行，输出目录为禁用执行的 tmpfs。无需真实 SSH、车辆、包或私有配置。此测试只验证程序交接，不运行包内文件。
 
 frontend/tests/browser 按业务保存浏览器脚本。它们可能要求独立运行服务、场景数据或浏览器，有些会修改项目和启动场景。沿用原调用方的工作目录和隔离条件，不由 Vitest 扫描。截图、报告和资源生成工具放在 frontend/scripts。
 

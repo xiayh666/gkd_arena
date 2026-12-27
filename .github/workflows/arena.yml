@@ -117,12 +117,18 @@ jobs:
         run: |
           test "$(id -u)" != 0
           go test -mod=readonly -race -count=1 -tags=integration -timeout=3m -run '^TestManagedAgentLifecycle$' -v .
+      - name: Verify signed program delivery on loopback and preparation in an isolated container
+        working-directory: services/arena-agent
+        run: |
+          test "$(id -u)" != 0
+          go test -mod=readonly -race -count=1 -tags=integration -timeout=3m -run '^TestVehicleProgramLifecycle$' -v .
       - name: Build the account gateway and both Linux Agent architectures
         run: |
           (cd services/arena-accounts && CGO_ENABLED=1 go build -mod=readonly -buildvcs=false -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/arena-accounts" .)
           (cd services/arena-agent && ./build.sh)
       - name: Run package and deployment unit tests and validate delivery scripts
         run: |
+          python3 deploy/site/check_programs.py
           python3 tests/python/run.py site
           bash -n deploy/site/install-delivery.sh
           bash -n deploy/site/ssh-publish.sh

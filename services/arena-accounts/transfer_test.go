@@ -130,6 +130,14 @@ func TestPeerRoutePermissions(t *testing.T) {
 		{resourceRequest{Path: testWorkerURL}, "workspace"},
 		{resourceRequest{Path: testAgentURL}, "workspace"},
 		{resourceRequest{Path: testInstallURL}, "workspace"},
+		{resourceRequest{Path: "/programs/index.json"}, "vehicle-programs"},
+		{resourceRequest{Path: "/programs/control-amd64-" + strings.Repeat("a", 64) + ".tar.gz"}, "vehicle-programs"},
+		{resourceRequest{Path: "/programs/../private-amd64-" + strings.Repeat("a", 64) + ".tar.gz"}, ""},
+		{resourceRequest{Path: "/programs/control-amd64-" + strings.Repeat("a", 64) + ".tar.gz", Offset: 1}, ""},
+		{resourceRequest{Path: "/programs/index.json?private=true"}, ""},
+		{resourceRequest{Path: "/programs/%69ndex.json"}, ""},
+		{resourceRequest{Path: "/programs/index.json", Upload: 1}, ""},
+		{resourceRequest{Path: "/programs/control-amd64-" + strings.Repeat("a", 63) + ".tar.gz"}, ""},
 		{resourceRequest{Path: testAgentURL, Offset: 1}, ""},
 		{resourceRequest{Path: testAgentURL, Upload: 1}, ""},
 		{resourceRequest{Path: testAgentURL + "?file=x"}, ""},
@@ -404,9 +412,12 @@ func TestDirectTransferWithLivePermissions(t *testing.T) {
 	checkTransfer(t, pc, engine, nil, 403, "")
 	agentFile := resourceRequest{Path: testAgentURL, Gzip: true}
 	checkTransfer(t, pc, agentFile, nil, 403, "")
+	checkTransfer(t, pc, resourceRequest{Path: "/programs/index.json"}, nil, 403, "")
 	change("workspace")
 	checkTransfer(t, pc, agentFile, nil, 200, testAgentBinary)
 	checkTransfer(t, pc, resourceRequest{Path: testInstallURL}, nil, 200, "installer")
+	checkTransfer(t, pc, resourceRequest{Path: "/programs/index.json"}, nil, 403, "")
+	checkTransfer(t, pc, resourceRequest{Path: "/programs/control-amd64-" + strings.Repeat("a", 64) + ".tar.gz"}, nil, 403, "")
 	checkTransfer(t, pc, engine, nil, 200, testWorker)
 	checkTransfer(t, pc, resourceRequest{Path: strings.Replace(testWorkerURL, strings.Repeat("a", 64), strings.Repeat("b", 64), 1)}, nil, 404, "")
 	checkTransfer(t, pc, preview, nil, 200, cardGLB)

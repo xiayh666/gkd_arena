@@ -26,16 +26,53 @@ import (
 func main() {
 	path := flag.String("config", "/etc/arena-agent/config.json", "agent configuration")
 	check := flag.Bool("check", false, "validate configuration and TLS files, without opening any connection")
+	checkConfig := flag.Bool("check-config", false, "validate configuration and SSH host public key without service TLS credentials")
 	version := flag.Bool("version", false, "print version and platform")
 	slot := flag.String("worker-slot", "", "internal managed service worker")
+	prepare := flag.String("prepare-program", "", "prepare the selected id@version for a local operator without starting it")
+	recipient := flag.String("for-user", "", "local non-SSH account for --prepare-program")
+	unpack := flag.Bool("unpack-program", false, "internal unprivileged archive reader")
 	flag.Parse()
+	provided := make(map[string]bool)
+	flag.Visit(func(f *flag.Flag) { provided[f.Name] = true })
+	if flag.NArg() != 0 {
+		log.Fatal("unexpected positional arguments")
+	}
+	if provided["unpack-program"] {
+		if !*unpack || len(provided) != 1 {
+			log.Fatal("invalid unpack request")
+		}
+		if err := unpackLocalProgram(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if provided["prepare-program"] || provided["for-user"] {
+		if len(provided) != 2 || *prepare == "" || *recipient == "" {
+			log.Fatal("use --prepare-program id@version --for-user account separately")
+		}
+		cfg, _, err := readConfig(*path)
+		if err != nil {
+			log.Fatal(err)
+		}
+		dest, err := prepareProgram(cfg, *prepare, *recipient)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(dest)
+		return
+	}
 	if *version {
-		fmt.Println("Arena Agent", release.Version, runtime.GOARCH)
+		fmt.Println("Arena Agent", release.Version, runtime.GOARCH, "programs-v1")
 		return
 	}
 	cfg, key, err := readConfig(*path)
 	if err != nil {
 		log.Fatal(err)
+	}
+	if *checkConfig {
+		fmt.Println("Arena Agent configuration OK (service TLS not checked)")
+		return
 	}
 	var tlsConfig *tls.Config
 	if !cfg.BehindTLS {
@@ -53,7 +90,8 @@ func main() {
 	defer stop()
 	agent := newAgent(ctx, cfg, key)
 	var switching atomic.Bool
-	if dir := os.Getenv("STATE_DIRECTORY"); dir != "" && verificationKey() != nil {
+	dir := os.Getenv("STATE_DIRECTORY")
+	if dir != "" && verificationKey() != nil {
 		if !filepath.IsAbs(dir) || os.Geteuid() == 0 {
 			log.Fatal("managed updates require an unprivileged service with its own state directory")
 		}
@@ -65,6 +103,15 @@ func main() {
 			return
 		}
 		agent.updates = updates
+	}
+	if len(cfg.ProgramUsers) > 0 {
+		if !filepath.IsAbs(dir) || os.Geteuid() == 0 {
+			log.Fatal("program management requires an unprivileged service with its own state directory")
+		}
+		agent.programs = &programStore{dir: filepath.Join(dir, "programs"), key: cfg.programKey()}
+		if err := agent.programs.cleanStaging(); err != nil {
+			log.Fatal("cannot initialize the program store")
+		}
 	}
 	server := http.Server{Addr: cfg.Listen, Handler: agent, TLSConfig: tlsConfig,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
