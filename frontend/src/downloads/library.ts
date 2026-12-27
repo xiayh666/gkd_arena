@@ -28,13 +28,15 @@ export interface DownloadSnapshot {
   readonly packs: Pack[];
   readonly installed: ReadonlySet<string>;
   readonly jobs: ReadonlyMap<string, Job>;
+  readonly persistent: boolean;
+  readonly offerPersistence: boolean;
   readonly enabled: boolean;
   readonly checking: boolean;
   readonly error: string;
 }
 
 function initialSnapshot(packs: Pack[], checking: boolean): DownloadSnapshot {
-  return {packs, installed:new Set(), jobs:new Map(), enabled:false, checking, error:''};
+  return {packs, installed:new Set(), jobs:new Map(), enabled:false, persistent:false, offerPersistence:false, checking, error:''};
 }
 
 export class LocalAssetError extends Data.TaggedError('LocalAssetError')<{
@@ -159,6 +161,7 @@ class DownloadLibrary {
   private index = new Map<string, Asset>();
   private readonly reservations = new Map<string, symbol>();
   private channel?: ReturnType<DownloadStorage['watch']>;
+  private checkedPersistence = false;
   private mutations = 0;
   private manifest?: {user: number; digest: string};
   private staged?: {digest: string; packs: Pack[]};
@@ -182,8 +185,29 @@ class DownloadLibrary {
 
   snapshot = () => SubscriptionRef.getUnsafe(this.state);
   get persistence() { return this.storage.persistence?.(); }
-  readonly persisted = fromPromise(() => this.persistence?.persisted() ?? Promise.resolve(false));
-  readonly persist = fromPromise(() => this.persistence?.persist() ?? Promise.resolve(false));
+  get persistent() { return this.snapshot().persistent; }
+  readonly persisted = fromPromise(() => this.persistence?.persisted() ?? Promise.resolve(false)).pipe(
+    Effect.tap(granted => Effect.sync(() => this.publish({persistent:granted}))),
+  );
+  readonly persist = fromPromise(() => this.persistence?.persist() ?? Promise.resolve(false)).pipe(
+    Effect.tap(granted => Effect.sync(() => this.publish({persistent:granted, offerPersistence:false}))),
+  );
+  get offerPersistence() { return this.snapshot().offerPersistence; }
+  dismissPersistence() {
+    this.publish({offerPersistence:false});
+    try { sessionStorage.setItem('arena.storage-prompt.seen', '1'); } catch { /* This visit stays in memory. */ }
+  }
+  private async checkPersistence() {
+    if (this.checkedPersistence) return;
+    this.checkedPersistence = true;
+    try { if (sessionStorage.getItem('arena.storage-prompt.seen')) return; } catch { /* Storage may be restricted. */ }
+    try {
+      const storage = this.persistence;
+      if (!storage?.persist) return;
+      const granted = await storage.persisted();
+      if (!this.persistent) this.publish({persistent:granted, offerPersistence:!granted});
+    } catch { /* Unsupported permission queries must not interrupt a transfer. */ }
+  }
   get enabled() { return this.snapshot().enabled; }
   get checking() { return this.snapshot().checking; }
   get error() { return this.snapshot().error; }
@@ -311,6 +335,7 @@ class DownloadLibrary {
     if (this.closed) return;
     const pending = this.missing(items).filter(file => !this.reservations.has(file.sha256));
     if (!pending.length) return;
+    void this.checkPersistence();
     const jobs = new Map(this.jobs);
     const batch = pending.map(file => {
       const token = Symbol();
@@ -432,7 +457,7 @@ class DownloadLibrary {
 }
 
 export type DownloadPort = Pick<DownloadLibrary,
-  'snapshot' | 'changes' | 'hold' | 'readyFor' | 'accept' | 'cacheKey' | 'resolve' |
+  'dismissPersistence' | 'snapshot' | 'changes' | 'hold' | 'readyFor' | 'accept' | 'cacheKey' | 'resolve' |
   'initialize' | 'scan' | 'enqueue' | 'cancel' | 'discard' | 'readFile' | 'missing' |
   'asset' | 'readPreview' | 'persistence' | 'persisted' | 'persist' | keyof DownloadSnapshot>;
 export class DownloadService extends Context.Service<DownloadService, DownloadPort>()('arena/Downloads') {}

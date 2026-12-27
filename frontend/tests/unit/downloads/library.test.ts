@@ -265,3 +265,38 @@ test('a disposed library erases its snapshot and stale actions cannot reopen its
   expect(get).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
 });
+
+test('persistence is offered only on download and skipping lasts for the tab visit', async () => {
+  const seen = new Map<string,string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key:string) => seen.get(key) ?? null,
+    setItem: (key:string, value:string) => seen.set(key, value),
+  });
+  const persisted = vi.fn(async () => false);
+  async function visit() {
+    const runtime = ManagedRuntime.make(Layer.provide(downloadLayer(catalog, {
+      files:() => memory(), watch:() => undefined,
+      persistence:() => ({persisted, persist:async () => false}),
+    }, async () => data()), Layer.succeed(ResourceLink, connectionFor(new ResourcePeer()))));
+    onTestFinished(() => runtime.dispose());
+    return runtime.runPromise(DownloadService);
+  }
+  const first = await visit();
+  expect(persisted).not.toHaveBeenCalled();
+  first.enqueue([model]);
+  await vi.waitFor(() => expect(first.offerPersistence).toBe(true));
+  first.dismissPersistence();
+  const refresh = await visit();
+  refresh.enqueue([model]);
+  expect(refresh.offerPersistence).toBe(false);
+  expect(persisted).toHaveBeenCalledTimes(1);
+  seen.clear();
+  const next = await visit();
+  next.enqueue([model]);
+  await vi.waitFor(() => expect(next.offerPersistence).toBe(true));
+  persisted.mockResolvedValue(true);
+  const granted = await visit();
+  granted.enqueue([model]);
+  await vi.waitFor(() => expect(granted.persistent).toBe(true));
+  expect(granted.offerPersistence).toBe(false);
+});

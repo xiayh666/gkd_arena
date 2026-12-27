@@ -82,7 +82,7 @@ export function DownloadCenter({navigation, openServer, switcher}: {navigation: 
   const [filter, setFilter] = useState('全部');
   const [query, setQuery] = useState('');
   const [removing, setRemoving] = useState<Asset[]>([]);
-  const [persistent, setPersistent] = useState(false);
+  const persistent = library.persistent;
   const [notice, setNotice] = useState('');
   const [problem, setProblem] = useState('');
   const app = useServices();
@@ -90,12 +90,11 @@ export function DownloadCenter({navigation, openServer, switcher}: {navigation: 
   const removal = useTaskSlot();
   useEffect(() => {
     return app.observe(library.persisted, {
-      success: setPersistent, failure: () => {},
+      success: () => {}, failure: () => {},
     });
   }, [app, library]);
   const keep = () => persistence.start(library.persist, {
     success(granted) {
-      setPersistent(granted);
       if (!granted) setNotice('浏览器未授予持久存储权限，磁盘空间不足时可能清理本机资源。');
     },
     failure: () => setNotice('当前浏览器无法申请持久存储。'),

@@ -11,6 +11,7 @@ import {Navigation, missingSelection, routesFor, sections, type Page, type Secti
 import {createContext, lazy, Suspense, useContext, type ReactNode} from "react";
 import {browserWorker} from "./simulation/engine";
 const ObstacleExperiment=lazy(()=>import("./navigation/ObstacleExperiment"));
+import {StoragePrompt} from './downloads/StoragePrompt';
 import ResourceCenter from "./downloads/ResourceCenter";
 const NucDevices=lazy(()=>import("./vehicle/NucDevices"));
 const DeviceWorkspace=lazy(()=>import("./devices/DeviceWorkspace"));
@@ -287,6 +288,7 @@ function AppRoutes() {
             }
           />
         </Routes>
+        <StoragePrompt/>
         </PeerDownloads>
       </Notifications>
   );
