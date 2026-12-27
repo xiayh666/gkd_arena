@@ -13,6 +13,10 @@
 
 无界面贯穿用例见 frontend/tests/unit/application/workspace.test.ts。如何组合任意开关、任务和首帧见 doc/frontend/preparation.md。
 
+## PROTO 目录的模型契约
+
+机器人详情、PROTO 读写和模型选择允许省略单独的封面图 `visual.poster`。Heavy 1.0.6 和 1.0.7 的基础装配只提供三维模型，缩略图可按模型地址查找。若有封面字段，它必须是字符串。模型地址、三角形数量、向上轴和节点列表仍需校验。回归用例见 frontend/tests/unit/robots/repository.test.ts。
+
 ## 装配与生命周期
 
 | 范围 | 入口 | 拥有的能力 |

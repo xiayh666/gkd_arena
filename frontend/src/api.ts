@@ -72,7 +72,7 @@ export interface VisualModel {
   source_kind?: "webots_proto";
   model_revision?: string;
   url: string;
-  poster: string;
+  poster?: string;
   triangles: number;
   source_sha256?: string;
   up_axis: string;

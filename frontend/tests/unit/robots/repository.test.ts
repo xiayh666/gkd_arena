@@ -46,3 +46,19 @@ test('assembly reads retain extensions and reject unsafe nested interface and co
     await expect(load(invalid)).rejects.toMatchObject({_tag:'InvalidResponse'});
   }
 });
+
+test('Heavy revisions can load and save without a standalone poster while invalid visual fields are rejected', async () => {
+  const visual = {url:'/assets/robots/arm.glb', triangles:120, up_axis:'Z', nodes:['base'], model_revision:'geometry'};
+  const spec = {name:'Arm', colors:{}, motors:{}, parts:{motor:['base']}};
+  const variant = {id:'copy', prototype:'assembly.proto', revision:'snapshot', visual, spec};
+  const repo = variantRepository('heavy:1.0.7');
+  const read = (value:unknown) => run(Effect.provideService(repo.read, WorkspaceTransport,
+    {send:async () => Response.json([{...variant, id:'default'}, value])}));
+  const withPoster = {...variant, visual:{...visual, poster:'preview.webp'}};
+  await expect(read(withPoster)).resolves.toEqual([{...variant, id:'default'}, withPoster]);
+  await expect(run(Effect.provideService(repo.save('copy', null, spec), WorkspaceTransport,
+    {send:async () => Response.json(variant)}))).resolves.toEqual(variant);
+  for (const fields of [{poster:1}, {url:null}, {nodes:[42]}, {triangles:'120'}]) {
+    await expect(read({...variant, visual:{...visual, ...fields}})).rejects.toMatchObject({_tag:'InvalidResponse'});
+  }
+});
