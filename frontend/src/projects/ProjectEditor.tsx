@@ -13,7 +13,9 @@ import {robotIssues} from "../robots/robot-issues";
 import {ProgramControls, type RunActions} from "../scene/SceneRuntime";
 import SceneDevices from "../scene/SceneDevices";
 import SceneRemotes from "../control/SceneRemotes";
-import PropertySection from "../ui/PropertySection";
+import InspectorGroup from '../scene/InspectorGroup';
+import TransformFields from '../scene/TransformFields';
+import {Boxes as ComponentIcon, Layers3 as SceneIcon, Mountain as TerrainIcon, CircuitBoard as ProgramIcon, Grip as ContactIcon} from 'lucide-react';
 import InspectorField from "../ui/InspectorField";
 import GroundFrictionField from "../scene/GroundFrictionField";
 import {PropertyRow,PropertyRows} from "../ui/PropertyRows";
@@ -383,22 +385,22 @@ export default function ProjectEditor({
       </List>
     </Box>
   );
-  const inspector = selected==='@world'&&editor.draft?.world?<Stack spacing={3}>
-    <PropertySection title="场地资源"><Property label="资源" value={editor.draft.world.key}/>
+  const inspector = selected==='@world'&&editor.draft?.world?<Stack>
+    <InspectorGroup icon={TerrainIcon} title="场地资源"><Property label="资源" value={editor.draft.world.key}/>
     <Property label="资源指纹" value={editor.draft.world.fingerprint}/>
-    <Property label="场景预览" value={editor.draft.world.mesh_url?'可用':'缺少预览'}/></PropertySection>
-    <PropertySection title="地面接触" section="physics">
+    <Property label="场景预览" value={editor.draft.world.mesh_url?'可用':'缺少预览'}/></InspectorGroup>
+    <InspectorGroup icon={ContactIcon} title="地面接触" section="physics">
       <GroundFrictionField disabled={editDisabled} value={editor.draft.ground_friction}
         onChange={value=>apply({type:'ground', field:'ground_friction', value})}/>
       <GroundFrictionField label="滚动阻力系数" maximum={1} placeholder="默认 0.005" disabled={editDisabled}
         value={editor.draft.ground_rolling_resistance} onChange={value=>apply({type:'ground', field:'ground_rolling_resistance', value})}/>
       <Typography variant="caption" color="text.secondary">滚动阻力作用于轮轴，默认值为 0.005，设为 0 可关闭。{browser?'下次启动仿真时生效。':'保存并重新加载后生效。'}</Typography>
-    </PropertySection>
+    </InspectorGroup>
   </Stack>:object && editor.draft ? <SceneObjectProperties object={object} draft={editor.draft} disabled={editDisabled} apply={apply}/> : (
-    <Stack spacing={3}>
+    <Stack>
       {robot && instance && editor.draft ? (
         <>
-          <PropertySection title="实例配置">
+          <InspectorGroup icon={ComponentIcon} title="实例配置">
           <SceneIdentifier label="实例标识" draft={editor.draft} id={instance.id} disabled={editDisabled} apply={apply}/>
           <InspectorField
             size="small"
@@ -414,37 +416,9 @@ export default function ProjectEditor({
               </MenuItem>
             ))}
           </InspectorField>
-          </PropertySection>
-          <PropertySection title="初始位姿" section="pose">
-          {(["X", "Y", "Z"] as const).map((axis, index) => (
-            <InspectorField
-              key={axis}
-              size="small"
-              type="number"
-              label={axis + " 位置（米）"}
-              value={instance.translation_m[index]}
-              disabled={editDisabled}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n)) apply({type:'coordinate', id:selected, axis:index, value:n});
-              }}
-              slotProps={{ htmlInput: { step: 0.1 } }}
-            />
-          ))}
-          <InspectorField
-            size="small"
-            type="number"
-            label="朝向（弧度）"
-            value={instance.yaw_rad}
-            disabled={editDisabled}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (Number.isFinite(n)) apply({type:'pose', id:selected, value:{yaw_rad:n}});
-            }}
-            slotProps={{ htmlInput: { step: 0.1 } }}
-          />
-          </PropertySection>
-          <PropertySection title="实例程序" section="programs">
+          </InspectorGroup>
+          <TransformFields entity={instance} disabled={editDisabled} apply={apply}/>
+          <InspectorGroup icon={ProgramIcon} title="实例程序" section="programs">
           <FormControlLabel
             control={
               <Checkbox
@@ -457,7 +431,7 @@ export default function ProjectEditor({
           />
           <ProgramControls robot={robot.runtime} run={run} definitions={template?.programs ?? []}
             enabled={instance.programs} disabled={editDisabled} onChange={(program, enabled) => apply({type:'program', id:selected, program, enabled})}/>
-          </PropertySection>
+          </InspectorGroup>
           <Button
             color="error"
             disabled={editDisabled}
@@ -467,7 +441,7 @@ export default function ProjectEditor({
           </Button>
         </>
       ) : (
-        <PropertySection title="场景概况">
+        <InspectorGroup icon={SceneIcon} title="场景概况">
           <Property
             label="物理步进"
             value={!browser&&!graph.bound?"当前版本未加载":liveScene.physics_running ? "运行中" : simulation.session?.paused ? "已暂停" : "未运行"}
@@ -477,7 +451,7 @@ export default function ProjectEditor({
             label="赛事"
             value={!graph.bound?"当前版本未加载":liveScene.competition_enabled ? "已启用" : "未启用"}
           />}
-        </PropertySection>
+        </InspectorGroup>
       )}
     </Stack>
   );

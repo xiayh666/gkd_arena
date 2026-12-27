@@ -1,22 +1,21 @@
+import {Move, RotateCw, Magnet, Focus, Scan, ArrowDownToLine, RotateCcw, ScanEye, type LucideIcon} from 'lucide-react';
 import {useServices} from '../ui/Application';
 import {DownloadGate} from '../downloads/DownloadGate';
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Box,
-  Button,
-  Checkbox,
-  FormControlLabel,
+  IconButton,
+  Tooltip,
+  Divider,
   Stack,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
+
   useTheme,
 } from "@mui/material";
 import {useNotifications} from "../ui/notifications";
 import { SceneView, type Pose } from "./scene-view";
 import type { SceneInstance, SceneObject, VisualModel, SceneWorld } from "../api";
 import {PlanView} from '../simulation/PlanView';
-import type {LiveView, SimulationFrame} from '../simulation/runtime';
+import type {LiveView} from '../simulation/runtime';
 import type {FaultPart} from './part-faults';
 
 interface Props {
@@ -158,66 +157,22 @@ function LocalScene(props: Props) {
         if (key === "escape") view.current?.cancelDrag();
       }}
     >
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{
-          alignItems: "center",
-          flexWrap: "wrap",
-          px: 1,
-          py: 0.5,
-          borderBottom: 1,
-          borderColor: "divider",
-        }}
-      >
-        {props.simulation ? <>
-          <LiveReadout simulation={props.simulation} selected={props.selected}/>
-          <ToggleButton size="small" value="follow" disabled={!canFollow} selected={canFollow&&follow}
-            onChange={()=>setFollow(!follow)}>跟随</ToggleButton>
-        </> : error ? <Typography variant="caption">在属性面板编辑位置和朝向</Typography> : <><ToggleButtonGroup
-          size="small"
-          exclusive
-          value={mode}
-          onChange={(_, value) => {
-            if (value) setMode(value);
-          }}
-          aria-label="场景编辑工具"
-        >
-          <ToggleButton value="translate" aria-label="移动工具">
-            移动
-          </ToggleButton>
-          <ToggleButton value="rotate" aria-label="旋转工具">
-            旋转
-          </ToggleButton>
-        </ToggleButtonGroup>
-        <FormControlLabel
-          sx={{ mr: 0 }}
-          control={
-            <Checkbox
-              size="small"
-              checked={snap}
-              onChange={(e) => setSnap(e.target.checked)}
-            />
-          }
-          label="吸附"
-        /></>}
-        {!error && <><Button
-          size="small"
-          onClick={() => view.current?.focus()}
-          disabled={!props.selected}
-        >
-          聚焦
-        </Button>
-        <Button size="small" onClick={() => {setFollow(false);view.current?.focus(true);}}>
-          全景
-        </Button>
-        <Button size="small" onClick={() => view.current?.top()}>
-          俯视
-        </Button>
-        <Button size="small" onClick={() => {setFollow(false);view.current?.reset();}}>
-          重置视角
-        </Button></>}
-      </Stack>
+      {(!error || props.simulation) && <Stack direction="row" role="toolbar" aria-label="场景工具"
+        sx={{alignItems:'center',gap:.375,px:1,py:.5,bgcolor:'background.paper',borderBottom:1,borderColor:'divider',overflowX:'auto'}}>
+        {props.simulation ? <Tool label="跟随" icon={ScanEye} disabled={!canFollow} active={canFollow&&follow} run={()=>setFollow(!follow)}/> :
+          <>
+            <Tool label="移动工具" hint="W" icon={Move} active={mode==='translate'} run={()=>setMode('translate')}/>
+            <Tool label="旋转工具" hint="E" icon={RotateCw} active={mode==='rotate'} run={()=>setMode('rotate')}/>
+            <Tool label="吸附" icon={Magnet} active={snap} run={()=>setSnap(!snap)}/>
+          </>}
+        {!error && <>
+          <Divider orientation="vertical" flexItem sx={{mx:.5,my:.5}}/>
+          <Tool label="聚焦" hint="F" icon={Focus} disabled={!props.selected} run={()=>view.current?.focus()}/>
+          <Tool label="全景" icon={Scan} run={()=>{setFollow(false);view.current?.focus(true);}}/>
+          <Tool label="俯视" hint="1" icon={ArrowDownToLine} run={()=>view.current?.top()}/>
+          <Tool label="重置视角" hint="0" icon={RotateCcw} run={()=>{setFollow(false);view.current?.reset();}}/>
+        </>}
+      </Stack>}
       <Box
         ref={host}
         tabIndex={0}
@@ -244,20 +199,14 @@ function LocalScene(props: Props) {
   );
 }
 
-function LiveReadout({simulation,selected}:{simulation:LiveView;selected:string|null}) {
-  const [frame,record]=useState<SimulationFrame>();
-  useEffect(()=>{
-    let next=0;
-    return simulation.subscribe(value=>{
-      if(value.ms>=next || value.paused){record(value);next=value.ms+120;}
-    });
-  },[simulation]);
-  const pose=frame?.poses.find(row=>row.id===selected);
-  return <Stack direction="row" sx={{alignItems:'center',gap:1.5,flexWrap:'wrap',fontVariantNumeric:'tabular-nums',
-    fontSize:12.5,flex:1,color:'text.secondary'}}>
-    {pose && <span aria-label="仿真位置">{'XYZ  '+pose.base.slice(0,3).map(x=>x.toFixed(3)).join('  ')+' m'}</span>}
-    {pose?.q && <Box component="span" sx={{color:pose.enabled?'success.main':'text.secondary'}}>
-      {pose.program?pose.initializing?'云台回中':pose.enabled?'电控已使能':'待解锁':'电控已停止'}
-    </Box>}
-  </Stack>;
+function Tool({label,hint,icon:Icon,active,disabled,run}:{
+  label:string; hint?:string; icon:LucideIcon; active?:boolean; disabled?:boolean; run:()=>void;
+}) {
+  return <Tooltip title={hint ? label+' · '+hint : label} describeChild>
+    <span><IconButton aria-label={label} aria-pressed={active} disabled={disabled} onClick={run}
+      sx={{height:32,width:32,borderRadius:2,color:active?'primary.main':'text.secondary',
+        bgcolor:active?'action.selected':undefined,'&.Mui-focusVisible':{outline:'2px solid',outlineColor:'primary.main'}}}>
+      <Icon size={17} strokeWidth={1.8}/>
+    </IconButton></span>
+  </Tooltip>;
 }

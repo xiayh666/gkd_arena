@@ -42,7 +42,7 @@ try {
   await canvas.click({ position: { x: box.width / 2, y: box.height / 2 } });
   await expect(page.getByLabel("实例标识")).toHaveValue("robot-0");
   await page.getByRole("button", { name: "聚焦", exact: true }).click();
-  await page.getByLabel("吸附", { exact: true }).check();
+  await page.getByRole("button", {name:"吸附", exact:true}).click();
   await page.mouse.move(
     box.x + box.width / 2 + 57,
     box.y + box.height / 2 + 82,

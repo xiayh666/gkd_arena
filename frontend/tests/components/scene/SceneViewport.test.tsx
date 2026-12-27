@@ -116,6 +116,7 @@ test("toolbar and focused viewport shortcuts share editing controls", () => {
     />,
   );
   fireEvent.click(screen.getByRole("button", { name: "旋转工具" }));
+  expect(screen.getByRole("button", {name:"旋转工具"})).toHaveAttribute("aria-pressed","true");
   expect(state.view.mode).toHaveBeenLastCalledWith("rotate", false);
   fireEvent.click(screen.getByLabelText("吸附"));
   expect(state.view.mode).toHaveBeenLastCalledWith("rotate", true);
