@@ -4,6 +4,8 @@
 
 ## 局域网直连
 
+在带有「证书与接入」的 Arena 网页中，可用「设备 → NUC → 添加 NUC → 证书与接入」为单个内网 IP 签发 TLS 证书。已有接入文件的电脑只需核对指纹、导入信任并由管理员放行来源 IP。车端工具 arena-lan.py 由网页另行提供，首次安装调用本包的 install.py。已安装的设备换证时保留程序和账号配置。详见源码中的 doc/vehicle-debug/nuc-access.md。以下手动方式适用于已有内部证书、代理或自定义网络规则的设备。
+
 ### 准备地址和证书
 
 NUC 需安装 Linux、支持 `LoadCredential=` 的 systemd、Python 3 和 OpenSSH Server。SSH 服务须允许目标普通用户使用密码登录本机回环地址。监测 CAN 还需安装 `can-utils`，并提前准备好需要读取的接口。安装器不会更改 SSH 配置、设置 CAN 波特率或启动电控。

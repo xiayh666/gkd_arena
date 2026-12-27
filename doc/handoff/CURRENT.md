@@ -1,5 +1,7 @@
 # Arena 公开源码
 
+2026-12-28 车载程序管理分支增加「设备 → NUC → 添加或编辑 → 证书与接入」。签发和校验在浏览器完成，车端工具由网页独立提供。两台电脑可复用同一份公开接入文件，信任和单 IP 放行需分别确认。说明见 doc/vehicle-debug/nuc-access.md，独立离线页由 frontend/scripts/build-nuc-access.mjs 生成。程序管理基线 3728833 的 Actions 52124805519 已通过。本轮只推 feat/nuc-program-manager 跑 Actions，不合并或部署。没有在实车执行新工具、重启服务或操作台架。正式 Agent 安装包、发行签名和版本未变。
+
 2026-12-27 车载程序管理在 feat/nuc-program-manager 开发，以左臂台架分支 e47e89c 为基础。仅授权推本分支并运行 Actions，不合并、不部署。网页入口「机器人 → 组件 → 车载 NUC → 车载程序」。签名包来自本地或管理员私有资源目录，选择和回滚只影响下次现场准备。管理通道不运行包内程序。旧版 Agent 1.1.1 不支持，使用 programs-v1 安装包和独立程序公钥。操作见 doc/vehicle-debug/programs.md，自动检查见 tests/README.md。未签发正式版本、上传私有程序、连接车辆或验收台架与机械臂。
 
 2026-12-27 e315b1a 的 Actions 52110876297 五组检查通过，deliver、deploy、release 均跳过。独立 HTML 已在离线浏览器显示 Heavy 参考模型。本次补充 320 和 390 像素宽的窄屏布局、可选三维模块加载失败回到投影，以及换批次时释放输入焦点和拖动。未启动或安装台架，未连接车辆。

@@ -18,6 +18,9 @@
     "@mui/material": "^9.6.0",
     "@mujoco/mujoco": "4.2.0",
     "@noble/hashes": "^2.5.1",
+    "@peculiar/asn1-schema": "3.3.0",
+    "@peculiar/asn1-x509": "3.3.0",
+    "@peculiar/x509": "3.1.0",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "effect": "4.2.2",
@@ -27,6 +30,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.7",
+    "reflect-metadata": "0.2.2",
     "three": "^0.187.0"
   },
   "devDependencies": {

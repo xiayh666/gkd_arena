@@ -51,6 +51,9 @@ export default function NucDevices(){
                   <Typography variant="h6" sx={{mt:2}}>{d.name}</Typography>
                   <Typography variant="body2" color="text.secondary">{agentEndpoint(d)}</Typography>
                   <Typography variant="caption" color="text.secondary">SSH · {d.user}</Typography>
+                  {d.access&&d.access.expires-Date.now()<30*86400000&&<Typography variant="body2" color="warning.main">
+                    {d.access.expires<=Date.now()?'证书已过期':'证书将于 '+new Date(d.access.expires).toLocaleDateString('zh-CN')+' 到期'}
+                  </Typography>}
                 </CardContent>
               </CardActionArea>
               <Tooltip title="移除设备"><IconButton aria-label={'移除 '+d.name} onClick={()=>setRemove(d)} sx={{position:'absolute',top:8,right:8}}><Trash2 size={18}/></IconButton></Tooltip>

@@ -2,10 +2,12 @@ import * as Effect from 'effect/Effect';
 import {transaction as transact} from '../core/indexeddb';
 import type {StoragePort} from '../core/storage';
 import {fromPromise} from '../core/tasks';
+import type {VerifiedAccess} from './enrollment/profile';
 
 // NUC records belong to an operator's browser. No URL, user or credential
 // travels through the project API. Bindings refer to opaque device IDs.
-export type Nuc={id:string;name:string;host:string;port:number;user:string;revision:string};
+export type Nuc={id:string;name:string;host:string;port:number;user:string;revision:string;
+  access?:Pick<VerifiedAccess,'profile'|'expires'>};
 export type AgentAddress=Pick<Nuc,'host'|'port'>;
 export const defaultAgentPort=17904;
 const sessionPath='/v1/session';
@@ -65,6 +67,9 @@ export function agentURL(device:Nuc){
 export function deviceIdentity(scope:string,d:Nuc) {
   return JSON.stringify([scope,d.id,d.user,agentURL(d)]);
 }
+export function sameAuthority(a:Nuc,b:Nuc){
+  return a.access?.profile.root.trim()===b.access?.profile.root.trim();
+}
 export function accountScope(owner?:number){return owner===undefined?'local':'account-'+owner;}
 function database(){
   return new Promise<IDBDatabase>((resolve,reject)=>{
@@ -113,7 +118,7 @@ export function credential(scope: string, device: Nuc) {
   return Effect.gen(function*() {
     const row = yield* transaction<Row | undefined>('readonly', store => store.get([scope,device.id]));
     if (!row || row.device.revision !== device.revision ||
-        deviceIdentity(scope, row.device) !== deviceIdentity(scope, device))
+        deviceIdentity(scope, row.device) !== deviceIdentity(scope, device) || !sameAuthority(row.device, device))
       return yield* Effect.fail(Error('设备已更改，请重新选择。'));
     if (!row.password) return yield* Effect.fail(Error('请在 NUC 设置中填写 SSH 密码。'));
     return row.password;
@@ -124,7 +129,9 @@ export function saveDevice(scope: string, d: Nuc, password: string, old?: Nuc) {
   return Effect.gen(function*() {
     const error = validateDevice(d);
     if (error) return yield* Effect.fail(Error(error));
-    const unchanged = old && deviceIdentity(scope, old) === deviceIdentity(scope, d);
+    if (d.access && agentEndpoint(d.access.profile) !== agentEndpoint(d))
+      return yield* Effect.fail(Error('接入证书与 NUC 地址不匹配，请重新选择接入文件。'));
+    const unchanged = old && deviceIdentity(scope, old) === deviceIdentity(scope, d) && sameAuthority(old,d);
     const secret = password || (old && unchanged ? yield* credential(scope, old) : '');
     if (!secret) return yield* Effect.fail(Error('请输入 SSH 密码'));
     if (new TextEncoder().encode(secret).length > 1024) return yield* Effect.fail(Error('SSH 密码过长'));

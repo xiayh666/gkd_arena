@@ -5,7 +5,7 @@ import type {Completion} from '../core/TaskSlot';
 import {useServices} from './Application';
 import {useSlot} from './useTaskSlot';
 
-function useSubmission<R>(app: Application<R>, identity?: string) {
+export function useAppCommand<R>(app: Application<R>, identity?: string) {
   const slot = useSlot(app, identity);
   const [pending, set] = useState<typeof slot>();
   const cancel = useCallback(() => {
@@ -27,5 +27,5 @@ function useSubmission<R>(app: Application<R>, identity?: string) {
 }
 
 export function useCommand(identity?: string) {
-  return useSubmission(useServices(), identity);
+  return useAppCommand(useServices(), identity);
 }

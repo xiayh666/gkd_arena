@@ -12,6 +12,7 @@
 | 数据库脚本、启动器、导航、模型、机器人、场地几何 | tools/模块名 | tests/python/同名目录 | tools |
 | 左臂台架租约、现场确认、回读和 Go 与 Python 协议互通 | tools/heavy_terminal、services/arena-agent | tests/python/heavy_terminal、services/arena-agent/heavy*_test.go | tools、services |
 | 安装器、站点打包与部署回退 | services/arena-agent、deploy/site | tests/python/agent、tests/python/site | services |
+| NUC 证书请求、浏览器签发、接入、换证与单机授权 | frontend/src/vehicle/enrollment、services/arena-agent/lan.py | frontend/tests/unit/vehicle/enrollment.test.ts、frontend/tests/components/vehicle/Enrollment.test.tsx、tests/python/agent/test_lan.py | frontend、services |
 | 车载程序索引、原子预置和私有资源路径 | deploy/site、services/arena-accounts | tests/python/site/test_program_manifest.py、services/arena-accounts/programs_test.go | services |
 | 车载程序签发、独占传输、版本选择、回滚和现场解包 | services/arena-agent | program*_test.go、cmd/release/program_test.go | services |
 | 车载程序清单、传输、变更核对和现场准备指令 | frontend/src/vehicle | frontend/tests/unit/vehicle/program*.test.ts、frontend/tests/components/vehicle/ProgramManager.test.tsx | frontend |
@@ -60,6 +61,8 @@
 | 单独运行一个 Python 套件 | python3 tests/python/run.py robots |
 
 前端依赖由 frontend/package-lock.json 锁定。Python 工具依赖见 tools/preview/requirements.txt 和 tools/preview/requirements-cad.txt。资源作业把刚构建的 Resource Store 可执行文件路径传给 RESOURCE_STORE_BIN。独立构建方法见 deploy/resources/README.md。Python 按测试方法统计通过数，一个方法内的不同子用例可以分别产生失败记录。
+
+NUC 签发互通用例在 Actions 的临时目录生成 P-256 请求，使用 Web Crypto 签发，再用 Python 和 OpenSSL 严格检查车辆私钥匹配、单地址 SAN 和签名链。需要 Python 3 和 OpenSSL。车端文件回退和访问名单测试使用隔离目录，替换 systemd 和网络调用。浏览器组件用例检查显式确认、密码清理和取消，均不读取开发者的浏览器配置或连接车辆。
 
 ## 需要专用环境的检查
 
