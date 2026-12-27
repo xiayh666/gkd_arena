@@ -133,6 +133,7 @@ pub struct Template {
     pub definition_id: String,
     pub version: Option<String>,
     pub programs: Vec<String>,
+    pub motors: Vec<crate::catalog::Motor>,
 }
 #[derive(Debug, Serialize)]
 pub struct Summary {
@@ -165,6 +166,7 @@ pub struct ProjectStore {
     database: Option<std::sync::Arc<arena_storage::Postgres>>,
     database_versions: BTreeMap<String, i64>,
     database_assets: DatabaseAssetCache,
+    registered_geometry: BTreeMap<String, crate::variants::RegisteredGeometry>,
     bootstrap_libraries: BTreeMap<String, String>,
     database_platform: Option<arena_config::Platform>,
     database_references: BTreeMap<String, PathBuf>,
@@ -309,6 +311,7 @@ impl ProjectStore {
                         definition_id: r.definition.id.clone(),
                         version: r.definition.version.clone(),
                         programs: r.definition.programs.iter().map(|p| p.id.clone()).collect(),
+                        motors: crate::catalog::motors(&r.definition),
                     },
                 ));
             }
@@ -331,6 +334,7 @@ impl ProjectStore {
             database: None,
             database_versions: BTreeMap::new(),
             database_assets: Default::default(),
+            registered_geometry: BTreeMap::new(),
             bootstrap_libraries: BTreeMap::new(),
             database_platform: None,
             database_references: BTreeMap::new(),
@@ -607,7 +611,7 @@ impl ProjectStore {
         })
     }
     fn expanded_templates(&self) -> Result<BTreeMap<String, (RobotInstance, Template)>> {
-        let mut result = self.templates.clone();
+        let mut result = BTreeMap::new();
         for (key, (instance, template)) in &self.templates {
             let definition_key =
                 arena_config::definition_key(&template.definition_id, template.version.as_deref());
@@ -620,37 +624,61 @@ impl ProjectStore {
             let snapshots = if let Some(db) = &self.database {
                 db.proto_templates(self.database_versions[&definition_key])?
             } else {
-                crate::variants::snapshots(
-                    &self.prototypes[&definition_key],
-                    &self.variant_base(&definition_key)?,
-                )?
-                .into_iter()
-                .map(|(v, current)| arena_storage::authoring::ProtoTemplate {
-                    id: v.id,
-                    revision: v.revision,
-                    name: v.spec.name,
-                    visual: v.visual,
-                    programs: v
-                        .spec
-                        .programs
-                        .map(|p| p.into_iter().map(|p| p.id).collect()),
-                    current,
-                })
-                .collect()
+                let base = self.variant_base(&definition_key)?;
+                crate::variants::snapshots(&self.prototypes[&definition_key], &base)?
+                    .into_iter()
+                    .map(|(v, current)| {
+                        let effective = crate::variants::hardware_snapshot(&base, &v.spec)?;
+                        Ok(arena_storage::authoring::ProtoTemplate {
+                            id: v.id,
+                            revision: v.revision,
+                            name: v.spec.name,
+                            visual: v.visual,
+                            programs: v
+                                .spec
+                                .programs
+                                .map(|p| p.into_iter().map(|p| p.id).collect()),
+                            current,
+                            motors: crate::catalog::motors(&effective),
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?
             };
-            for variant in snapshots.into_iter().filter(|v| v.id != "default") {
-                let mut t = template.clone();
-                t.key = format!("{key}@{}@{}", variant.id, variant.revision);
-                t.is_current = variant.current;
-                t.variant_id = variant.id;
-                t.programs = variant
-                    .programs
-                    .unwrap_or_else(|| inherited_programs.clone());
-                t.variant_name = variant.name;
-                t.visual = variant.visual;
-                t.model_revision = Some(variant.revision);
+            let mut default = template.clone();
+            default.programs = inherited_programs;
+            for variant in snapshots {
+                if variant.id == "default" {
+                    if variant.current {
+                        default.motors = variant.motors;
+                        if self.database.is_some()
+                            && let Some(mut visual) = variant.visual
+                        {
+                            crate::variants::remove_geometry_revision(&mut visual);
+                            if let Some(registered) = self.registered_geometry.get(&definition_key)
+                            {
+                                registered.project(&mut visual);
+                            }
+                            default.visual = Some(visual);
+                            default.model_revision = Some(variant.revision);
+                        }
+                    }
+                    continue;
+                }
+                let t = Template {
+                    key: format!("{key}@{}@{}", variant.id, variant.revision),
+                    variant_id: variant.id,
+                    is_current: variant.current,
+                    variant_name: variant.name,
+                    visual: variant.visual,
+                    model_revision: Some(variant.revision),
+                    definition_id: template.definition_id.clone(),
+                    version: template.version.clone(),
+                    programs: variant.programs.unwrap_or_else(|| default.programs.clone()),
+                    motors: variant.motors,
+                };
                 result.insert(t.key.clone(), (instance.clone(), t));
             }
+            result.insert(key.clone(), (instance.clone(), default));
         }
         Ok(result)
     }
@@ -748,29 +776,7 @@ impl ProjectStore {
             })
             .collect::<Result<Vec<_>>>()?;
         let expanded = self.expanded_templates()?;
-        let templates = expanded
-            .values()
-            .map(|(_, t)| Template {
-                key: t.key.clone(),
-                variant_id: t.variant_id.clone(),
-                is_current: t.is_current,
-                variant_name: t.variant_name.clone(),
-                visual: t.visual.clone(),
-                model_revision: t.model_revision.clone(),
-                definition_id: t.definition_id.clone(),
-                version: t.version.clone(),
-                programs: if t.variant_id != "default" {
-                    t.programs.clone()
-                } else {
-                    self.programs(&arena_config::definition_key(
-                        &t.definition_id,
-                        t.version.as_deref(),
-                    ))
-                    .map(|d| d.programs.into_iter().map(|p| p.id).collect())
-                    .unwrap_or_else(|_| t.programs.clone())
-                },
-            })
-            .collect();
+        let templates = expanded.into_values().map(|(_, t)| t).collect();
         Ok(Workspace {
             loaded_scene: String::new(),
             loaded_revision: String::new(),

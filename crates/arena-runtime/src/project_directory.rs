@@ -53,6 +53,7 @@ impl ProjectStore {
                         model_revision: crate::model_preview::revision(&robot.prototype)?,
                         definition_id: robot.definition.id.clone(),
                         version: robot.definition.version.clone(),
+                        motors: crate::catalog::motors(&robot.definition),
                         programs: robot
                             .definition
                             .programs
@@ -151,7 +152,7 @@ impl ProjectStore {
             .as_mut()
             .context("database catalog selector missing")?
             .project = id.into();
-        Self::open_database(
+        Self::open_deployment(
             &self.source,
             platform,
             self.directory
@@ -160,6 +161,7 @@ impl ProjectStore {
             self.database
                 .clone()
                 .context("project switching requires PostgreSQL")?,
+            Some(self),
         )
     }
     pub fn open_database(
@@ -167,6 +169,16 @@ impl ProjectStore {
         platform: arena_config::Platform,
         state: &Path,
         db: Arc<arena_storage::Postgres>,
+    ) -> Result<Self> {
+        Self::open_deployment(source, platform, state, db, None)
+    }
+
+    fn open_deployment(
+        source: &Path,
+        platform: arena_config::Platform,
+        state: &Path,
+        db: Arc<arena_storage::Postgres>,
+        sibling: Option<&Self>,
     ) -> Result<Self> {
         let deployment = platform
             .catalog
@@ -185,6 +197,7 @@ impl ProjectStore {
             database: Some(db.clone()),
             database_versions: BTreeMap::new(),
             database_assets: Default::default(),
+            registered_geometry: BTreeMap::new(),
             bootstrap_libraries: BTreeMap::new(),
             definitions: Vec::new(),
             source: source.to_owned(),
@@ -330,6 +343,7 @@ impl ProjectStore {
             )?;
             let public: crate::catalog::RobotDefinition =
                 serde_json::from_value(db.robot_definition(dep.version_id)?)?;
+            let motors = public.motors.clone();
             if !store.program_sources.contains_key(&key) {
                 store.definitions.push(public);
             }
@@ -370,6 +384,7 @@ impl ProjectStore {
                             Some(dep.version)
                         },
                         programs: Vec::new(),
+                        motors,
                     },
                 ),
             );
@@ -420,6 +435,7 @@ impl ProjectStore {
                 .filter_map(|p| p["id"].as_str().map(str::to_owned))
                 .collect();
         }
+        store.verify_registered_geometry(sibling)?;
         Ok(store)
     }
 }

@@ -5,6 +5,46 @@ use postgres::{Row, Transaction};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// The catalog and each frozen PROTO template share the same public motor
+/// projection. Never serialize a MotorSpec here: it also carries calibration
+/// records and private driver options.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Motor {
+    pub name: String,
+    pub model: String,
+    pub bus: String,
+    pub id: u32,
+    pub joint: String,
+    #[serde(default)]
+    pub feedback: FeedbackOptions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<arena_devices::DriveSettings>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct FeedbackOptions {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub master_id: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position_range_rad: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub velocity_range_rad_s: Option<f32>,
+}
+
+impl From<&arena_devices::MotorSpec> for Motor {
+    fn from(spec: &arena_devices::MotorSpec) -> Self {
+        Self {
+            name: spec.name.clone(),
+            model: spec.model.clone(),
+            bus: spec.bus.clone(),
+            id: spec.id.into(),
+            joint: spec.joint.clone(),
+            feedback: serde_json::from_value(spec.protocol_config.clone()).unwrap_or_default(),
+            drive: arena_devices::damiao_drive(spec),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Identity {
     pub hardware_timing: Option<(i64, i64)>,
@@ -395,11 +435,50 @@ pub struct ProtoTemplate {
     pub visual: Option<Value>,
     pub programs: Option<Vec<String>>,
     pub current: bool,
+    pub motors: Vec<Motor>,
 }
 impl Postgres {
-    /// Workspace needs labels/resource references, not a reconstruction of every component in every historical PROTO.
+    /// Read the exact motor rows for every published revision in the same
+    /// statement as its metadata. A deleted head may still be used by a scene.
     pub fn proto_templates(&self, version: i64) -> Result<Vec<ProtoTemplate>> {
-        self.access(move|c|Ok(c.query("SELECT p.proto_key,r.revision,r.display_name,r.visual,r.program_policy,COALESCE((p.deleted_at IS NULL AND p.head_revision_id=r.id),false) AS current,ARRAY(SELECT g.program_key FROM arena_catalog.proto_program g WHERE g.proto_revision_id=r.id ORDER BY g.position) AS programs FROM arena_catalog.proto p JOIN arena_catalog.proto_revision r ON r.proto_id=p.id WHERE p.robot_version_id=$1 AND r.state='published' ORDER BY p.id,r.id",&[&version]).map_err(StorageError::from)?.iter().map(|r|ProtoTemplate{id:r.get("proto_key"),revision:r.get("revision"),name:r.get("display_name"),visual:r.get("visual"),programs:if r.get::<_,&str>("program_policy")=="override"{Some(r.get("programs"))}else{None},current:r.get("current")}).collect()))
+        self.access(move |c| {
+            let rows = c.query(
+                "SELECT p.proto_key, r.revision, r.display_name, r.visual, r.program_policy,
+                        COALESCE(p.deleted_at IS NULL AND p.head_revision_id=r.id, false) AS current,
+                        ARRAY(SELECT g.program_key FROM arena_catalog.proto_program g
+                              WHERE g.proto_revision_id=r.id ORDER BY g.position) AS programs,
+                        ARRAY(SELECT jsonb_build_object(
+                                  'name', m.motor_name, 'model', m.model_name, 'bus', m.bus_name,
+                                  'id', m.device_address, 'joint', m.joint_key,
+                                  'protocol_config', m.protocol_options,
+                                  'drive', c.parameters->'motor_drive')
+                              FROM arena_catalog.motor_configuration m
+                              JOIN arena_catalog.proto_component c USING (proto_revision_id, entry_key)
+                              WHERE m.proto_revision_id=r.id ORDER BY m.entry_key) AS motors
+                 FROM arena_catalog.proto p JOIN arena_catalog.proto_revision r ON r.proto_id=p.id
+                 WHERE p.robot_version_id=$1 AND r.state='published'
+                 ORDER BY p.id, r.id",
+                &[&version],
+            ).map_err(StorageError::from)?;
+            rows.iter().map(|r| {
+                let motors = r.get::<_, Vec<Value>>("motors").into_iter()
+                    .map(|value| {
+                        let motor = serde_json::from_value::<arena_devices::MotorSpec>(value)?;
+                        Ok(Motor::from(&motor))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                Ok(ProtoTemplate {
+                    id: r.get("proto_key"),
+                    revision: r.get("revision"),
+                    name: r.get("display_name"),
+                    visual: r.get("visual"),
+                    programs: (r.get::<_, &str>("program_policy") == "override")
+                        .then(|| r.get("programs")),
+                    current: r.get("current"),
+                    motors,
+                })
+            }).collect()
+        })
     }
 }
 
@@ -412,5 +491,37 @@ impl Postgres {
                     .get(0),
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_motor_projection_only_exposes_monitor_and_drive_fields() {
+        let mut motor: arena_devices::MotorSpec = serde_json::from_value(json!({
+            "name":"arm","model":"DJI_M3508","bus":"can0","id":1,"joint":"arm_joint",
+            "ratio":2.0,"direction":-1,"encoder_offset_rad":1.25,
+            "calibration":{"torque_nm_at_limit":1.0,"source":"calibration file"}
+        }))
+        .unwrap();
+        let public = json!({"name":"arm","model":"DJI_M3508","bus":"can0",
+            "id":1,"joint":"arm_joint","feedback":{}});
+        assert_eq!(json!(Motor::from(&motor)), public);
+        motor.model = "DM_J4340".into();
+        let mut expected = public;
+        expected["model"] = json!("DM_J4340");
+        expected["drive"] = json!({"control_mode":"velocity"});
+        assert_eq!(json!(Motor::from(&motor)), expected);
+        motor.protocol_config = json!({
+            "master_id":25,"timeout_ticks":1000,"dm_queries":true,"mit":true
+        });
+        expected["feedback"] = json!({"master_id":25});
+        expected["drive"] = json!({"control_mode":"mit"});
+        assert_eq!(json!(Motor::from(&motor)), expected);
+        expected["drive"] = json!({"control_mode":"position_force","servo":{"velocity_kp":2.0}});
+        motor.drive = Some(serde_json::from_value(expected["drive"].clone()).unwrap());
+        assert_eq!(json!(Motor::from(&motor)), expected);
     }
 }

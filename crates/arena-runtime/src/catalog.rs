@@ -1,5 +1,6 @@
 //! Explicit public configuration projection; never serialize program commands or environment.
 use arena_config::LoadedPlatform;
+pub use arena_storage::authoring::{FeedbackOptions, Motor};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -52,27 +53,13 @@ pub struct Program {
     pub depends_on: Vec<String>,
     pub critical: bool,
 }
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Motor {
-    pub name: String,
-    pub model: String,
-    pub bus: String,
-    pub id: u32,
-    pub joint: String,
-    #[serde(default)]
-    pub feedback: FeedbackOptions,
-}
-
-/// Only the wire address and feedback scaling are part of the monitor API.
-/// Keep actuator commands, calibration and controller options private.
-#[derive(Clone, Default, Serialize, Deserialize)]
-pub struct FeedbackOptions {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub master_id: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub position_range_rad: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub velocity_range_rad_s: Option<f32>,
+pub(crate) fn motors(definition: &arena_config::RobotDefinition) -> Vec<Motor> {
+    definition
+        .hardware
+        .iter()
+        .flat_map(|h| &h.devices.motors)
+        .map(Motor::from)
+        .collect()
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -156,20 +143,7 @@ impl Catalog {
                             critical: p.critical,
                         })
                         .collect(),
-                    motors: d
-                        .hardware
-                        .iter()
-                        .flat_map(|h| h.devices.motors.iter())
-                        .map(|m| Motor {
-                            name: m.name.clone(),
-                            model: m.model.clone(),
-                            bus: m.bus.clone(),
-                            id: m.id.into(),
-                            joint: m.joint.clone(),
-                            feedback: serde_json::from_value(m.protocol_config.clone())
-                                .unwrap_or_default(),
-                        })
-                        .collect(),
+                    motors: motors(d),
                     imus: d
                         .hardware
                         .iter()

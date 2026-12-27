@@ -1,4 +1,4 @@
-use crate::authoring::{ProtoInput, array, asset, insert_programs, read_programs, text};
+use crate::authoring::{Motor, ProtoInput, array, asset, insert_programs, read_programs, text};
 use crate::{Postgres, StorageError, decode, insert_revision, write_lock};
 use anyhow::{Context, Result, ensure};
 use postgres::{Row, Transaction};
@@ -206,6 +206,22 @@ pub(crate) fn insert_proto(t: &mut Transaction<'_>, proto: i64, input: &ProtoInp
             if let Some(params) = e.get("parameters") {
                 parameters["base"] = params.clone();
             }
+            if ty == "motor" {
+                // Every component freezes its effective drive. Only an explicit
+                // base override belongs in the editable spec.motor_drives map.
+                if let Some(drive) = motor.get("drive").filter(|v| !v.is_null()) {
+                    parameters["motor_drive"] = drive.clone();
+                }
+                if origin == "base"
+                    && let Some(drive) = s["motor_drives"].get(text(motor, "name")?)
+                {
+                    ensure!(
+                        parameters["motor_drive"] == *drive,
+                        "motor drive override differs from effective hardware"
+                    );
+                    parameters["motor_drive_override"] = json!(true);
+                }
+            }
             let description = options["description"].as_str().unwrap_or("");
             let entry_model = options["model"].as_str().unwrap_or(model_name);
             t.execute("INSERT INTO arena_catalog.proto_component(proto_revision_id,entry_key,component_type,device_model_revision_id,description,parameters,model_name) VALUES($1,$2,$3,$4,$5,$6,$7)",&[&id,&key,&ty,&device_model,&description,&parameters,&entry_model]).map_err(StorageError::from)?;
@@ -222,6 +238,10 @@ pub(crate) fn insert_proto(t: &mut Transaction<'_>, proto: i64, input: &ProtoInp
                     .filter(|v| v.is_object())
                     .cloned()
                     .unwrap_or(json!({}));
+                ensure!(
+                    protocol.get("servo").is_none() && protocol.get("control_mode").is_none(),
+                    "drive settings must be stored outside motor protocol options"
+                );
                 let calibration = motor.get("calibration").filter(|v| !v.is_null());
                 let address = motor["id"].as_i64().context("missing motor address")? as i16;
                 t.execute("INSERT INTO arena_catalog.motor_configuration(proto_revision_id,entry_key,ratio,direction,joint_key,encoder_offset_rad,protocol_options,motor_name,bus_name,device_address,model_name,calibration,protocol_was_null) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",&[&id,&key,&ratio,&direction,&text(motor,"joint")?,&offset,&protocol,&mname,&text(motor,"bus")?,&address,&model_name,&calibration,&motor["protocol_config"].is_null()]).map_err(StorageError::from)?;
@@ -343,14 +363,57 @@ fn read_proto(t: &mut Transaction<'_>, row: &Row) -> Result<Value> {
    "removed"=>spec["removed_components"].as_array_mut().unwrap().push(json!(key)),"parts"=>spec["parts"][&key]=json!([]),_=>{}
   }
  }
+    let mut custom_motors = BTreeMap::<String, Value>::new();
+    for motor in motor_rows(t, id, true)? {
+        if motor.get::<_, &str>("origin") == "custom" {
+            custom_motors.insert(motor.get("entry_key"), read_motor(&motor));
+        } else {
+            let name: &str = motor.get("motor_name");
+            spec["motor_drives"][name] = motor
+                .get::<_, Option<Value>>("motor_drive")
+                .context("missing motor drive override")?;
+        }
+    }
     for a in t.query("SELECT e.entry_key,a.color FROM arena_catalog.proto_entry e JOIN arena_catalog.proto_appearance a ON (a.proto_revision_id,a.entry_key)=(e.proto_revision_id,e.entry_key) WHERE e.proto_revision_id=$1 AND e.origin='base'",&[&id]).map_err(StorageError::from)? {let key:String=a.get(0);spec["colors"][key.strip_prefix("appearance:").context("invalid appearance key")?]=json!(a.get::<_,String>(1));}
-    for e in t.query("SELECT e.*,c.component_type,c.model_name,c.description,c.parameters FROM arena_catalog.proto_entry e LEFT JOIN arena_catalog.proto_component c ON (c.proto_revision_id,c.entry_key)=(e.proto_revision_id,e.entry_key) WHERE e.proto_revision_id=$1 AND e.origin='custom' ORDER BY e.position",&[&id]).map_err(StorageError::from)?{
-  let key:String=e.get("entry_key");let kind:String=e.get("entry_kind");let mut entry:Value=if kind=="component"{e.get::<_,Option<Value>>("parameters").unwrap_or(json!({}))}else{e.get("entry_options")};if let Some(m)=entry.as_object_mut(){m.remove("base");}entry["kind"]=json!(kind);entry["name"]=json!(e.get::<_,String>("name"));
-  entry["component_type"]=json!(e.get::<_,Option<String>>("component_type").unwrap_or("custom".into()));if kind=="component"{entry["model"]=json!(e.get::<_,String>("model_name"));entry["description"]=json!(e.get::<_,String>("description"));}else{if entry.get("model").is_none(){entry["model"]=json!("");}
- if entry.get("description").is_none(){entry["description"]=json!("");}}
-  if let Some(m)=t.query_opt("SELECT * FROM arena_catalog.motor_configuration WHERE proto_revision_id=$1 AND entry_key=$2",&[&id,&key]).map_err(StorageError::from)?{entry["motor"]=read_motor(&m);}
-  spec["entries"][&key]=entry;
- }
+    for e in t
+        .query(
+            "SELECT e.*, c.component_type, c.model_name, c.description,
+                    c.parameters - 'base' - 'motor_drive' AS parameters
+             FROM arena_catalog.proto_entry e
+             LEFT JOIN arena_catalog.proto_component c USING (proto_revision_id, entry_key)
+             WHERE e.proto_revision_id=$1 AND e.origin='custom' ORDER BY e.position",
+            &[&id],
+        )
+        .map_err(StorageError::from)?
+    {
+        let key: &str = e.get("entry_key");
+        let kind: &str = e.get("entry_kind");
+        let mut entry: Value = if kind == "component" {
+            let mut component: Value = e.get("parameters");
+            component["model"] = json!(e.get::<_, &str>("model_name"));
+            component["description"] = json!(e.get::<_, &str>("description"));
+            if let Some(motor) = custom_motors.remove(key) {
+                component["motor"] = motor;
+            }
+            component
+        } else {
+            let mut appearance: Value = e.get("entry_options");
+            if appearance.get("model").is_none() {
+                appearance["model"] = json!("");
+            }
+            if appearance.get("description").is_none() {
+                appearance["description"] = json!("");
+            }
+            appearance
+        };
+        entry["kind"] = json!(kind);
+        entry["name"] = json!(e.get::<_, &str>("name"));
+        entry["component_type"] = json!(
+            e.get::<_, Option<&str>>("component_type")
+                .unwrap_or("custom")
+        );
+        spec["entries"][key] = entry;
+    }
     for m in t.query("SELECT m.model_key,m.builtin,r.* FROM arena_catalog.proto_model_snapshot s JOIN arena_catalog.device_model_revision r ON r.id=s.device_model_revision_id JOIN arena_catalog.device_model m ON m.id=r.device_model_id WHERE s.proto_revision_id=$1 AND s.explicit_snapshot ORDER BY s.position",&[&id]).map_err(StorageError::from)? {spec["device_models"].as_array_mut().unwrap().push(serde_json::to_value(decode(&m)?.definition)?);}
     if row.get::<_, &str>("program_policy") == "override" {
         spec["programs"] = json!(read_programs(t, id, false)?);
@@ -386,8 +449,33 @@ fn read_proto(t: &mut Transaction<'_>, row: &Row) -> Result<Value> {
         json!({"id":row.get::<_,String>("proto_key"),"revision":row.get::<_,String>("revision"),"spec":spec,"prototype":row.get::<_,String>("prototype_name"),"visual":row.get::<_,Option<Value>>("visual")}),
     )
 }
+fn motor_rows(t: &mut Transaction<'_>, id: i64, authored_only: bool) -> Result<Vec<Row>> {
+    Ok(t.query(
+        "SELECT m.*, e.origin, c.parameters->'motor_drive' AS motor_drive
+         FROM arena_catalog.motor_configuration m
+         JOIN arena_catalog.proto_component c USING (proto_revision_id, entry_key)
+         JOIN arena_catalog.proto_entry e USING (proto_revision_id, entry_key)
+         WHERE m.proto_revision_id=$1 AND
+               (NOT $2 OR e.origin='custom' OR c.parameters->'motor_drive_override'='true'::jsonb)
+         ORDER BY m.entry_key",
+        &[&id, &authored_only],
+    )
+    .map_err(StorageError::from)?)
+}
+
 fn read_motor(r: &Row) -> Value {
-    json!({"name":r.get::<_,String>("motor_name"),"model":r.get::<_,String>("model_name"),"bus":r.get::<_,String>("bus_name"),"id":r.get::<_,i16>("device_address"),"joint":r.get::<_,String>("joint_key"),"ratio":r.get::<_,f64>("ratio"),"direction":r.get::<_,i16>("direction"),"encoder_offset_rad":r.get::<_,f64>("encoder_offset_rad"),"protocol_config":if r.get::<_,bool>("protocol_was_null"){Value::Null}else{r.get::<_,Value>("protocol_options")},"calibration":r.get::<_,Option<Value>>("calibration")})
+    let mut motor = json!({
+        "name":r.get::<_,String>("motor_name"), "model":r.get::<_,String>("model_name"),
+        "bus":r.get::<_,String>("bus_name"), "id":r.get::<_,i16>("device_address"),
+        "joint":r.get::<_,String>("joint_key"), "ratio":r.get::<_,f64>("ratio"),
+        "direction":r.get::<_,i16>("direction"), "encoder_offset_rad":r.get::<_,f64>("encoder_offset_rad"),
+        "protocol_config":if r.get::<_,bool>("protocol_was_null"){Value::Null}else{r.get::<_,Value>("protocol_options")},
+        "calibration":r.get::<_,Option<Value>>("calibration")
+    });
+    if let Some(drive) = r.get::<_, Option<Value>>("motor_drive") {
+        motor["drive"] = drive;
+    }
+    motor
 }
 
 impl Postgres {
@@ -398,11 +486,9 @@ impl Postgres {
    let v=t.query_one("SELECT v.*,r.robot_key FROM arena_catalog.robot_version v JOIN arena_catalog.robot r ON r.id=v.robot_id WHERE v.id=$1",&[&version]).map_err(StorageError::from)?;
    let row=t.query_one("SELECT r.*,p.proto_key FROM arena_catalog.proto p JOIN arena_catalog.proto_revision r ON r.id=p.head_revision_id WHERE p.robot_version_id=$1 AND p.proto_key='default'",&[&version]).map_err(StorageError::from)?;
    let id:i64=row.get("id");let default=read_proto(&mut t,&row)?;let mut motors=Vec::new();let mut imus=Vec::new();let mut remotes=Vec::new();
-   for m in t.query("SELECT * FROM arena_catalog.motor_configuration WHERE proto_revision_id=$1 ORDER BY entry_key",&[&id]).map_err(StorageError::from)?{
-      let options:Value=m.get("protocol_options");
-      motors.push(json!({"name":m.get::<_,String>("motor_name"),"model":m.get::<_,String>("model_name"),"bus":m.get::<_,String>("bus_name"),"id":m.get::<_,i16>("device_address"),"joint":m.get::<_,String>("joint_key"),
-        "feedback":{"master_id":options["master_id"],"position_range_rad":options["position_range_rad"],"velocity_range_rad_s":options["velocity_range_rad_s"]}
-      }));
+   for m in motor_rows(&mut t,id,false)?{
+      let spec=serde_json::from_value::<arena_devices::MotorSpec>(read_motor(&m))?;
+      motors.push(Motor::from(&spec));
    }
    for r in t.query("SELECT component_type,parameters FROM arena_catalog.proto_component WHERE proto_revision_id=$1 AND component_type IN ('imu','remote') ORDER BY entry_key",&[&id]).map_err(StorageError::from)?{
     let p:Value=r.get("parameters");let receiver=json!({"name":p["base"]["name"],"serial_port":p["base"]["serial_port"]});if r.get::<_,&str>("component_type")=="imu"{imus.push(receiver)}else{remotes.push(receiver)}
@@ -459,7 +545,7 @@ impl Postgres {
    if !v.get::<_,bool>("has_hardware"){return Ok(None);}
    let id:i64=t.query_one("SELECT head_revision_id FROM arena_catalog.proto WHERE robot_version_id=$1 AND proto_key='default'",&[&version]).map_err(StorageError::from)?.get(0);
    let mut h=json!({"devices":{"schema_version":1,"joints":v.get::<_,Vec<String>>("joints"),"command_timeout_ms":v.get::<_,i64>("command_timeout_ms"),"sample_timeout_ms":v.get::<_,i64>("sample_timeout_ms"),"motors":[]},"models":[],"imus":[],"remotes":[],"cameras":[],"lidars":[],"electromagnets":[]});
-   for m in t.query("SELECT * FROM arena_catalog.motor_configuration WHERE proto_revision_id=$1 ORDER BY entry_key",&[&id]).map_err(StorageError::from)? {h["devices"]["motors"].as_array_mut().unwrap().push(read_motor(&m));}
+   for m in motor_rows(&mut t,id,false)? {h["devices"]["motors"].as_array_mut().unwrap().push(read_motor(&m));}
    for r in t.query("SELECT component_type,parameters FROM arena_catalog.proto_component WHERE proto_revision_id=$1 AND component_type IN ('imu','remote','camera','lidar')",&[&id]).map_err(StorageError::from)? {
     let params:Value=r.get("parameters");if let Some(base)=params.get("base") {let ty=match r.get::<_,&str>("component_type"){"imu"=>"imus","remote"=>"remotes","camera"=>"cameras",_=>"lidars"};h[ty].as_array_mut().unwrap().push(base.clone());}
    }

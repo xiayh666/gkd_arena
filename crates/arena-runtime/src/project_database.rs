@@ -7,6 +7,48 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, sync::Arc};
 
 impl ProjectStore {
+    /// A named project can be opened for just one request. Reuse verified
+    /// deployment assets across those opens, never the database decision.
+    pub(super) fn verify_registered_geometry(&mut self, sibling: Option<&Self>) -> Result<()> {
+        let Some(db) = &self.database else {
+            return Ok(());
+        };
+        for (key, source) in &self.program_sources {
+            let Some(version) = self.database_versions.get(key) else {
+                continue;
+            };
+            let Some(proto) = self.prototypes.get(key) else {
+                continue;
+            };
+            if !source
+                .hardware
+                .iter()
+                .flat_map(|h| &h.devices.motors)
+                .any(|m| arena_devices::damiao_drive(m).is_some())
+            {
+                continue;
+            }
+            let Some(snapshot) = db.proto_snapshot(*version, "default", None)? else {
+                continue;
+            };
+            let default = serde_json::from_value(snapshot)?;
+            let frozen = self.program_base(key)?;
+            let previous = sibling
+                .filter(|s| s.database_versions.get(key) == Some(version))
+                .and_then(|s| s.registered_geometry.get(key));
+            match crate::variants::registered_geometry(proto, source, &frozen, &default, previous) {
+                Ok(Some(verified)) => {
+                    self.registered_geometry.insert(key.clone(), verified);
+                }
+                Ok(None) => {}
+                // A missing GLB or mesh disables sharing for this definition.
+                // It must not hide unrelated projects from the editor.
+                Err(error) => tracing::warn!(%key, %error, "registered geometry unavailable"),
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn restore_database_base(
         &self,
         key: &str,
@@ -39,8 +81,18 @@ impl ProjectStore {
     pub(crate) fn catalog_definitions(&self) -> Result<Vec<crate::catalog::RobotDefinition>> {
         if let Some(db) = &self.database {
             self.database_versions
-                .values()
-                .map(|id| Ok(serde_json::from_value(db.robot_definition(*id)?)?))
+                .iter()
+                .map(|(key, id)| {
+                    let mut public: crate::catalog::RobotDefinition =
+                        serde_json::from_value(db.robot_definition(*id)?)?;
+                    if let Some(visual) = &mut public.visual {
+                        crate::variants::remove_geometry_revision(visual);
+                        if let Some(registered) = self.registered_geometry.get(key) {
+                            registered.project(visual);
+                        }
+                    }
+                    Ok(public)
+                })
                 .collect()
         } else {
             Ok(self.definitions.clone())
@@ -82,7 +134,7 @@ impl ProjectStore {
                 }
             }
             self.database = Some(store);
-            return Ok(());
+            return self.verify_registered_geometry(None);
         }
         store.register_project_library(&self.id, None)?;
         for library in config.platform.libraries.keys() {
@@ -190,13 +242,38 @@ impl ProjectStore {
                 .and_then(|i| i["variants"].get(key))
                 .and_then(Value::as_array)
             {
+                // A registered default carries a different revision from the
+                // original PROTO. Verify it independently before comparing any
+                // imported copies, irrespective of the incoming array order.
+                let mut verified_default = None;
+                if current_values
+                    .iter()
+                    .any(|v| v["visual"].get("geometry_revision").is_some())
+                    && let Some(value) = current_proto(current_values, "default")
+                {
+                    let default = serde_json::from_value(value.clone())?;
+                    verified_default = crate::variants::registered_geometry(
+                        &self.prototypes[key],
+                        &self.program_sources[key],
+                        &base,
+                        &default,
+                        None,
+                    )?
+                    .map(|registration| registration.projected_default());
+                }
                 for (v, current) in &mut snapshots {
                     if *current && current_proto(current_values, v.id.as_str()).is_none() {
                         *current = false;
                     }
                 }
                 for value in current_values {
-                    let variant: crate::variants::Variant = serde_json::from_value(value.clone())?;
+                    let mut variant: crate::variants::Variant =
+                        serde_json::from_value(value.clone())?;
+                    crate::variants::verify_geometry_revision(
+                        &self.prototypes[key],
+                        verified_default.as_ref().unwrap_or(&snapshots[0].0),
+                        &mut variant,
+                    )?;
                     for (v, c) in &mut snapshots {
                         if v.id == variant.id {
                             *c = false;
@@ -263,7 +340,7 @@ impl ProjectStore {
             .context("initial scene missing")?;
         store.set_initial_scene(&self.id, &active)?;
         store.finish_import(&self.id)?;
-        Ok(())
+        self.verify_registered_geometry(None)
     }
     pub(super) fn proto_input(
         &self,
@@ -464,7 +541,7 @@ impl ProjectStore {
     ) -> Result<crate::variants::Variant> {
         let expected = request.revision.clone();
         let all = self.variants(key)?;
-        let v = crate::variants::generate(
+        let v = crate::variants::generate_with_registration(
             self.prototypes
                 .get(key)
                 .context("unknown robot definition")?,
@@ -472,6 +549,7 @@ impl ProjectStore {
             id,
             request,
             &all,
+            self.registered_geometry.get(key),
         )?;
         self.database
             .as_ref()
@@ -570,9 +648,6 @@ impl ProjectStore {
             .collect()
     }
 }
-fn current_proto(values: &[Value], id: &str) -> Option<()> {
-    values
-        .iter()
-        .find(|v| v["id"].as_str() == Some(id))
-        .map(|_| ())
+fn current_proto<'a>(values: &'a [Value], id: &str) -> Option<&'a Value> {
+    values.iter().find(|v| v["id"].as_str() == Some(id))
 }

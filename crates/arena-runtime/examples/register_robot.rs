@@ -66,7 +66,7 @@ fn main() -> Result<()> {
         manifest["glb_fingerprint"] == fingerprint(&bytes),
         "stale GLB"
     );
-    let mut variant = arena_runtime::variants::base_variant(&proto, &definition)?;
+    let variant = arena_runtime::variants::base_variant(&proto, &definition)?;
     // The database stores the joint inventory at version level, before a user
     // creates the first motor. Keep explicit lists and the configured order.
     if infer_joints && let Some(hardware) = definition.hardware.as_mut() {
@@ -191,77 +191,18 @@ fn main() -> Result<()> {
         programs
     };
 
-    if let Some(names) = manifest.get("component_names") {
-        variant.spec.component_names = serde_json::from_value(names.clone())?;
-        variant.spec.component_names.retain(|key, _| {
-            hardware
-                .into_iter()
-                .flat_map(|h| &h.devices.motors)
-                .any(|m| key == &format!("motor:{}", m.name))
-        });
-    }
-    // Imported previews can bind each motor directly to its own mesh part.
-    for motor in hardware.into_iter().flat_map(|h| &h.devices.motors) {
-        let part = match motor.joint.as_str() {
-            "gimbal_yaw" => "yaw",
-            "gimbal_pitch" => "pitch",
-            joint => joint,
-        };
-        if let Some(meshes) = variant.visual.as_ref().and_then(|v| {
-            v["joint_meshes"]
-                .get(&motor.joint)
-                .or_else(|| v["part_meshes"].get(part))
-        }) {
-            variant.spec.parts.insert(
-                format!("motor:{}", motor.name),
-                serde_json::from_value(meshes.clone())?,
-            );
-        }
-    }
-    // Remote transmissions can bind the fixed input motor and driven link.
-    if let Some(parts) = manifest.get("component_parts") {
-        let parts: std::collections::BTreeMap<String, Vec<String>> =
-            serde_json::from_value(parts.clone())?;
-        for (key, meshes) in parts {
-            anyhow::ensure!(
-                variant.spec.parts.contains_key(&key),
-                "unknown component {key}"
-            );
-            variant.spec.parts.insert(key, meshes);
-        }
-    }
-    let mut interfaces = arena_config::InterfaceConfiguration::from_robot(&definition);
-    for motor in hardware.into_iter().flat_map(|h| &h.devices.motors) {
-        interfaces.components.insert(
-            format!("motor:{}", motor.name),
-            arena_config::Connection {
-                interface: motor.bus.clone(),
-                address: Some(motor.id),
-            },
-        );
-    }
+    let variant = arena_runtime::variants::registered_variant(&proto, &definition, variant)?;
+    let interfaces = variant
+        .spec
+        .interfaces
+        .as_ref()
+        .context("missing interfaces")?;
     let mut components: Vec<Value> = hardware.into_iter().flat_map(|h|h.devices.motors.iter()).map(|m|json!({"key":format!("motor:{}",m.name),"kind":"component","name":m.name,"type":"motor","motor":m,"model":m.model})).collect();
     for remote in hardware.into_iter().flat_map(|h| &h.remotes) {
         components.push(json!({"key":format!("remote:{}",remote.name),"kind":"component","name":remote.name,"type":"remote","parameters":remote}));
-        interfaces.components.insert(
-            format!("remote:{}", remote.name),
-            arena_config::Connection {
-                interface: remote.serial_port.clone(),
-                address: None,
-            },
-        );
     }
     for magnet in hardware.into_iter().flat_map(|h| &h.electromagnets) {
         components.push(json!({"key":format!("electromagnet:{}",magnet.name),"kind":"component","name":magnet.name,"type":"custom","parameters":magnet}));
-    }
-    variant.spec.interfaces = Some(interfaces.clone());
-    let mut revision_bytes = fs::read(&proto)?;
-    revision_bytes.extend(serde_json::to_vec(&variant.spec)?);
-    revision_bytes.extend(serde_json::to_vec(&definition.hardware)?);
-    revision_bytes.extend_from_slice(b"visual-snapshot-revision-v3-electromagnets");
-    variant.revision = fingerprint(&revision_bytes);
-    if let Some(visual) = variant.visual.as_mut() {
-        visual["model_revision"] = json!(variant.revision);
     }
     db.save_proto(
         ProtoInput {
