@@ -75,6 +75,25 @@ sudo ./install.sh --user robot --tailscale
 
 浏览器通过 WSS 直接连接 NUC，登录信息不会发往 Arena 工作空间服务器。交互终端拥有该 SSH 账户本身的命令权限。监测工具仅通过登录后的 `candump -L` 读取帧。快捷指令只接受 `/etc/arena-agent/config.json` 中定义的 ID，默认提供系统负载、磁盘、内存和 CAN 接口查询。调试工具见 doc/vehicle-debug/README.md。
 
+## 可选的 Heavy 左臂台架
+
+**默认关闭。** 仅支持 NUC 上另行准备的菜单 4 左臂台架，协议见 doc/vehicle-debug/heavy-bench.md。普通 SSH 调试和浏览器仿真都可以跳过此节。旧版 Agent 没有这项能力，添加配置前须确认程序版本支持该字段。
+
+管理员需要分别设置登录授权和本地文件权限。
+
+1. 在 /etc/arena-agent/config.json 增加 `"heavyLeftUsers": ["operator"]`。替换为获准的普通 SSH 用户名，必须已经列在 `users` 中，不能重复。省略或设为 `[]` 即关闭。重新加载服务配置前先确认台架已安全停用。
+2. 使用专用非 root 台架账号和专用组 `arena-heavy`。台架账号持有目录 /run/arena-heavy，属组为 `arena-heavy`，权限为 `0750`。目录位于临时文件系统，重启后也需由管理员按同样的属主和权限准备。台架自行创建 /run/arena-heavy/terminal.sock，属组同上，权限为 `0660`。Agent 不创建、替换或启动该端点。
+3. 仅为需要这项能力的 Agent 在 /etc/systemd/system/arena-agent.service.d/heavy-left.conf 添加下列配置，保留原服务的 `DynamicUser=yes` 和设备隔离。管理员重新加载 systemd 单元并重启 Agent 后生效。**网页登录账号不得加入该组，也不得拥有切换到台架账号、接管现场终端或修改服务配置的权限。** 交互式 SSH 仍具有登录账号自身的权限。
+
+```ini
+[Service]
+SupplementaryGroups=arena-heavy
+```
+
+网页单独建立经 SSH 身份验证的 WSS 连接。登录回包中的 `heavyLeft: true` 只表示该账号获准访问。登录时 Agent 不查询台架，用户主动检查时才连接固定的本地套接字。该连接不接受终端、CAN 监视、快捷指令或升级流量。Agent 不执行台架命令，不访问设备。网页申请只能预留当前批次，必须由现场人员在 NUC 确认后才能启动。
+
+每个连接独占一条本地流。一次性票据有效期为 100 毫秒，租约最长 500 毫秒。仅在本批次处于 `active`、四轴反馈未满 200 毫秒且目标在限位内时接受位置帧。释放可抢占在途请求，之后该连接只允许查询状态和保活。断开、超时或协议异常会关闭本地流，由台架撤销租约。Agent 不重试、不重放。只有台架逐轴回读后返回 `disabled` 才表示已确认四轴失能。断线、收到释放回执或 `unconfirmed` 时均需现场核实，重力轴有下落风险。
+
 ## 从网页更新
 
 在「机器人 → 组件 → 车载 NUC」选择已绑定的设备并点「检查更新」。核对设备、系统架构和新旧版本后，点「安装并重启」。更新只更换 Arena Agent，服务配置、SSH 和电控程序保持原样。更新前关闭该设备其他 SSH 终端和监视会话。正在更新时请保持页面打开。

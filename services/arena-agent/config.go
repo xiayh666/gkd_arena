@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,16 +23,17 @@ type shortcut struct {
 }
 
 type config struct {
-	Listen        string     `json:"listen"`
-	Certificate   string     `json:"certificate"`
-	PrivateKey    string     `json:"privateKey"`
-	BehindTLS     bool       `json:"behindTLS"`
-	Origins       []string   `json:"origins"`
-	Users         []string   `json:"users"`
-	SSHPort       int        `json:"sshPort"`
-	HostPublicKey string     `json:"hostPublicKey"`
-	Buses         []string   `json:"buses"`
-	Shortcuts     []shortcut `json:"shortcuts"`
+	Listen         string     `json:"listen"`
+	Certificate    string     `json:"certificate"`
+	PrivateKey     string     `json:"privateKey"`
+	BehindTLS      bool       `json:"behindTLS"`
+	Origins        []string   `json:"origins"`
+	Users          []string   `json:"users"`
+	HeavyLeftUsers []string   `json:"heavyLeftUsers,omitempty"`
+	SSHPort        int        `json:"sshPort"`
+	HostPublicKey  string     `json:"hostPublicKey"`
+	Buses          []string   `json:"buses"`
+	Shortcuts      []shortcut `json:"shortcuts"`
 }
 
 var busPattern = regexp.MustCompile(`^(v?can|slcan)[0-9]{1,4}$`)
@@ -76,6 +78,9 @@ func (c config) validate() error {
 	}
 	if len(c.Users) == 0 || !unique(c.Users, func(u string) bool { return u != "root" && userPattern.MatchString(u) }) {
 		return errors.New("allow at least one non-root SSH user")
+	}
+	if !unique(c.HeavyLeftUsers, func(u string) bool { return slices.Contains(c.Users, u) }) {
+		return errors.New("heavyLeftUsers must be a unique subset of users")
 	}
 	if c.SSHPort < 1 || c.SSHPort > 65535 || c.HostPublicKey == "" {
 		return errors.New("invalid local SSH port or missing public host key")

@@ -7,6 +7,8 @@ import {useMonitor,type Monitor} from './useMonitor';
 import type {DebugTools} from './useDebugTools';
 import {type DebugTool,debugTools} from './tools';
 import {agentEndpoint} from './registry';
+import {offlineEditor} from '../simulation/engine';
+const HeavyBenchPanel=lazy(()=>import('./heavy/HeavyBenchPanel'));
 const TerminalPanel=lazy(()=>import('./TerminalPanel'));
 const ShortcutPanel=lazy(()=>import('./ShortcutPanel'));
 const MonitorPanel=lazy(()=>import('./MonitorPanel'));
@@ -17,13 +19,13 @@ export function useDebugMonitor() {
   if (!monitor) throw Error('Missing DebugProvider');
   return monitor;
 }
-const DebugContext=createContext<DebugTools|null>(null);
+const DebugContext=createContext<(DebugTools & {benchBlocked:string|undefined})|null>(null);
 function Stream({v,children}:{v:DebugTools;children:ReactNode}){
   const monitor=useMonitor(v.capture,v.mapping,v.simulation?'仿真 CAN':v.fromNUC?'NUC 采集':'CAN');
   return <MonitorContext.Provider value={monitor}>{children}</MonitorContext.Provider>;
 }
-export function DebugProvider({v,children}:{v:DebugTools;children:ReactNode}){
-  return <DebugContext.Provider value={v}>
+export function DebugProvider({v,children,benchBlocked}:{v:DebugTools;children:ReactNode;benchBlocked:string|undefined}){
+  return <DebugContext.Provider value={{...v,benchBlocked}}>
     <Stream v={v}>{children}</Stream>
   </DebugContext.Provider>;
 }
@@ -94,6 +96,19 @@ function MonitorDock({v,motors}:{v:DebugTools;motors:boolean}){
 export function DebugPanel({id}:{id:DebugTool}){
   const v=useContext(DebugContext)!;
   const tool=debugTools.find(t=>t.id===id)!;
+  return <Stack role="region" aria-label={tool.label+'面板'} sx={{height:'100%',minHeight:0}}>
+    <Suspense fallback={<LinearProgress/>}>
+      {tool.channel==='bench'
+        ? !offlineEditor && <HeavyBenchPanel key={JSON.stringify([v.registry.scope,v.project])}
+          scope={v.registry.scope} configured={v.configured} layout={v.layout}
+          blocked={v.benchBlocked || v.registry.error || v.registry.bindingError || (v.registry.loading?'正在读取设备…':undefined)}/>
+        : <SharedDebugPanel v={v} tool={tool}/>}
+    </Suspense>
+  </Stack>;
+}
+
+function SharedDebugPanel({v,tool}:{v:DebugTools;tool:Exclude<typeof debugTools[number],{channel:'bench'}>}){
+  const {id}=tool;
   const {layout, link, fromNUC, sourceMatches, stopShortcut}=v;
   const {stop,stopReplay}=useDebugMonitor();
   useEffect(() => () => {
@@ -106,9 +121,7 @@ export function DebugPanel({id}:{id:DebugTool}){
     if (!layout.getNodeById('debug-terminal') && !layout.getNodeById('debug-actions') &&
         !(monitoring && fromNUC && sourceMatches) && link.snapshot().phase !== 'offline') link.disconnect();
   }, [layout,link,id,stop,stopReplay,fromNUC,sourceMatches,stopShortcut]);
-  return <Stack role="region" aria-label={tool.label+'面板'} sx={{height:'100%',minHeight:0}}>
-    <Suspense fallback={<LinearProgress/>}>
-      {!tool.ssh?<MonitorDock v={v} motors={id==='debug-motors'}/>:<>
+  return tool.channel==='monitor'?<MonitorDock v={v} motors={id==='debug-motors'}/>:<>
         <Stack direction="row" sx={{gap:1,px:1.5,py:1.25,alignItems:'center',borderBottom:1,borderColor:'divider',flexWrap:'wrap'}}>
           <TextField label="机器人 / NUC" select size="small" sx={{minWidth:200,maxWidth:'100%'}} disabled={v.status.phase!=='offline'||!v.configured.length}
             value={v.ssh?.id??''} onChange={e=>v.setSSH(e.target.value)}>
@@ -122,7 +135,5 @@ export function DebugPanel({id}:{id:DebugTool}){
             <Typography color="text.secondary">{v.device?'连接 '+v.device.name+' 后使用'+tool.label:'在「机器人」中打开目标机器人，在「组件」的模块树中选「车载 NUC」进行绑定。'}</Typography>
           </Stack>:id==='debug-terminal'?<TerminalPanel link={v.link}/>:<ShortcutPanel v={v}/>}
         </Box>
-      </>}
-    </Suspense>
-  </Stack>;
+  </>;
 }

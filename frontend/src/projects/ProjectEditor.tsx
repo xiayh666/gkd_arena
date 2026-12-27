@@ -472,7 +472,9 @@ export default function ProjectEditor({
   const canLoad = !browser && !disabled && !editDisabled && ['configured','stopped','failed'].includes(liveScene.phase);
   return (
     <Box ref={panelRoot} className="project-editor" onKeyDown={saveShortcut}>
-      <DebugProvider v={debug}>
+      <DebugProvider v={debug} benchBlocked={
+        canStop || liveScene.physics_running || serviceScene.physics_running ? '请先停止仿真，再连接实车台架。'
+        : disabled || preparation || editor.working ? '项目当前不可操作，台架已锁定。' : undefined}>
         <Stack
           direction="row"
           className="editor-toolbar scene-toolbar"

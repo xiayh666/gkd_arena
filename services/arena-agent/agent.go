@@ -199,6 +199,7 @@ func (a *agent) serve(ws *websocket.Conn) {
 	}
 	clear(head.data)
 	client, err := a.login(ctx, auth)
+	benchAllowed := slices.Contains(a.cfg.HeavyLeftUsers, auth.User)
 	auth = login{}
 	if err != nil {
 		s.event("connection", "denied")
@@ -219,7 +220,11 @@ func (a *agent) serve(ws *websocket.Conn) {
 	for _, c := range a.cfg.Shortcuts {
 		actions = append(actions, map[string]string{"id": c.ID, "name": c.Name})
 	}
-	if s.send(map[string]any{"type": "ready", "version": 1, "agent": a.updates.info(), "buses": append([]string{}, a.cfg.Buses...), "shortcuts": actions}) != nil {
+	ready := map[string]any{"type": "ready", "version": 1, "agent": a.updates.info(), "buses": append([]string{}, a.cfg.Buses...), "shortcuts": actions}
+	if benchAllowed {
+		ready["heavyLeft"] = true
+	}
+	if s.send(ready) != nil {
 		return
 	}
 	defer s.cancel()
@@ -228,6 +233,18 @@ func (a *agent) serve(ws *websocket.Conn) {
 		var msg wire
 		if input.Receive(ws, &msg) != nil || ctx.Err() != nil {
 			return
+		}
+		// The first non-ping operation permanently chooses the channel, even
+		// when opening a normal tool fails or the tool is later closed.
+		if benchAllowed {
+			switch firstBenchMessage(msg) {
+			case "bench":
+				s.serveBench(msg.data)
+				return
+			case "ping":
+			default:
+				benchAllowed = false
+			}
 		}
 		if msg.kind == websocket.BinaryFrame {
 			if !s.writeTerminal(msg.data) {

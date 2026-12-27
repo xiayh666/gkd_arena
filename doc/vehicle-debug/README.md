@@ -19,6 +19,10 @@
 
 终端具备该 Linux 用户的命令权限。SSH 密码按站点和账号**明文保存在当前浏览器的 IndexedDB** 中，经 WSS 直接发给所选 NUC 的 Agent。请仅在可信电脑上使用。退出账号会保留设备记录，移除设备或清除站点数据可删除密码。
 
+## Heavy 左臂台架（开发分支）
+
+「调试 → 车载 NUC → 左臂台架」可以离线预览四轴和末端 XYZ。实车连接需要支持该能力的 Agent 和现场单独启动的车载台架。检查设备不会自动接管。确认启动可能立即使能和回拉，失能后重力轴可能下落。准备条件、现场确认、停止回读和验收范围见 doc/vehicle-debug/heavy-bench.md。
+
 ## 更新车载 Arena Agent
 
 在「设备 → NUC → Agent 安装包」按 NUC 的 Linux 架构下载安装包。x86_64 对应 amd64，aarch64 对应 arm64。首次安装见 services/arena-agent/README.md。旧版缺少验签公钥或状态目录时，在 NUC 的新版安装包解压目录中执行一次 `sudo ./install.sh --upgrade`，保留原配置。

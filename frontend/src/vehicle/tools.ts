@@ -1,10 +1,11 @@
 import {Actions,DockLocation,Model,TabNode} from 'flexlayout-react';
 
 export const debugTools=[
-  {id:'debug-motors',label:'电机监测',ssh:false},
-  {id:'debug-frames',label:'CAN 监视',ssh:false},
-  {id:'debug-terminal',label:'SSH 终端',ssh:true},
-  {id:'debug-actions',label:'快捷指令',ssh:true},
+  {id:'debug-motors',label:'电机监测',channel:'monitor'},
+  {id:'debug-frames',label:'CAN 监视',channel:'monitor'},
+  {id:'debug-terminal',label:'SSH 终端',channel:'ssh'},
+  {id:'debug-actions',label:'快捷指令',channel:'ssh'},
+  {id:'debug-heavy',label:'左臂台架',channel:'bench'},
 ] as const;
 export type DebugTool=typeof debugTools[number]['id'];
 export function isDebugTool(value:string):value is DebugTool{return debugTools.some(t=>t.id===value);}

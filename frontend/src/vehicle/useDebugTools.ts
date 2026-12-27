@@ -48,7 +48,7 @@ export function useDebugTools(project:string,catalog:Catalog|null,layout:Model,i
     if(target){
       if(id==='debug-frames'||id==='debug-motors'){
         choose('sim:'+target.id);selectMotor(motor);
-      }else if(target.definition&&status.phase==='offline'){
+      }else if(id!=='debug-heavy'&&target.definition&&status.phase==='offline'){
         setSSH(robotKey(target.definition));
       }
     }else if(!pick&&(id==='debug-frames'||id==='debug-motors')&&source)choose(source.id);

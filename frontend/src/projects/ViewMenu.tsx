@@ -43,8 +43,8 @@ export default function ViewMenu({layout, scene}: {layout: Model; scene?: SceneV
         dividerBefore:index === 0, action:() => scene.openControl(id)});
     }
   }
-  for (const {id, label, ssh} of debugTools) {
-    if (offlineEditor && ssh) continue;
+  for (const {id, label, channel} of debugTools) {
+    if (offlineEditor && channel !== 'monitor') continue;
     entries.push({id, label, icon:<PanelIcon id={id}/>, panelOpen:opened.has(id),
       dividerBefore:id === 'debug-motors', action:() => openDebugTool(layout, id)});
   }

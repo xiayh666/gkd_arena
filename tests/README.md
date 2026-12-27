@@ -10,6 +10,7 @@
 | React 组件与 Hook | frontend/src/业务目录 | frontend/tests/components/同名目录 | frontend |
 | 多面板流程、路由和仿真会话 | frontend/src | frontend/tests/integration | frontend |
 | 数据库脚本、启动器、导航、模型、机器人、场地几何 | tools/模块名 | tests/python/同名目录 | tools |
+| 左臂台架租约、回读和 Go 与 Python 协议互通 | tools/heavy_terminal、services/arena-agent | tests/python/heavy_terminal、services/arena-agent/heavy*_test.go | tools、services |
 | 安装器、站点打包与部署回退 | services/arena-agent、deploy/site | tests/python/agent、tests/python/site | services |
 | 资源清单、下载器和回环服务 | deploy/resources、tools | tests/python/resources | resources |
 | 账号、Agent 和资源服务 | services 下各 Go 模块 | 包内的 *_test.go | services、resources |
