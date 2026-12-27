@@ -29,6 +29,7 @@ ORIGIN = "https://arena.xiayh.com.cn"
 LIMIT = 64 * 1024 * 1024
 PROGRAMS = {"arena-runtime": "app/deploy/portable/arena-runtime", "arena-accounts": "bin/arena-accounts"}
 INDEX = "site/web/index.html"
+RUNTIME_HEALTH = "http://127.0.0.1:17980/api/v1/health"
 assets = re.compile(r"site-(?:app|ui)/(?!arena-)[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*-[a-zA-Z0-9_-]{8}\.(?:js|css)")
 digest_re = re.compile(r"[a-f0-9]{64}")
 
@@ -206,6 +207,30 @@ def restart(name):
                "docker", "-c", compose]
     subprocess.run(cmd, timeout=200, check=True, stdin=subprocess.DEVNULL,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if name == "arena-runtime":
+        wait_for_runtime()
+
+
+def wait_for_runtime(timeout=60):
+    # Compose checks the static installer. The API only starts listening after
+    # opening the database and verifying each registered model on disk.
+    started = time.monotonic()
+    deadline = started + timeout
+    reason = "timeout"
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            data = json.loads(http(RUNTIME_HEALTH, timeout=min(3, remaining)))
+            if isinstance(data, dict) and data.get("service") == "arena-runtime" and data.get("status") == "ok":
+                print(f"Runtime API ready {time.monotonic() - started:.1f}s after Compose", flush=True)
+                return
+            reason = "unexpected health response"
+        except HTTPError as exc:
+            reason = f"HTTP {exc.code}"
+        except (OSError, HTTPException, ValueError) as exc:
+            reason = type(exc).__name__
+        time.sleep(max(0, min(1, deadline - time.monotonic())))
+    print(f"Runtime API unavailable after {timeout}s ({reason})", flush=True)
+    raise TimeoutError("Runtime did not start")
 
 
 def http(url, status=200, *, headers=None, timeout=5):
@@ -225,7 +250,7 @@ def ready(sha=None, *, public=False):
     if not public:
         headers.update({"Host": ORIGIN.split("//")[1], "X-Forwarded-Proto": "https"})
     if not public:
-        http("http://127.0.0.1:17980/api/v1/health")
+        http(RUNTIME_HEALTH)
         http("http://127.0.0.1:17983/api/account/session")
         http("http://127.0.0.1:17982/ready")
     page = http(url + "/?revision=" + (sha or "check"), headers=headers, timeout=15)
@@ -295,16 +320,24 @@ def activate(stage, paths, sha):
         else:
             replace(source, target)
     changed = []
+    step = "install"
     try:
         for name, path in targets:
+            step = name
             replace(stage / name, path)
             changed.append((name, path))
             restart(name)
+        step = "local services"
         health()
+        step = "origin"
         replace(stage / "web/index.html", ROOT / INDEX)
         health(sha)
+        step = "public HTTPS"
         health(sha, public=True)
-    except BaseException:
+    except BaseException as exc:
+        # Show the failed step without logging URLs, responses or credentials.
+        reason = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
+        print(f"Activation failed at {step} ({reason}), restoring previous release", flush=True)
         replace(backup / "index.html", ROOT / INDEX)
         for name, path in reversed(changed):
             replace(backup / name, path)
