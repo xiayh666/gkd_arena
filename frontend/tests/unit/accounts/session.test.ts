@@ -26,6 +26,17 @@ test('changing identity or leaving a protected role invalidates the entire docum
   expect(transition({user}, {user, pending: 4})).toBe('admit');
 });
 
+test('host-first negotiation is an optional versioned session capability', () => {
+  const legacy = {user, peer:{stun:'stun:example.test:3478', previews:''}};
+  const current = {user, peer:{...legacy.peer, hostFirst:'v1' as const}};
+  expect(isSession(legacy)).toBe(true);
+  expect(isSession(current)).toBe(true);
+  expect(isSession({user, peer:{...legacy.peer, hostFirst:true}})).toBe(false);
+  expect(transition(legacy, current)).toBe('admit');
+  expect(transition(current, current)).toBe('same');
+  expect(transition(current, legacy)).toBe('admit');
+});
+
 test('unauthorized account responses preserve their status and only invalidate sessions outside login', async () => {
   const dispatchEvent = vi.fn();
   vi.stubGlobal('window', {dispatchEvent});

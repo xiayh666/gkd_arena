@@ -9,6 +9,7 @@ export class SiteConnection {
 
   private holds = 0;
   get busy() { return this.holds > 0; }
+  get idle() { return !this.busy && this.sockets.size === 0; }
   // Keep the transport stable while a file, write or operator lease is active.
   hold() {
     this.holds++;

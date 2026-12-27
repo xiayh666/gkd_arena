@@ -27,6 +27,7 @@ const sessionFields = S.Struct({
   user: S.NullOr(member), pending: S.optional(S.Int.check(S.isGreaterThanOrEqualTo(0))),
   peer: S.optional(S.Struct({
     stun: S.String, previews: S.String, index: S.optional(S.String), fallback: S.optional(S.Literal('wss')),
+    hostFirst: S.optional(S.Literal('v1')),
   })),
 });
 const session = sessionFields.check(S.makeFilter<typeof sessionFields.Type>(

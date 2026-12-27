@@ -85,6 +85,9 @@ func (g *gateway) sessionInfo(r *http.Request, me member) (map[string]any, error
 	result := map[string]any{"user": me}
 	if me.allows("view") {
 		config := map[string]string{"stun": g.peers.stun, "previews": g.peers.previewID, "fallback": "wss"}
+		if len(g.peers.hostInterfaces()) > 0 {
+			config["hostFirst"] = "v1"
+		}
 		if me.allows("download") {
 			config["index"] = g.indexID
 		}

@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import {reconnect, ResourceSaves, savesLayer, type SaveRequest} from './transfer';
 import {useService} from '../ui/useService';
 import {useServices} from '../ui/Application';
-import {connectionLabel, ResourceLink} from './connection';
+import {ResourceLink, routeLabels} from './connection';
 import {
   createContext,
   useCallback,
@@ -34,12 +34,12 @@ export function PeerStatus() {
   const link = useServices().read(ResourceLink);
   const state = useSyncExternalStore(link.subscribe, link.snapshot);
   const site = useSyncExternalStore(link.subscribe, link.viaSite);
-  const tailscale = useSyncExternalStore(link.subscribe, link.viaTailscale);
+  const route = useSyncExternalStore(link.subscribeRoute, link.route);
   const notify = useNotifications();
   const text = {
     idle: '连接一体机',
     connecting: site ? '正在通过网站连接一体机' : '正在直连一体机',
-    connected: connectionLabel(site, tailscale) + (site ? ' · 点击重试直连' : ''),
+    connected: route ? routeLabels(route).status + (route.transport === 'wss' ? ' · 点击重试直连' : '') : '连接一体机',
     failed: '连接中断，点击重试',
   }[state];
   const Icon = state === 'connected' ? Cable : state === 'failed' ? Unplug : PlugZap;
@@ -62,6 +62,13 @@ export function PeerStatus() {
       </IconButton>
     </Tooltip>
   );
+}
+
+export function TransferRoute() {
+  const link = useServices().read(ResourceLink);
+  const route = useSyncExternalStore(link.subscribeRoute, link.route);
+  return route && <Typography component="span" variant="body2" color="text.secondary"
+    title="下载通道" sx={{whiteSpace:'nowrap'}}>{routeLabels(route).short}</Typography>;
 }
 
 const SaveContext = createContext<(file: SaveRequest) => void>(() => {});
@@ -111,6 +118,7 @@ export function PeerDownloads({ children }: { children: ReactNode }) {
                     <Typography variant="body2" color="text.secondary">
                       {formatSize(job.done)} / {formatSize(job.file.size)}
                     </Typography>
+                    <TransferRoute/>
                     <Typography variant="body2" color="text.secondary">
                       {job.speed ? formatSize(job.speed) + '/s · ' : ''}
                       {percent}%

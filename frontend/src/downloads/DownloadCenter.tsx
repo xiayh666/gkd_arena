@@ -11,6 +11,7 @@ import {useServices} from '../ui/Application';
 import {useCommand} from '../ui/useCommand';
 import {bytes, formatSize, unique, type Asset, type DownloadPort, type Pack} from './library';
 import {FileRow, fileTitle, itemStatus, useDownloads} from './DownloadGate';
+import {TransferRoute} from './PeerTransfer';
 
 const icons: Record<string, typeof Bot> = {机器人:Bot, 设备:Cpu, 场地:Map, 实验:FlaskConical};
 
@@ -148,9 +149,12 @@ export function DownloadCenter() {
     {problem && <Alert severity="error" onClose={() => setProblem('')}>{problem}</Alert>}
     <Stack direction="row" sx={{gap:1, flexWrap:'wrap', alignItems:'center'}}>
       <Box sx={{flex:'1 1 240px', minWidth:0}}>
-        <Typography sx={{fontSize:15, fontWeight:500}}>
-          已下载 {present.length} 项 · {formatSize(bytes(present))}{active.length ? ' · ' + active.length + ' 项进行中' : ''}
-        </Typography>
+        <Stack direction="row" sx={{alignItems:'baseline', flexWrap:'wrap', columnGap:1}}>
+          <Typography sx={{fontSize:15, fontWeight:500}}>
+            已下载 {present.length} 项 · {formatSize(bytes(present))}{active.length ? ' · ' + active.length + ' 项进行中' : ''}
+          </Typography>
+          {active.some(file => library.jobs.get(file.sha256)?.state === 'downloading') && <TransferRoute/>}
+        </Stack>
         <Typography variant="body2" color="text.secondary" sx={{mt:.25}}>保存在当前浏览器，所有项目共享。</Typography>
       </Box>
       {library.persistent && <Chip size="small" icon={<ShieldCheck size={15}/>} label="已启用持久存储" variant="outlined"/>}

@@ -116,12 +116,7 @@ func (s *peerSession) attach(dc *webrtc.DataChannel) {
 			return
 		}
 		if dc.Label() == "arena-ready" {
-			if s.g.peers.usesTailscale(dc) {
-				_ = ch.SetWriteDeadline(time.Now().Add(2 * time.Second))
-				_, _ = ch.WriteDataChannel([]byte("tailscale"), true)
-			}
-			_ = ch.SetReadDeadline(time.Now().Add(12 * time.Second))
-			_, _, _ = ch.ReadDataChannel(make([]byte, 16))
+			readyChannel(ch, s.g.peers.selectedNetwork(dc.Transport().Transport().ICETransport()))
 			return
 		}
 		if dc.Label() != "arena-file" || !dc.Ordered() {
@@ -129,6 +124,24 @@ func (s *peerSession) attach(dc *webrtc.DataChannel) {
 		}
 		s.resource(ch)
 	})
+}
+
+// Route labels are optional. Never serialize ICE addresses or interface names
+// into the ready exchange, and always allow the browser's original ack.
+func readyChannel(ch datachannel.ReadWriteCloserDeadliner, network peerNetwork) {
+	var hint string
+	switch network {
+	case networkTailscale:
+		hint = "tailscale"
+	case networkLAN:
+		hint = "lan"
+	}
+	if hint != "" {
+		_ = ch.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		_, _ = ch.WriteDataChannel([]byte(hint), true)
+	}
+	_ = ch.SetReadDeadline(time.Now().Add(12 * time.Second))
+	_, _, _ = ch.ReadDataChannel(make([]byte, 16))
 }
 
 // Both transports go through the same file route, permission checks, live

@@ -33,6 +33,9 @@ type peerService struct {
 	mux                             ice.TCPMux
 	tailscale                       bool
 	api                             *webrtc.API
+	hostSettings                    webrtc.SettingEngine
+	allowInterface                  func(string) bool
+	interfaces                      func() []peerInterface
 	stun, runtime, store, previewID string
 	previews                        []byte
 	client                          *http.Client
@@ -88,25 +91,180 @@ func (cfg options) peerInterfaceFilter() (func(string) bool, error) {
 	}, nil
 }
 
-// Check the selected local endpoint, not every address in the SDP or
-// the browser's IP range. No host addresses are needed in the status UI.
-func (p *peerService) usesTailscale(dc *webrtc.DataChannel) bool {
-	if !p.tailscale {
-		return false
-	}
-	pair, err := dc.Transport().Transport().ICETransport().GetSelectedCandidatePair()
-	if err != nil || pair == nil || pair.Local == nil {
-		return false
-	}
-	iface, err := net.InterfaceByName("tailscale0")
+type peerNetwork uint8
+
+const (
+	networkUnknown peerNetwork = iota
+	networkTailscale
+	networkLAN
+)
+
+type peerInterface struct {
+	name     string
+	addrs    []net.Addr
+	physical bool
+}
+
+// Only the appliance's real, active Ethernet/Wi-Fi devices qualify for a
+// LAN hint. The ICE filter may also admit explicitly configured VPNs. A
+// missing Linux device link leaves those paths unclassified.
+func peerInterfaces() []peerInterface {
+	interfaces, err := net.Interfaces()
 	if err != nil {
+		return nil
+	}
+	var result []peerInterface
+	for _, iface := range interfaces {
+		if iface.Flags&net.FlagUp == 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			return nil
+		}
+		result = append(result, peerInterface{name: iface.Name, addrs: addrs, physical: physicalInterface(iface, "/sys/class/net")})
+	}
+	return result
+}
+
+func physicalInterface(iface net.Interface, sysfs string) bool {
+	const active = net.FlagUp | net.FlagRunning | net.FlagBroadcast
+	if iface.Flags&active != active || iface.Flags&(net.FlagPointToPoint|net.FlagLoopback) != 0 ||
+		localOnlyInterface(iface.Name) || strings.HasPrefix(iface.Name, "tailscale") ||
+		strings.HasPrefix(iface.Name, "tun") || strings.HasPrefix(iface.Name, "wg") {
 		return false
 	}
-	addrs, err := iface.Addrs()
-	if err != nil {
+	info, err := os.Stat(filepath.Join(sysfs, iface.Name, "device"))
+	return err == nil && info.IsDir()
+}
+
+// The fast round is useful only when ordinary discovery would contact STUN.
+// Recheck at negotiation time: a cable or Wi-Fi interface may have changed
+// since the browser received its session. Preserve every eligible adapter.
+func (p *peerService) hostInterfaces() map[string]bool {
+	if p.stun == "" {
+		return nil
+	}
+	names := make(map[string]bool)
+	for _, iface := range p.interfaces() {
+		if !iface.physical || !p.allowInterface(iface.name) {
+			continue
+		}
+		for _, addr := range iface.addrs {
+			if subnet, ok := addr.(*net.IPNet); ok && subnet.IP.IsGlobalUnicast() {
+				names[iface.name] = true
+				break
+			}
+		}
+	}
+	return names
+}
+
+// Take the snapshot for each ready channel. ICE can switch pairs while the
+// OS is enumerating interfaces. Suppress stale hints without delaying files.
+func (p *peerService) selectedNetwork(transport *webrtc.ICETransport) peerNetwork {
+	network := p.networkSnapshot(transport.GetSelectedCandidatePair, p.interfaces)
+	switch transport.State() {
+	case webrtc.ICETransportStateConnected, webrtc.ICETransportStateCompleted:
+		return network
+	default:
+		return networkUnknown
+	}
+}
+
+func (p *peerService) networkSnapshot(getPair func() (*webrtc.ICECandidatePair, error), interfaces func() []peerInterface) peerNetwork {
+	pair, err := getPair()
+	if err != nil || pair == nil || pair.Local == nil || pair.Remote == nil {
+		return networkUnknown
+	}
+	network := p.pairNetwork(pair.Local, pair.Remote, interfaces())
+	if network == networkUnknown {
+		return networkUnknown
+	}
+	current, err := getPair()
+	if err != nil || current == nil || current.Local == nil || current.Remote == nil ||
+		!sameEndpoint(pair.Local, current.Local) || !sameEndpoint(pair.Remote, current.Remote) {
+		return networkUnknown
+	}
+	return network
+}
+
+func sameEndpoint(a, b *webrtc.ICECandidate) bool {
+	return a.Address == b.Address && a.Port == b.Port && a.Protocol == b.Protocol &&
+		a.Typ == b.Typ && a.RelatedAddress == b.RelatedAddress && a.RelatedPort == b.RelatedPort
+}
+
+func (p *peerService) pairNetwork(local, remote *webrtc.ICECandidate, interfaces []peerInterface) peerNetwork {
+	owner := -1
+	for i, iface := range interfaces {
+		if selectedInterfaceAddress(local.Address, iface.addrs) {
+			if owner >= 0 {
+				return networkUnknown
+			}
+			owner = i
+		}
+	}
+	if owner < 0 {
+		return networkUnknown
+	}
+	if interfaces[owner].name == "tailscale0" {
+		if p.tailscale {
+			return networkTailscale
+		}
+		return networkUnknown
+	}
+	// dataOffer omits browser host candidates. On a LAN Pion learns the
+	// source of the incoming connectivity check as a peer-reflexive address.
+	// Mapped, relayed and unresolved endpoints give no on-link evidence.
+	if !interfaces[owner].physical || local.Typ != webrtc.ICECandidateTypeHost ||
+		(remote.Typ != webrtc.ICECandidateTypeHost && remote.Typ != webrtc.ICECandidateTypePrflx) ||
+		local.RelatedAddress != "" || remote.RelatedAddress != "" || local.RelatedPort != 0 || remote.RelatedPort != 0 ||
+		local.Protocol != remote.Protocol || (local.Protocol != webrtc.ICEProtocolUDP && local.Protocol != webrtc.ICEProtocolTCP) {
+		return networkUnknown
+	}
+	from, to := net.ParseIP(local.Address), net.ParseIP(remote.Address)
+	if !from.IsGlobalUnicast() || !to.IsGlobalUnicast() || from.Equal(to) {
+		return networkUnknown
+	}
+	network := networkUnknown
+	for i, iface := range interfaces {
+		for _, addr := range iface.addrs {
+			subnet, ok := addr.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			if subnet.IP.Equal(to) || (i != owner && subnet.Contains(to)) {
+				return networkUnknown
+			}
+			if i == owner && subnet.IP.Equal(from) && sameLAN(subnet, to) {
+				network = networkLAN
+			}
+		}
+	}
+	return network
+}
+
+func sameLAN(subnet *net.IPNet, remote net.IP) bool {
+	ones, bits := subnet.Mask.Size()
+	if !subnet.Contains(remote) {
 		return false
 	}
-	return selectedInterfaceAddress(pair.Local.Address, addrs)
+	if bits == 128 {
+		// Global IPv6 on a campus LAN is as common as ULA. A routed
+		// allocation such as /48 alone cannot establish a shared link.
+		return ones >= 64 && ones <= 126 && subnet.IP.To4() == nil && remote.To4() == nil &&
+			(subnet.IP.IsPrivate() || subnet.IP.To16()[0]&0xe0 == 0x20)
+	}
+	if bits != 32 || ones < 8 || ones > 30 || !subnet.IP.IsPrivate() || !remote.IsPrivate() {
+		return false
+	}
+	network := subnet.IP.Mask(subnet.Mask)
+	broadcast := make(net.IP, net.IPv4len)
+	for i := range broadcast {
+		broadcast[i] = network[i] | ^subnet.Mask[i]
+	}
+	return network.IsPrivate() && broadcast.IsPrivate() &&
+		!remote.Equal(network) && !remote.Equal(broadcast) && !subnet.IP.Equal(network) && !subnet.IP.Equal(broadcast)
 }
 
 func selectedInterfaceAddress(selected string, addrs []net.Addr) bool {
@@ -155,8 +313,9 @@ func newPeerService(cfg options) (*peerService, error) {
 	tr.ResponseHeaderTimeout = 180 * time.Second
 	tr.DisableCompression = true
 	p := &peerService{
-		tailscale: allowInterface("tailscale0"),
-		runtime:   strings.TrimSuffix(cfg.upstream, "/"), store: strings.TrimSuffix(cfg.library, "/"), stun: cfg.stun,
+		tailscale:      allowInterface("tailscale0"),
+		allowInterface: allowInterface, interfaces: peerInterfaces,
+		runtime: strings.TrimSuffix(cfg.upstream, "/"), store: strings.TrimSuffix(cfg.library, "/"), stun: cfg.stun,
 		client:          &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		siteConnections: make(map[int64]int), connections: make(map[int64]int), uploads: make(chan struct{}, 1), compression: make(chan struct{}, 4),
 	}
@@ -204,6 +363,7 @@ func newPeerService(cfg options) (*peerService, error) {
 		se.SetICETCPMux(p.mux)
 		se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4, webrtc.NetworkTypeUDP6, webrtc.NetworkTypeTCP4})
 	}
+	p.hostSettings = se
 	p.api = webrtc.NewAPI(webrtc.WithSettingEngine(se))
 	p.ctx, p.cancel = context.WithCancel(context.Background())
 	return p, nil
@@ -268,6 +428,26 @@ func dataOffer(raw, source string) (string, bool) {
 	return strings.Join(lines, "\r\n") + "\r\n", count == 1
 }
 
+// No STUN, TURN or optional overlay in the first round. Use a private copy
+// of the settings so the concurrent full negotiations keep their filters.
+func (p *peerService) newConnection(hostOnly bool) (*webrtc.PeerConnection, error) {
+	if hostOnly {
+		names := p.hostInterfaces()
+		if len(names) == 0 {
+			return nil, errors.New("no physical peer interface")
+		}
+		se := p.hostSettings
+		se.SetInterfaceFilter(func(name string) bool { return names[name] })
+		api := webrtc.NewAPI(webrtc.WithSettingEngine(se))
+		return api.NewPeerConnection(webrtc.Configuration{})
+	}
+	conf := webrtc.Configuration{}
+	if p.stun != "" {
+		conf.ICEServers = []webrtc.ICEServer{{URLs: []string{p.stun}}}
+	}
+	return p.api.NewPeerConnection(conf)
+}
+
 func (g *gateway) connectPeer(w http.ResponseWriter, r *http.Request) {
 	m, err := g.session(r)
 	if err != nil {
@@ -288,7 +468,8 @@ func (g *gateway) connectPeer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		SDP string `json:"sdp"`
+		SDP      string `json:"sdp"`
+		HostOnly bool   `json:"hostOnly"`
 	}
 	rd := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768))
 	rd.DisallowUnknownFields()
@@ -296,7 +477,13 @@ func (g *gateway) connectPeer(w http.ResponseWriter, r *http.Request) {
 		bad(w)
 		return
 	}
-	offer, ok := dataOffer(req.SDP, r.Header.Get("CF-Connecting-IP"))
+	source := r.Header.Get("CF-Connecting-IP")
+	if req.HostOnly {
+		// Discard even a matching public candidate. Only the browser
+		// initiates checks towards the appliance's host addresses.
+		source = ""
+	}
+	offer, ok := dataOffer(req.SDP, source)
 	if !ok {
 		bad(w)
 		return
@@ -306,11 +493,7 @@ func (g *gateway) connectPeer(w http.ResponseWriter, r *http.Request) {
 		problem(w, 429, "直连数已达上限，请关闭多余的页面后重试")
 		return
 	}
-	conf := webrtc.Configuration{}
-	if p.stun != "" {
-		conf.ICEServers = []webrtc.ICEServer{{URLs: []string{p.stun}}}
-	}
-	pc, err := p.api.NewPeerConnection(conf)
+	pc, err := p.newConnection(req.HostOnly)
 	if err != nil {
 		p.release(m.ID)
 		unavailable(w)
@@ -332,15 +515,19 @@ func (g *gateway) connectPeer(w http.ResponseWriter, r *http.Request) {
 		defer p.release(m.ID)
 		defer pc.Close()
 		defer cancel()
+		started := time.Now()
+		connectTimeout := 30 * time.Second
+		if req.HostOnly {
+			connectTimeout = 8 * time.Second
+		}
 		tick := time.NewTicker(4 * time.Second)
 		defer tick.Stop()
-		started := time.Now()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				if time.Since(started) > 30*time.Second && pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
+				if time.Since(started) >= connectTimeout && pc.ConnectionState() != webrtc.PeerConnectionStateConnected {
 					return
 				}
 				if time.Since(time.Unix(s.last.Load(), 0)) > 3*time.Minute && len(s.slots) == 0 {

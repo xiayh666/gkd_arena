@@ -1,7 +1,11 @@
-import {act, cleanup, fireEvent, screen, waitFor, within} from '../../fixtures/render';
+import * as Layer from 'effect/Layer';
+import {act, cleanup, fireEvent, render, screen, waitFor, within} from '../../fixtures/render';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {DownloadCenter} from '@/downloads/DownloadCenter';
 import {DownloadGate} from '@/downloads/DownloadGate';
+import {connectionFor, ResourceLink} from '@/downloads/connection';
+import {DownloadService, type Job} from '@/downloads/library';
+import {ResourcePeer} from '@/downloads/peer';
 import {run} from '@/core/tasks';
 import {renderLibrary} from '../../fixtures/downloads';
 
@@ -24,6 +28,28 @@ async function setup() {
 
 beforeEach(() => { storage.clear(); });
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
+
+test('resource views show a single route during transfer and none while queued or verifying', async () => {
+  const {library} = await setup();
+  const file = library.asset('/assets/devices/dji-m3508.glb')!;
+  const jobs = new Map<string, Job>([[file.sha256, {state:'queued', done:0}]]);
+  vi.spyOn(library, 'jobs', 'get').mockReturnValue(jobs);
+  // Like ResourcePeer.route, keep the same snapshot until the route changes.
+  const route = {transport:'webrtc', network:'lan'} as const;
+  const link = {...connectionFor(new ResourcePeer()), route: () => route};
+  const overrides = Layer.merge(Layer.succeed(DownloadService, library), Layer.succeed(ResourceLink, link));
+  const {rerender} = render(<DownloadCenter/>, {overrides});
+  expect(screen.queryByTitle('下载通道')).toBeNull();
+  jobs.set(file.sha256, {state:'downloading', done:1});
+  rerender(<DownloadCenter/>);
+  expect(screen.getByTitle('下载通道')).toHaveTextContent('局域网直连');
+  const gate = () => <DownloadGate urls={[file.url]} subject="设备预览" onDefer={vi.fn()}>预览</DownloadGate>;
+  rerender(gate());
+  expect(await screen.findByTitle('下载通道')).toHaveTextContent('局域网直连');
+  jobs.set(file.sha256, {state:'verifying', done:file.size});
+  rerender(gate());
+  expect(screen.queryByTitle('下载通道')).toBeNull();
+});
 
 test('the in-place panel excludes installed and unrelated assets, cancel does not download',async()=>{
   const {library: downloads, mount: render} = await setup();

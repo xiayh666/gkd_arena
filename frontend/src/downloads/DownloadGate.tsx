@@ -8,6 +8,7 @@ import {deviceProducts} from '../devices/device-products';
 import {useServices} from '../ui/Application';
 import {useSnapshot} from '../ui/useService';
 import {bytes, DownloadService, formatSize, type Asset, type DownloadSnapshot} from './library';
+import {TransferRoute} from './PeerTransfer';
 
 export function useDownloads() {
   const app = useServices();
@@ -114,7 +115,10 @@ function RequiredFiles({subject, onDefer, items, missing}: {
         <HardDriveDownload size={22}/>资源中心
       </DialogTitle>
       <DialogContent dividers sx={{py:2}}>
-        <Typography sx={{fontWeight:500}}>{subject}需要的资源</Typography>
+        <Stack direction="row" sx={{alignItems:'baseline', justifyContent:'space-between', flexWrap:'wrap', columnGap:1}}>
+          <Typography sx={{fontWeight:500}}>{subject}需要的资源</Typography>
+          {missing.some(file => library.jobs.get(file.sha256)?.state === 'downloading') && <TransferRoute/>}
+        </Stack>
         <Typography variant="body2" color="text.secondary" sx={{mt:0.5,mb:1.5}}>
           {busy?'下载完成后自动继续':'本机还缺 '+missing.length+' 项，共 '+remaining}。下载后可跨项目复用。
         </Typography>

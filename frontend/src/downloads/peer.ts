@@ -1,4 +1,5 @@
 import * as Deferred from 'effect/Deferred';
+import type {Session} from '../accounts/identity';
 import {listen} from '../core/lifetime';
 import {isAnswer, isHeader, isTrailer, parseControl, ProtocolError, responseError, ServiceError} from './protocol';
 import * as Effect from 'effect/Effect';
@@ -8,9 +9,13 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
 export const hosted = import.meta.env.MODE === 'site';
-export type PeerConfig = { stun: string; previews: string; index?: string; fallback?: 'wss' };
+export type PeerConfig = NonNullable<Session['peer']>;
 export const offlineMessage = '暂时无法连接一体机，请检查网络后重试。';
 export type PeerState = 'idle' | 'connecting' | 'connected' | 'failed';
+type DirectRoute = {readonly transport: 'webrtc'; readonly network?: 'lan' | 'tailscale'};
+export type PeerRoute = DirectRoute | {readonly transport: 'wss'};
+const webRtcRoute: DirectRoute = {transport:'webrtc'};
+const siteRoute: PeerRoute = {transport:'wss'};
 export class ConnectionLost extends Error {
   constructor(message = offlineMessage) { super(message); }
 }
@@ -32,7 +37,7 @@ function checkCode(code: number) {
 
 // Only transport failures are candidates for a site-channel fallback.
 const terminal = (error: unknown) => error instanceof ProtocolError ||
-  (error instanceof ServiceError && (error.code === 401 || error.code === 403));
+  (error instanceof ServiceError && error.code >= 400 && error.code < 500);
 
 // Stop gathering as soon as a public route has been discovered. The
 // browser itself initiates LAN checks, without giving its LAN IP to HTTPS.
@@ -66,6 +71,53 @@ export function opened(dc: OrderedChannel, signal: AbortSignal) {
   return run(channelReady(dc), signal);
 }
 
+// The ready channel carries one optional hint for the selected ICE pair.
+// Never wait for a hint, send candidate details or open another data channel.
+function watchRoute(pc: RTCPeerConnection, ready: RTCDataChannel, update: (route: DirectRoute) => void) {
+  let ice: RTCIceTransport | undefined;
+  let initial: RTCIceCandidatePair | undefined;
+  let expired = false;
+  function selected() {
+    try { return ice?.getSelectedCandidatePair?.() ?? undefined; }
+    catch { return undefined; } // Some browsers expose an incomplete ICE API.
+  }
+  function stop() {
+    if (expired) return;
+    expired = true;
+    ready.onmessage = null;
+    ice?.removeEventListener?.('selectedcandidatepairchange', changed);
+  }
+  function samePair(pair?: RTCIceCandidatePair) {
+    if (!initial?.local?.candidate || !initial.remote?.candidate || !pair?.local?.candidate || !pair.remote?.candidate)
+      return undefined;
+    return pair.local.candidate === initial.local.candidate && pair.remote.candidate === initial.remote.candidate;
+  }
+  function changed() {
+    // A pending notification of the initial selection can arrive after open.
+    if (expired || samePair(selected())) return;
+    stop();
+    update(webRtcRoute);
+  }
+  function observe() {
+    if (ice || expired) return;
+    try {
+      ice = pc.sctp?.transport?.iceTransport;
+      initial = selected();
+      ice?.addEventListener?.('selectedcandidatepairchange', changed);
+    } catch { /* Network identification is optional. */ }
+  }
+  ready.onmessage = ({data}) => {
+    if (expired || (data !== 'lan' && data !== 'tailscale')) return;
+    observe();
+    const pair = selected();
+    // The pair can switch before its change event reaches the browser.
+    if (samePair(pair) === false) return;
+    if (data === 'lan' && [pair?.local?.type, pair?.remote?.type].some(type => type && type !== 'host')) return;
+    update({transport:'webrtc', network:data});
+  };
+  return {observe, stop};
+}
+
 export class ResourcePeer {
   private pc?: RTCPeerConnection;
   private pending?: Promise<Link>;
@@ -73,24 +125,35 @@ export class ResourcePeer {
   private probing?: SiteConnection;
   private transfers = new AbortController();
   private disposed = false;
+  private lastUse = 0;
+  private activeFiles = 0;
   private generation = 0;
   viaSite = () => this.site !== undefined;
   private controller?: AbortController;
   private config?: PeerConfig;
   private state: PeerState = 'idle';
   private answered = false;
-  private overlay = false;
-  viaTailscale = () => this.overlay;
+  private directRoute = webRtcRoute;
+  private stopRoute?: () => void;
+  // During a probe the site link still owns every download and workspace call.
+  route = (): PeerRoute | undefined => this.state !== 'connected' ? undefined
+    : this.site ? siteRoute : this.pc ? this.directRoute : undefined;
   private identity?: number;
   get accountId() { return this.identity; }
   private readonly listeners = new Set<() => void>();
-  subscribe = (fn: () => void) => {
+  // Route-only changes must not trigger connection recovery or a cover retry.
+  private readonly routeListeners = new Set<() => void>();
+  subscribe = (fn: () => void) => this.listen(this.listeners, fn);
+  subscribeRoute = (fn: () => void) => this.listen(this.routeListeners, fn);
+  private listen(listeners: Set<() => void>, fn: () => void) {
     if (this.disposed) return () => {};
-    this.listeners.add(fn);
-    return () => {
-      this.listeners.delete(fn);
-    };
-  };
+    listeners.add(fn);
+    return () => { listeners.delete(fn); };
+  }
+  private notify() {
+    this.listeners.forEach(fn => fn());
+    this.routeListeners.forEach(fn => fn());
+  }
   snapshot = () => this.state;
   // The launch meter advances only after the answer has been accepted and
   // then after the browser has actually opened the ordered data channel.
@@ -98,13 +161,14 @@ export class ResourcePeer {
   private set(state: PeerState) {
     if (this.state !== state) {
       if (state === 'connecting' || state === 'idle') this.answered = false;
-      if (state !== 'connected') this.overlay = false;
       this.state = state;
-      this.listeners.forEach((fn) => fn());
+      this.notify();
     }
   }
   configure(user: number, config?: PeerConfig) {
     if (this.disposed) return;
+    // A host-first policy change applies to the next negotiation. Keep any
+    // working channel and its transfers when the gateway gains the capability.
     if (this.identity !== user || this.config?.stun !== config?.stun || this.config?.fallback !== config?.fallback) this.close();
     this.identity = user;
     this.config = config;
@@ -117,77 +181,90 @@ export class ResourcePeer {
     this.identity = undefined;
     this.config = undefined;
     this.listeners.clear();
+    this.routeListeners.clear();
     this.close();
   }
   close() {
     this.generation++;
-    const pc = this.pc, site = this.site, transfers = this.transfers;
+    const site = this.site, transfers = this.transfers;
     this.transfers = new AbortController();
     this.probing = undefined;
     this.site = undefined;
-    this.pc = undefined;
     this.pending = undefined;
     this.controller?.abort();
     this.controller = undefined;
     transfers.abort();
+    this.closeDirect();
+    site?.close();
+    this.set('idle');
+  }
+  private closeDirect() {
+    const pc = this.pc;
+    this.pc = undefined;
+    this.stopRoute?.();
+    this.stopRoute = undefined;
+    this.directRoute = webRtcRoute;
     if (pc) {
       pc.onconnectionstatechange = null;
       pc.close();
     }
-    site?.close();
-    this.set('idle');
   }
   private async establish() {
     if (typeof RTCPeerConnection === 'undefined' || !this.config) throw Error(offlineMessage);
-    const { stun } = this.config;
+    const {stun, hostFirst, fallback} = this.config;
     // No TURN service or replacement download URL is accepted.
     const servers = stun && /^stun:[a-zA-Z0-9.-]+:[0-9]+$/.test(stun) ? [{ urls: stun }] : [];
-    const pc = new RTCPeerConnection({ iceServers: servers });
+    if (hostFirst === 'v1') {
+      const generation = this.generation;
+      try {
+        return await this.negotiate([], true);
+      } catch (error) {
+        // negotiate closes its own peer before the next one can be allocated.
+        if (generation !== this.generation || terminal(error) || !servers.length || this.site?.busy) throw error;
+      }
+    }
+    // The full pass can spend 1.6 s gathering here and up to 4 s at the
+    // gateway. Keep the original single-pass budget for older gateways.
+    const deadline = fallback !== 'wss' ? 20_000 : hostFirst === 'v1' ? 8_500 : 4_500;
+    return this.negotiate(servers, false, deadline);
+  }
+  private async negotiate(iceServers: RTCIceServer[], hostOnly: boolean, deadline = 4_000) {
+    const pc = new RTCPeerConnection({iceServers});
     this.pc = pc;
     pc.onconnectionstatechange = () => {
       if (this.pc !== pc) return;
       if (['failed', 'closed', 'disconnected'].includes(pc.connectionState)) {
-        this.pc = undefined;
-        if (this.probing && this.site) {
-          pc.close();
-          return;
-        }
-        if (!this.pending && this.config?.fallback === 'wss') this.fallback();
-        else if (!this.pending) this.set(pc.connectionState === 'closed' ? 'idle' : 'failed');
-        pc.close();
+        const closed = pc.connectionState === 'closed';
+        if (this.pending || this.probing) this.closeDirect();
+        else this.directLost(closed);
       }
     };
     const controller = this.controller = new AbortController();
-    const deadline = this.config.fallback === 'wss' ? 4500 : 20000;
     let ready: RTCDataChannel;
     try {
       ready = pc.createDataChannel('arena-ready');
     } catch (error) {
-      this.pc = undefined;
+      this.closeDirect();
       this.controller = undefined;
-      pc.onconnectionstatechange = null;
-      pc.close();
       throw error;
     }
-    // The appliance checks the actual selected local ICE endpoint. A hint
-    // is optional and never delays startup on a LAN or an older appliance.
-    ready.onmessage = (event) => {
-      if (this.pc === pc && event.data === 'tailscale') {
-        this.overlay = true;
-        this.listeners.forEach((fn) => fn());
-      }
-    };
+    const route = watchRoute(pc, ready, next => {
+      if (this.pc !== pc || this.directRoute.network === next.network) return;
+      this.directRoute = next;
+      if (this.route() === next) this.routeListeners.forEach(fn => fn());
+    });
+    this.stopRoute = route.stop;
     const owner = this;
-    const negotiate = Effect.gen(function*() {
+    const signalOffer = Effect.gen(function*() {
       const offer = yield* fromPromise(() => pc.createOffer());
       yield* fromPromise(() => pc.setLocalDescription(offer));
-      yield* waitForIce(pc);
+      if (!hostOnly) yield* waitForIce(pc);
       if (owner.pc !== pc) return yield* Effect.fail(Error(offlineMessage));
       // Host candidates can initiate the direct connection themselves. Their
       // private addresses stay in the browser, outside the signaling exchange.
       const sdp = pc
-        .localDescription!.sdp.split('\r\n')
-        .filter((line) => !line.startsWith('a=candidate:') || line.includes(' typ srflx '))
+        .localDescription!.sdp.split(/\r?\n/)
+        .filter((line) => !line.startsWith('a=candidate:') || (!hostOnly && line.includes(' typ srflx ')))
         .map((line) =>
           line.startsWith('a=candidate:')
             ? line.replace(/ raddr [^ ]+ rport \d+/, ' raddr 0.0.0.0 rport 0')
@@ -198,7 +275,7 @@ export class ResourcePeer {
         const response = await fetch('/api/account/peer', {
           method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
           headers: {'X-Arena-Account': '1', 'Content-Type': 'application/json'},
-          body: JSON.stringify({sdp}),
+          body: JSON.stringify(hostOnly ? {sdp, hostOnly:true} : {sdp}),
         });
         signal.throwIfAborted();
         if (!response.ok) throw checkCode(response.status);
@@ -206,36 +283,43 @@ export class ResourcePeer {
       });
       if (!isAnswer(answer) || / typ relay\b/.test(answer.sdp))
         return yield* Effect.fail(new ProtocolError({reason:'negotiation', message:offlineMessage}));
-      yield* fromPromise(() => pc.setRemoteDescription(answer));
+      return answer;
+    });
+    const activate = (answer: RTCSessionDescriptionInit) => Effect.gen(function*() {
+      if (owner.pc !== pc) return yield* Effect.fail(new ConnectionLost());
+      yield* fromPromise(() => pc.setRemoteDescription(answer)).pipe(
+        Effect.mapError(() => owner.pc === pc
+          ? new ProtocolError({reason:'negotiation', message:offlineMessage}) : new ConnectionLost()),
+      );
       if (owner.pc !== pc) return yield* Effect.fail(Error(offlineMessage));
-      owner.answered = true;
-      owner.listeners.forEach(fn => fn());
+      if (!owner.site) {
+        owner.answered = true;
+        owner.listeners.forEach(fn => fn());
+      }
       yield* channelReady(ready);
       if (owner.pc !== pc) return yield* Effect.fail(Error(offlineMessage));
+      route.observe();
       yield* attempt(() => ready.send('ok'));
       owner.controller = undefined;
-      owner.set('connected');
+      owner.lastUse = Date.now();
+      if (!owner.site) owner.set('connected');
       return pc;
     });
+    // A slow HTTPS round trip must not consume the host connectivity window.
+    const connect = hostOnly
+      ? Effect.flatMap(withDeadline(signalOffer, deadline), answer => withDeadline(activate(answer), 1_300))
+      : withDeadline(Effect.flatMap(signalOffer, activate), deadline);
     try {
-      return await run(withDeadline(negotiate, deadline), controller.signal);
+      return await run(connect, controller.signal);
     } catch (e) {
-      if (this.pc === pc) {
-        this.pc = undefined;
-        pc.onconnectionstatechange = null;
-        pc.close();
-      }
+      if (this.pc === pc) this.closeDirect();
       if (terminal(e) || e instanceof ServiceError || (e instanceof Error && e.name === 'Error')) throw e;
       throw Error(offlineMessage);
     } finally {
       // The appliance closes this channel after receiving 'ok'. Allow
       // the route hint in flight to reach the browser first.
       if (this.controller === controller) this.controller = undefined;
-      if (this.pc !== pc) {
-        ready.onmessage = null;
-        pc.onconnectionstatechange = null;
-        ready.close();
-      }
+      if (this.pc !== pc) ready.close();
     }
   }
   // A site link is selected only for a connection failure. Authorization,
@@ -251,19 +335,17 @@ export class ResourcePeer {
       // Leave the working site channel in place while ICE is negotiating.
       const pc=await this.establish();
       if (site!==this.site || this.pc!==pc || site.busy) {
-        if (this.pc===pc) this.pc=undefined;
-        pc.close();
-        if (site === this.site) this.overlay = false;
+        if (this.pc === pc) this.closeDirect();
         if (site.busy) throw Error(busyMessage);
         throw new ConnectionLost();
       }
       this.site=undefined;
       site.close();
-      this.listeners.forEach(fn=>fn());
+      if (this.state === 'connected') this.notify();
+      else this.set('connected');
       return pc;
     } catch(error) {
       if(site!==this.site || terminal(error) || (error instanceof Error&&error.message===busyMessage))throw error;
-      this.overlay=false;
       return site;
     } finally {
       if (this.probing === site) this.probing = undefined;
@@ -272,7 +354,7 @@ export class ResourcePeer {
 
   private fallback() {
     this.site ??= new SiteConnection();
-    this.pc = undefined;
+    this.closeDirect();
     this.controller = undefined;
     this.set('connecting');
     this.answered = true;
@@ -284,29 +366,44 @@ export class ResourcePeer {
     if (link === this.site) this.set('connected');
   }
 
+  // The gateway reclaims unused peers after three minutes. The workspace
+  // channel may close before the ICE event, or vice versa. Both paths must
+  // return to idle so the next request negotiates once, on demand.
+  private inactive() {
+    // Allow for the gateway's four-second sweep and whole-second timestamp.
+    return !this.activeFiles && Date.now() - this.lastUse >= 3 * 60_000 - 5_000;
+  }
+  private directLost(closed = false) {
+    const idle = this.inactive();
+    if (this.config?.fallback === 'wss' && !idle) this.fallback();
+    else {
+      this.closeDirect();
+      this.set(idle || closed ? 'idle' : 'failed');
+    }
+  }
+
   lost(link: Link) {
     if (link === this.site) {
       // An interrupted file does not take down a healthy workspace.
       if (!this.site?.open) this.set('failed');
       return;
     }
-    if (this.pc === link && this.config?.fallback === 'wss') {
-      this.fallback();
-      link.close();
-    }
+    if (this.pc === link && !this.probing && !this.pending) this.directLost();
   }
 
   connect(): Promise<Link> {
     if (this.disposed) return Promise.reject(new ConnectionLost());
+    // A stale fallback with no live or opening sockets is also safe to
+    // retire. A live workspace, file or operator lease keeps its transport.
+    if (this.site?.idle && !this.probing && this.config?.hostFirst === 'v1' && this.inactive()) {
+      this.site.close();
+      this.site = undefined;
+    }
+    this.lastUse = Date.now();
     if (this.site) return Promise.resolve(this.site);
     if (this.pending) return this.pending;
     if (this.pc?.connectionState === 'connected') return Promise.resolve(this.pc);
-    if (this.pc) {
-      const previous = this.pc;
-      this.pc = undefined;
-      previous.onconnectionstatechange = null;
-      previous.close();
-    }
+    if (this.pc) this.closeDirect();
     this.set('connecting');
     const generation = this.generation;
     const start = this.establish().catch((error) => {
@@ -326,7 +423,14 @@ export class ResourcePeer {
   }
   receive(path: string, write: (chunk: Uint8Array<ArrayBuffer>) => void, options: TransferOptions = {}) {
     const generation = this.generation;
-    const transfer = (link: Link) => this.transfer(link, path, write, options);
+    const transfer = (link: Link) => Effect.acquireUseRelease(
+      Effect.sync(() => { this.activeFiles++; }),
+      () => this.transfer(link, path, write, options),
+      () => Effect.sync(() => {
+        this.activeFiles--;
+        if (this.generation === generation) this.lastUse = Date.now();
+      }),
+    );
     const program = Effect.flatMap(fromPromise(() => this.connect()), link =>
       Effect.catch(transfer(link), error => {
         if (generation !== this.generation || !(error instanceof ConnectionLost)) return Effect.fail(error);
