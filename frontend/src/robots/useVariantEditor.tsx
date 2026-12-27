@@ -43,7 +43,7 @@ export function useVariantEditor(definition:Definition,models:DeviceModel[]=[],a
   if (selected) try { storage.device().setItem(selectionKey, id); } catch { /* Optional. */ }
  }, [storage, selectionKey, id, selected]);
  useEffect(() => {
-  if (listing.error) notify('PROTO 加载失败：' + listing.error, 'error');
+  if (listing.error) notify('PROTO 加载失败：' + listing.error.message, 'error');
  }, [listing.error, notify]);
 
  const edit = useDocument({

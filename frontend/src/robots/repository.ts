@@ -78,7 +78,7 @@ const variantSpec = S.Struct({
 }) satisfies S.Schema<RobotVariantSpec>;
 export const isVariantDraft = S.is(S.Struct({revision: id, spec: variantSpec}));
 const visual = S.Struct({
-  url: S.String, poster: S.String, triangles: S.Finite, up_axis: S.String, nodes: names,
+  url: S.String, poster: S.optional(S.String), triangles: S.Finite, up_axis: S.String, nodes: names,
 }) satisfies S.Schema<VisualModel>;
 const variant = S.Struct({id, revision: id, spec: variantSpec, prototype: S.String, visual: S.NullOr(visual)});
 const variantsResponse = contract<RobotVariant[]>(list(variant), '装配目录响应无效');
