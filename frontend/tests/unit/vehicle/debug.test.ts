@@ -124,3 +124,25 @@ test('an unresponsive handshake, invalid ready frame and refused first write eac
   }));
   expect(f.closed()).toBe(3);
 });
+
+test('an open WSS channel is not an SSH session until the Agent acknowledges login',async()=>{
+  const f=fixture();
+  await f.run(Effect.gen(function*(){
+    const session=yield* DebugSession;
+    yield* session.connect;
+    const first=f.socket();
+    first.onerror!.call(first,new Event('error'));
+    expect((yield* session.snapshot).status).toMatchObject({phase:'offline',error:expect.stringContaining('WSS')});
+    expect(f.sent).toEqual([]);
+    yield* session.connect;
+    const second=f.socket();
+    second.onopen!.call(second,new Event('open'));
+    expect((yield* session.snapshot).status.phase).toBe('connecting');
+    f.message({type:'connection',state:'denied'});
+    expect((yield* session.snapshot).status).toMatchObject({phase:'offline',error:expect.stringContaining('SSH 登录失败')});
+    expect(f.sent).toEqual(['login']);
+    yield* session.connect;
+    f.handshake();
+    expect((yield* session.snapshot).status.phase).toBe('connected');
+  }));
+});

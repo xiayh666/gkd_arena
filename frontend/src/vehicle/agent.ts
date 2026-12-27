@@ -5,6 +5,7 @@ import * as FiberHandle from 'effect/FiberHandle';
 import * as Schema from 'effect/Schema';
 import {attempt, poll} from '../core/tasks';
 import {busName,type Packet} from './can';
+import {channelFailure, channelTimeout} from './agentChannel';
 
 export type AgentInfo={version:string;arch:string;managed:boolean;signer?:string};
 export type AgentRelease={version:string;arch:string;size:number;sha256:string;signer:string;signature:string};
@@ -29,7 +30,6 @@ export type AgentEvent =
  | {type:'offline';reason?:string};
 type Listener=(e:AgentEvent)=>void;
 export const offline:Status={phase:'offline',buses:[],shortcuts:[]};
-const offlineHint='无法连接 NUC，请检查网络、Agent 地址、证书和浏览器的本地网络权限。';
 
 export interface AgentLink {
   snapshot(): Status;
@@ -107,7 +107,9 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   function attach(password: string) {
     const ws = socket = ports.open();
     ws.binaryType = 'arraybuffer';
-    const timeout = () => disconnect('NUC 未响应，连接已关闭。');
+    let opened=false;
+    const timeout = () => disconnect(state.phase==='connected'?'NUC 未响应，连接已关闭。':
+      opened?'WSS 通道已建立，SSH 登录未响应。请检查 NUC 上的 SSH 服务。':channelTimeout);
     pulse(Effect.delay(Effect.sync(() => { if (socket === ws) timeout(); }), 20_000));
     const heartbeat = Effect.sync(() => {
       if (socket !== ws) return;
@@ -116,13 +118,16 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
     ws.onopen = () => {
       if (socket !== ws) return;
       ws.onopen = null;
+      opened=true;
       try {
         ws.send(JSON.stringify({type:'login', user:ports.user, password}));
-      } catch { disconnect(offlineHint); }
+      } catch { disconnect('WSS 通道已关闭，未完成 SSH 登录。'); }
       finally { password = ''; }
     };
-    ws.onerror = () => { if (socket === ws) disconnect(offlineHint); };
-    ws.onclose = () => { if (socket === ws) disconnect('NUC 连接已断开。'); };
+    ws.onerror = ws.onclose = () => {
+      if (socket === ws) disconnect(state.phase==='connected'?'NUC 连接已断开。':
+        opened?'WSS 通道已断开，未完成 SSH 登录。':channelFailure);
+    };
     ws.onmessage = ({data}) => {
       if (socket !== ws) return;
       last = clock.currentTimeMillisUnsafe();
@@ -158,9 +163,9 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
     update({...offline, phase:'connecting'});
     if (closed || generation !== owner) return;
     const start = Effect.flatMap(ports.authorize, input =>
-      attempt(() => { if (!closed && generation === owner) attach(input); }));
+      Effect.mapError(attempt(() => { if (!closed && generation === owner) attach(input); }),()=>Error(channelFailure)));
     const fiber = opening(Effect.catch(start, error => Effect.sync(() => {
-      if (generation === owner) disconnect(error.name === 'Error' ? error.message : offlineHint);
+      if (generation === owner) disconnect(error.name === 'Error' ? error.message : channelFailure);
     })));
     if (closed || generation !== owner) yield* Fiber.interrupt(fiber);
     else yield* Fiber.await(fiber);

@@ -78,6 +78,14 @@ export interface VisualModel {
   up_axis: string;
   nodes: string[];
 }
+export interface MotorDrive {
+  control_mode: 'mit' | 'position_velocity' | 'velocity' | 'position_force';
+  servo?: {
+    velocity_kp?:number; velocity_ki?:number;
+    position_kp?:number; position_ki?:number;
+    acceleration_rad_s2?:number; deceleration_rad_s2?:number;
+  };
+}
 export interface Definition {
   operator_profile?: "chassis_gimbal" | "dual_arm";
   electromagnets?:{name:string;bus:string;command_id:number;bit:number}[];
@@ -97,6 +105,7 @@ export interface Definition {
     bus: string;
     id: number;
     joint: string;
+    drive?: MotorDrive;
     feedback?: {master_id?:number;position_range_rad?:number;velocity_range_rad_s?:number};
   }[];
   imus: { name: string; serial_port: string }[];

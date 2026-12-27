@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { offlineMessage, ResourcePeer } from '@/downloads/peer';
+import { connectionLabel } from '@/downloads/connection';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
@@ -143,13 +144,23 @@ test('startup advances when signaling and the ready channel actually complete', 
   expect(stages).toEqual([3, 4, 5]);
   expect(ready.send).toHaveBeenCalledWith('ok');
   expect(client.viaTailscale()).toBe(false);
+  const label = () => connectionLabel(client.viaSite(), client.viaTailscale());
+  expect(label()).toBe('已直连一体机 · WebRTC');
+  ready.onmessage?.({ data: 'wg0' });
+  expect(label()).toBe('已直连一体机 · WebRTC');
   ready.onmessage?.({ data: 'tailscale' });
   expect(client.viaTailscale()).toBe(true);
+  expect(label()).toBe('已连接一体机 · Tailscale');
   client.close();
   ready.onmessage?.({ data: 'tailscale' });
   expect(client.viaTailscale()).toBe(false);
   expect(client.openingStep()).toBe(3);
   off();
+});
+
+test('a working site channel stays visible while a new direct path is probed', () => {
+  expect(connectionLabel(true, false)).toBe('已通过网站转发');
+  expect(connectionLabel(true, true)).toBe('已通过网站转发');
 });
 
 test.each([

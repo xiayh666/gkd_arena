@@ -6,6 +6,7 @@ import {PropertyRows,PropertyRow} from '../ui/PropertyRows';
 import type {Nuc} from './registry';
 import {useDevices} from './useDevices';
 import NucDialog from './NucDialog';
+import ChannelCheck from './ChannelCheck';
 import {AgentUpdate} from './AgentUpdatePanel';
 
 // The binding follows the robot definition and version, independent of the
@@ -42,11 +43,11 @@ export function useRobotNuc(robot:string,active=true){
       onSaved={d=>{choose(d.id);edit(undefined);}}/>}
     {current?<PropertySection title="连接信息">
       <PropertyRows>
-        {Object.entries({'IP 或主机名':current.host,'Agent 端口':current.port,'SSH 用户名':current.user}).map(([label,value])=>
-          <PropertyRow key={label} label={label}>
-            <Typography variant="body2" sx={{py:.5,fontSize:13,lineHeight:1.6,overflowWrap:'anywhere'}}>{value}</Typography>
-          </PropertyRow>)}
+        <PropertyRow label="SSH 用户名">
+          <Typography variant="body2" sx={{py:.5,fontSize:13,lineHeight:1.6,overflowWrap:'anywhere'}}>{current.user}</Typography>
+        </PropertyRow>
       </PropertyRows>
+      <ChannelCheck key={current.revision} address={current}/>
     </PropertySection>:!loading&&!error&&!selected&&<Typography variant="body2" color="text.secondary">
       {devices.length?'选择已有设备，或点「＋」添加新的 NUC。':'点「＋」添加 NUC，添加后会自动绑定到当前机器人版本。'}
     </Typography>}

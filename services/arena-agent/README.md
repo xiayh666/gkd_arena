@@ -1,39 +1,79 @@
 # Arena Agent
 
-此程序只安装在需要 SSH 调试的 NUC 上。浏览器仿真无需安装 Agent。调试工具见 doc/vehicle-debug/README.md。
+只在需要 SSH 调试的车载 NUC 上安装 Arena Agent。调试电脑打开 Arena 网页即可。电脑和 NUC 在同一局域网且可以互访时，优先使用下方的 TLS 直连，无需 Tailscale。只跑浏览器仿真可以跳过本文。
 
-## 在 NUC 上安装
+## 局域网直连
 
-适用于 Linux、systemd、Python 3、OpenSSH Server。SSH 服务须允许目标普通用户使用密码登录本机回环地址。监测 CAN 还需安装 `can-utils`，并提前准备好需要读取的接口。安装器不会更改 SSH 配置、设置 CAN 波特率或启动电控。
+### 准备地址和证书
+
+NUC 需安装 Linux、支持 `LoadCredential=` 的 systemd、Python 3 和 OpenSSH Server。SSH 服务须允许目标普通用户使用密码登录本机回环地址。监测 CAN 还需安装 `can-utils`，并提前准备好需要读取的接口。安装器不会更改 SSH 配置、设置 CAN 波特率或启动电控。
+
+先确定调试电脑将使用的 NUC 地址。在 NUC 上准备包含所需中间证书的 PEM 证书链和对应私钥。浏览器必须信任签发机构，且证书的使用者备用名称（SAN）要覆盖所填地址。使用内部 CA 时，请通过管理员认可的渠道让调试电脑的浏览器信任该 CA。私钥只保留在 NUC 上，由 systemd 通过服务凭据加载，不要放入工程目录。
+
+| 在设备库填写的地址示例 | 证书所需的 SAN | 浏览器检查地址 |
+| --- | --- | --- |
+| `192.168.1.20` | `IP:192.168.1.20` | `https://192.168.1.20:17904/health` |
+| `fd10::2` | `IP:fd10::2` | `https://[fd10::2]:17904/health` |
+| `robot.lan` | `DNS:robot.lan` | `https://robot.lan:17904/health` |
+
+选择其中一种地址即可。使用主机名时，调试电脑要能将它解析到 NUC。证书只有 DNS 名称时，设备库也要填这个名称，直接填解析出的 IP 会导致证书校验失败。
+
+### 在 NUC 上安装
 
 在「设备 → NUC」的「Agent 安装包」中按 `uname -m` 选择压缩包。x86_64 使用 amd64，aarch64 使用 arm64。网页保存前自动校验压缩包。另行传到 NUC 后，可用 `sha256sum` 与网页给出的摘要核对。下例假设用户名为 robot。
+
+`--tls` 安装完成时服务会立即启动，默认监听所有本机地址的 TCP 17904。**安装前先用防火墙将该端口限制到可信调试电脑或网段**，同时考虑 IPv4 和 IPv6。无需向调试电脑开放 SSH 端口。
 
 ```sh
 sha256sum arena-agent-linux-amd64.tar.gz
 tar -xzf arena-agent-linux-amd64.tar.gz
 cd arena-agent-linux-amd64
+sudo ./install.sh --user robot --tls /etc/arena-tls/cert.pem /etc/arena-tls/key.pem --check
+sudo ./install.sh --user robot --tls /etc/arena-tls/cert.pem /etc/arena-tls/key.pem
+```
+
+先执行带 `--check` 的命令，检查安装参数、配置、SSH 主机公钥格式和 TLS 证书与私钥是否匹配。通过后再执行最后一行。预检不会安装服务、绑定端口或连接 SSH。证书有效期、浏览器信任和 SAN 匹配情况还需在调试电脑上确认。
+
+如需调整下列选项，请在预检和安装时使用相同参数。
+
+- 默认允许的**网页来源**只有 `https://arena.xiayh.com.cn`。Agent 在 WSS 握手时精确核对浏览器的 `Origin`，值为打开 Arena 的网页来源，包含协议、主机和非默认端口，省略路径和末尾斜杠。`--origin` 会替换默认列表，可重复指定。开发时如需同时保留正式站和本机网页，可追加 `--origin https://arena.xiayh.com.cn --origin http://127.0.0.1:15173`。仅回环开发地址允许 HTTP。
+- Agent 只连接 NUC 本机的 SSH 服务，默认地址为 `127.0.0.1:22`。登录时，Agent 核对服务端提供的**主机公钥**与 `/etc/ssh/ssh_host_ed25519_key.pub` 是否一致。如 sshd 使用其他端口或主机密钥，用 `--ssh-port` 和 `--host-public-key` 指定对应端口和单个 SSH 服务端公钥文件。不要提供用户登录公钥或私钥。
+- 默认允许监测的**总线**为 `can0,can1,can2`，可用 `--buses can0,can1` 缩小范围，或用 `--buses ''` 关闭 CAN 采集。
+
+### 只监听一个局域网地址
+
+若 NUC 有多块网卡且有稳定的局域网 IP，可在安装后编辑 `/etc/arena-agent/config.json`。将 `"listen": ":17904"` 改为以下一项，替换成 NUC 网卡实际持有的地址。保留 `"behindTLS": false` 和安装器写入的证书凭据路径。
+
+- IPv4 用 `"listen": "192.168.1.20:17904"`。
+- IPv6 用 `"listen": "[fd10::2]:17904"`。监听地址带端口，方括号不能省略。
+
+保存配置后重启服务并检查状态。仅绑定一个地址仍需用防火墙限制可访问的来源。若该地址被重新分配，需更新监听地址。使用 IP 直连时，还需同步调整证书和设备库记录。
+
+```sh
+sudo systemctl restart arena-agent.service
+systemctl status arena-agent.service
+```
+
+## 可选接入方式 · Tailscale Serve
+
+如果两端已经使用 Tailscale，可选择这种方式。先确认调试电脑和 NUC 在 Tailscale 网络中互通并启用 Tailscale HTTPS。解压安装包后，首次安装时用下面两行替换上面的两条 `--tls` 命令。两种方式只选一种。
+
+```sh
 sudo ./install.sh --user robot --tailscale --check
 sudo ./install.sh --user robot --tailscale
 ```
 
-使用 Tailscale 时，请先让访问网页的电脑和 NUC 加入可互通的网络，并启用 Tailscale HTTPS。Agent 只在 `127.0.0.1:17905` 监听，安装器通过 [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) 发布 HTTPS 端口 17904。网页中使用输出的完整 DNS 名称。
-
-直接从局域网访问时，使用浏览器已信任、域名或 IP 与所填地址匹配的证书。此方式监听本机所有地址的 17904 端口，请仅向受信任的调试网开放。安装器使用 systemd 凭据加载证书和私钥。不要把私钥放入工程目录。
-
-```sh
-sudo ./install.sh --user robot --tls /etc/arena-tls/cert.pem /etc/arena-tls/key.pem --buses can0,can1,can2
-```
-
-默认仅允许 `https://arena.xiayh.com.cn`。开发时在安装命令后追加 `--origin https://arena.xiayh.com.cn --origin http://127.0.0.1:15173`。自定义来源会替换默认列表。可用 `--ssh-port` 修改本机 SSH 端口，用 `--host-public-key` 指定 SSH 服务端公钥。指定 `--buses ''` 关闭采集。
+此时 Agent 仅在 NUC 的 `127.0.0.1:17905` 监听，由 [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) 提供 HTTPS 端口 17904。保留回环监听，设备库填写 Serve 输出的完整 DNS 名称和端口 17904。
 
 ## 连接和使用
 
-1. 在「设备 → NUC」添加设备，输入 NUC 地址、Agent 端口 17904、SSH 用户名和密码。浏览器提示访问本地网络时，请核对网页来源后允许。
-2. 在「机器人」打开目标机器人，进入「组件」，在模块树中选择「车载 NUC」。选择已添加的设备，或直接新增。绑定以机器人定义和版本为准，各项目可复用。
-3. 在项目「调试 → 车载 NUC」打开 SSH 终端或快捷指令。选择目标并点「连接 SSH」，登录后按需打开终端。电机监测和 CAN 监视选择 NUC 数据来源后可共享连接。右键标签关闭。
-4. 浏览器在当前站点和账号的 IndexedDB 中明文保存 SSH 密码。请只在可信个人电脑使用。退出 Arena 账号不会移除设备记录，在设备库删除设备或清除站点数据可移除密码。
+1. 在调试电脑的浏览器访问对应的 HTTPS 检查地址。页面应显示 `Arena Agent v1`。如遇证书警告，请先检查证书链、有效期和 SAN，切勿跳过警告。此步骤只验证 HTTPS 可达，网页来源、SSH 和 CAN 需分别检查。
+2. 在「设备 → NUC」添加设备，填写 IP 或主机名和 Agent 端口 17904，点「检查连接」。这一步只检查 WSS 通道，不发送 SSH 用户名或密码。若浏览器提示访问本地网络，核对网页来源后允许。若 HTTPS 可达但 WSS 失败，检查 Arena 站点的本地网络权限，并核对当前网页来源与 Agent 的 `origins`。
+3. 确认连接目标后，填写 SSH 普通用户名和密码并保存。浏览器在当前站点和账号的 IndexedDB 中**明文保存 SSH 密码**。请只在可信个人电脑使用。退出 Arena 账号不会移除设备记录，在设备库删除设备或清除站点数据可移除密码。
+4. 在「机器人」打开目标机器人，进入「组件」，在模块树中选择「车载 NUC」。选择已添加的设备，或直接新增。绑定以机器人定义和版本为准，各项目可复用。
+5. 在项目「调试 → 车载 NUC」打开 SSH 终端或快捷指令。选择目标并点「连接 SSH」。若 WSS 正常但登录失败，检查允许的普通用户、回环 SSH 服务、主机公钥和登录凭据。登录后可按需打开终端。电机监测和 CAN 监视选择 NUC 数据来源后可共享连接。右键标签关闭。
 
-浏览器通过 WSS 直接连接 NUC。Agent 只连接该 NUC 的回环 SSH 服务，并核对配置的主机公钥。登录信息不会发往 Arena 工作空间或一体机。交互终端拥有该 SSH 账户本身的命令权限。监测工具仅通过登录后的 `candump -L` 读取帧。快捷指令只接受 `/etc/arena-agent/config.json` 中定义的 ID，默认提供系统负载、磁盘、内存和 CAN 接口查询。
+浏览器通过 WSS 直接连接 NUC，登录信息不会发往 Arena 工作空间或一体机。交互终端拥有该 SSH 账户本身的命令权限。监测工具仅通过登录后的 `candump -L` 读取帧。快捷指令只接受 `/etc/arena-agent/config.json` 中定义的 ID，默认提供系统负载、磁盘、内存和 CAN 接口查询。调试工具见 doc/vehicle-debug/README.md。
 
 ## 从网页更新
 

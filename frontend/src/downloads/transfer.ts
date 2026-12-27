@@ -8,7 +8,7 @@ import {browserDownload} from '../core/browserDownload';
 import {Notices} from '../core/notices';
 import {fromPromise} from '../core/tasks';
 import {PosterService} from './covers';
-import {ResourceLink} from './connection';
+import {connectionLabel, ResourceLink} from './connection';
 
 export type SaveRequest = {
   name: string;
@@ -36,7 +36,7 @@ export const reconnect = Effect.fn('Downloads.reconnect')(function*(site: boolea
   yield* (site ? link.retryDirect : link.connect);
   if (link.viaSite()) yield* link.json('/previews', {limit:2 * 1024 * 1024});
   yield* posters.refresh;
-  return link.viaSite() ? '已通过网站连接' : link.viaTailscale() ? '已连接一体机 · Tailscale' : '已直连一体机';
+  return connectionLabel(link.viaSite(), link.viaTailscale());
 });
 
 export const saveResource = Effect.fn('Downloads.saveResource')(function*(

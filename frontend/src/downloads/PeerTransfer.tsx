@@ -3,7 +3,7 @@ import * as Effect from 'effect/Effect';
 import {reconnect, ResourceSaves, savesLayer, type SaveRequest} from './transfer';
 import {useService} from '../ui/useService';
 import {useServices} from '../ui/Application';
-import {ResourceLink} from './connection';
+import {connectionLabel, ResourceLink} from './connection';
 import {
   createContext,
   useCallback,
@@ -39,7 +39,7 @@ export function PeerStatus() {
   const text = {
     idle: '连接一体机',
     connecting: site ? '正在通过网站连接一体机' : '正在直连一体机',
-    connected: site ? '已通过网站连接 · 点击重试直连' : tailscale ? '已连接一体机 · Tailscale' : '已直连一体机',
+    connected: connectionLabel(site, tailscale) + (site ? ' · 点击重试直连' : ''),
     failed: '连接中断，点击重试',
   }[state];
   const Icon = state === 'connected' ? Cable : state === 'failed' ? Unplug : PlugZap;

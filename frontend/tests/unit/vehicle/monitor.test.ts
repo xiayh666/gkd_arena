@@ -3,6 +3,8 @@ import {afterEach, expect, test, vi} from 'vitest';
 import {lifetime} from '@/core/lifetime';
 import type {AgentEvent} from '@/vehicle/agent';
 import {frameKey} from '@/vehicle/can';
+import {bindings} from '@/vehicle/feedback';
+import type {Definition,DeviceModel} from '@/api';
 import {openMonitor, type MonitorPort} from '@/vehicle/monitor';
 import type {CaptureLink} from '@/vehicle/simulation';
 
@@ -99,6 +101,8 @@ test('a synchronous capture failure ends playback just like an asynchronous fail
   m.port.connect(['can0']);
   expect(m.view()).toMatchObject({state:'stopped', playing:false, cursor:0, error:expect.stringContaining('仿真已中断')});
   expect(m.view().record).toBeUndefined();
+  expect(m.view().snapshot.total).toBe(0);
+  expect(m.port.series(frameKey(frame))).toEqual([]);
   m.port.togglePlay();
   expect(m.view().playing).toBe(false);
 });
@@ -137,6 +141,36 @@ test('export uses the injected destination and releases an unfinished export on 
     expect(yield* Effect.promise(() => blob.text())).toBe('(0.000000) can0 001#AB\n');
     events.dispatchEvent(new Event('pagehide'));
     expect(cancelled).toHaveBeenCalledOnce();
+  })));
+  expect(link.send).not.toHaveBeenCalled();
+});
+
+test('seeking a log rebuilds motor history without carrying future commands or replies backwards',async()=>{
+  const model={name:'DM_J4310',protocol:'float_velocity',parameters:{
+    command_base:512,position_range_rad:12.5,velocity_range_rad_s:30,torque_range_nm:10,
+  }} as unknown as DeviceModel;
+  const mapping=bindings({motors:[{name:'arm',joint:'elbow',model:model.name,id:3,bus:'can0',feedback:{master_id:21}}]} as Definition,[model]);
+  const link: CaptureLink={listen:()=>()=>{},send:vi.fn()};
+  const log=[
+    '(0.000000) can0 015#1380008008001919',
+    '(0.001000) can0 203#0000003F',
+    '(0.002000) can0 7FF#0300330A',
+    '(0.003000) can0 015#0300330A03000000',
+  ].join('\n');
+  await Effect.runPromise(Effect.scoped(Effect.gen(function*(){
+    const monitor=yield* openMonitor(link,new EventTarget(),(_,name)=>Effect.succeed(name),mapping);
+    yield* monitor.openLog({name:'arm.log',size:log.length,text:async()=>log});
+    const last=(yield* monitor.snapshot).snapshot.motors.get(mapping[0]);
+    expect(last).toMatchObject({feedback:{seen:0},command:{seen:1,mode:'velocity'},modeReply:{seen:3,mode:'velocity'}});
+    yield* monitor.scrub(0);
+    const first=(yield* monitor.snapshot).snapshot.motors.get(mapping[0]);
+    expect(first?.feedback).toEqual(last?.feedback);
+    expect(first?.command).toBeUndefined();
+    expect(first?.modeReply).toBeUndefined();
+    yield* monitor.scrub(3);
+    expect((yield* monitor.snapshot).snapshot.motors.get(mapping[0])).toEqual(last);
+    yield* monitor.clear;
+    expect((yield* monitor.snapshot).snapshot.motors.size).toBe(0);
   })));
   expect(link.send).not.toHaveBeenCalled();
 });

@@ -1,5 +1,7 @@
 # Arena 公开源码
 
+2026-12-27 「示教执行」改名 PR #4 已合入 b111f92，Actions 52083387034 发布成功。GitHub Wiki 首页及 11 篇教程、14 张图片已逐页核对。局域网调试分支新增单地址 WSS 检查、SSH 分阶段提示和达妙被动监测。设备登记见 services/arena-agent/README.md 与 doc/vehicle-debug/README.md。资源直连默认保留物理网卡，可用 ARENA_PEER_INTERFACES 追加指定网卡。多网卡时等待完整候选，单次应答最多收集 4 秒。本机完成 TypeScript 检查和托管构建，单元与集成测试由 Actions 执行。未连接车辆，未改动 NUC 程序或电控，未验收实车网络、反馈与实际出力。
+
 2026-12-27 顶栏、「视图」和面板统一使用「示教执行」。旧布局按原面板 ID 恢复，新标题不会改变停靠位置、选中项或列宽。「末端目标」「关节微调」和「执行目标」保留原义，控制协议和仿真程序未改。使用说明见 doc/engine-control/使用指南.md 和 [Heavy 示教教程](https://github.com/xiayh666/gkd_arena/wiki/Heavy-teaching)。
 
 2026-12-27 设置改版 PR #3 已合入 b24ca2d，Actions 52082062263 发布成功，源站和公网版本一致。资源中心已移入设置，旧 /resources 链接保留参数和锚点。设置分为浏览器存储、资源中心、仿真控制台，搜索和直达链接按账号权限控制。场景按需下载仍在当前位置办理。操作说明见 doc/frontend/settings.md 和 [GitHub Wiki](https://github.com/xiayh666/gkd_arena/wiki)。本机 Firefox 预览检查了 320、389、960、1440 像素布局和旧地址跳转。自动套件由 Actions 执行。

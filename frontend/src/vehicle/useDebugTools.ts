@@ -32,7 +32,10 @@ export function useDebugTools(project:string,catalog:Catalog|null,layout:Model,i
   const {state:{status,link,shortcut}, dispatch}=useService(layer,changes,idleDebug);
   const connected=status.phase==='connected';
   const stop=useCallback(()=>dispatch(stopShortcut),[dispatch]);
-  const mapping=useMemo(()=>bindings(robot,catalog?.device_models??[]),[robot,catalog]);
+  // A stopped scene projects a fresh definition around the same assembly on
+  // every render. Only changes to decoding inputs should retire its replay.
+  const mapping=useMemo(()=>bindings(robot,catalog?.device_models??[]),
+    [robot?.definition_id,robot?.version,robot?.motors,robot?.visual?.part_names,catalog?.device_models]);
   const agent=fromNUC&&sourceMatches?link:undefined;
   const read=simulation?response:undefined;
   const capture=useMemo(()=>agent?Effect.succeed(agent):simulationSource(source?.instance&&source.generation?
