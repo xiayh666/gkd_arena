@@ -1,6 +1,6 @@
 import {useState,type ReactNode} from 'react';
 import {Box,Button,Checkbox,Divider,FormControlLabel,MenuItem,Stack,TextField,Typography} from '@mui/material';
-import {Cable,Download,FileInput,FileKey2,FileUp,ShieldCheck} from 'lucide-react';
+import {Cable,Download,FileInput,FileKey2,FileUp,Link2,ShieldCheck} from 'lucide-react';
 import type {AgentAddress} from '../registry';
 import {Fingerprint,Help,row,Section} from './AccessParts';
 import type {AccessProfile} from './profile';
@@ -11,7 +11,7 @@ export type ConnectionOptions={
   check?:(address:AgentAddress)=>ReactNode;
 };
 
-function TrustInstructions({flow}:{flow:Enrollment}){
+export function TrustInstructions({flow}:{flow:Enrollment}){
   const [browser,choose]=useState(/Firefox\//.test(navigator.userAgent)?'firefox':'chromium');
   return <Section icon={ShieldCheck} title="在这台电脑信任证书">
     <Stack {...row}>
@@ -31,12 +31,12 @@ function TrustInstructions({flow}:{flow:Enrollment}){
   </Section>;
 }
 
-function OpenFile({flow}:{flow:Enrollment}){
+export function OpenFile({flow,onFile=flow.file}:{flow:Enrollment;onFile?:(file:File)=>void}){
   return <Button component="label" role="button" size="small" variant={flow.selection?'text':'contained'}
     disabled={flow.busy} startIcon={<FileUp size={16}/>}>
     {flow.selection?'更换文件':'选择接入文件'}
     <input hidden type="file" aria-label="接入文件" accept=".arena-nuc.json,.json,application/json" disabled={flow.busy}
-      onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)flow.file(file);}}/>
+      onChange={e=>{const file=e.currentTarget.files?.[0];e.currentTarget.value='';if(file)onFile(file);}}/>
   </Button>;
 }
 
@@ -82,6 +82,8 @@ export function ConnectPane({saved,check,flow}:{flow:Enrollment}&ConnectionOptio
       {check?check(access.profile):<Help>信任后，请到正式站的「设备 → NUC」填写上面的地址并检查连接。离线页不会访问局域网。</Help>}
     </Box>}
     <Box sx={{display:'flex',alignItems:'center',gap:1,flexWrap:'wrap'}}>
+      {window.location.protocol!=='file:'&&<Button size="small" startIcon={<Link2 size={15}/>}
+        disabled={!confirmed||busy} onClick={flow.share}>复制接入链接</Button>}
       <Button size="small" sx={{px:0}} startIcon={<Download size={15}/>} disabled={!confirmed||busy}
         onClick={()=>flow.download('profile')}>导出接入文件</Button>
       <Typography variant="caption" color="text.secondary">仅含地址和公开证书，调试电脑 IP 需单独放行。</Typography>

@@ -6,14 +6,14 @@ import {browserChannel} from './browserAgent';
 import {channelFailure} from './agentChannel';
 import {agentEndpoint,type AgentAddress} from './registry';
 
-export default function ChannelCheck({address,disabled}:{address:AgentAddress;disabled?:boolean}){
+export default function ChannelCheck({address,disabled,checked}:{address:AgentAddress;disabled?:boolean;checked?:boolean}){
   const endpoint=agentEndpoint(address);
-  return <Check key={endpoint} endpoint={endpoint} address={address} disabled={disabled}/>;
+  return <Check key={endpoint} endpoint={endpoint} address={address} disabled={disabled} checked={checked}/>;
 }
 
-function Check({endpoint,address,disabled}:{endpoint:string;address:AgentAddress;disabled?:boolean}){
+function Check({endpoint,address,disabled,checked}:{endpoint:string;address:AgentAddress;disabled?:boolean;checked?:boolean}){
   const {busy,submit,cancel}=useCommand();
-  const [result,setResult]=useState<{error?:string}>();
+  const [result,setResult]=useState<{error?:string}|undefined>(checked?{}:undefined);
   useEffect(()=>{
     window.addEventListener('pagehide',cancel);
     return ()=>window.removeEventListener('pagehide',cancel);

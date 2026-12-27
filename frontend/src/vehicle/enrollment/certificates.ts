@@ -49,6 +49,14 @@ function constraints(ip:string){
   return new Extension(id_ce_nameConstraints,true,AsnConvert.serialize(value));
 }
 
+// One profile for the Web Crypto signer and the one-step NUC installer.
+// OpenSSL accepts a DER extension even with an empty DNS exclusion.
+export function constraintsHex(host:string){
+  const ip=lanIP(host);
+  requireValid(ip,'请填写 NUC 的局域网 IP。');
+  return Array.from(new Uint8Array(constraints(ip).value),v=>v.toString(16).padStart(2,'0')).join(':');
+}
+
 const san=(ip:string)=>new SubjectAlternativeNameExtension([{type:'ip',value:ip}],true);
 async function extensions(ip:string,ca:boolean,key:PublicKeyType,issuer:PublicKeyType){
   return [

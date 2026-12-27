@@ -174,4 +174,5 @@ gkd-heavyctrl
 /frontend/src/downloads/thumbnails/
 /frontend/src/downloads/device-previews/
 /frontend/src/simulation/generated/
+/frontend/src/vehicle/enrollment/generated/
 /deploy/site/delivery/

@@ -32,6 +32,9 @@ function hostName(host:string):string|undefined {
 export function validHost(host:string) {
   return !!hostName(host);
 }
+export function validOperator(user:string){
+  return /^[a-zA-Z_][a-zA-Z0-9_.-]{0,62}$/.test(user)&&user!=='root';
+}
 const validPort=(port:number)=>Number.isInteger(port)&&port>=1&&port<=65535;
 
 /** A plain host uses the selected Agent port. A pasted secure URL with no
@@ -56,7 +59,7 @@ export function validateDevice(d:Nuc){
   if(!d.name.trim()||d.name.length>64)return '请填写设备名称';
   if(!validHost(d.host))return '请输入 IP 或主机名，不含协议、路径和端口';
   if(!validPort(d.port))return 'Agent 端口范围为 1 到 65535';
-  if(!/^[a-zA-Z_][a-zA-Z0-9_.-]{0,62}$/.test(d.user)||d.user==='root')return '请填写 Agent 允许的普通 SSH 用户名';
+  if(!validOperator(d.user))return '请填写 Agent 允许的普通 SSH 用户名';
   return '';
 }
 export function agentURL(device:Nuc){

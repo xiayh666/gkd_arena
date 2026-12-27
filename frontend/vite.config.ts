@@ -40,11 +40,13 @@ export default defineConfig(({ mode }) => {
         name: 'arena-site-entry',
         enforce: 'pre',
         resolveId(id, importer) {
+          if (id === './local-agents') return '\0arena:no-local-agent';
           if (id === './worker-files' && importer?.endsWith('/simulation/engine.ts'))
             return this.resolve('./site-files', importer);
           return id === './local-thumbnails' ? '\0arena:no-static-covers' : null;
         },
         load(id) {
+          if (id === '\0arena:no-local-agent') return 'export const previewAgent = () => undefined';
           return id === '\0arena:no-static-covers' ? 'export const localThumbnails = {}, localDevicePreviews = {}' : null;
         },
         transformIndexHtml: {

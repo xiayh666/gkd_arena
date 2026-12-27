@@ -282,6 +282,8 @@ def install(args):
     installer = Path.cwd()/'install.py'
     regular(installer)
     command = [sys.executable, '-I', installer, '--user', args.user, '--tls', TLS/'cert.pem', TLS/'key.pem']
+    for origin in getattr(args, 'origins', ()):
+        command.extend(['--origin', origin])
     run(*command, '--check')
     write_file(DROP/'lan.conf', lan_config([args.client]), 0o644)
     # install.py creates the config directory for the unprivileged service.
@@ -349,29 +351,41 @@ def arguments():
     return parser.parse_args()
 
 
-def main():
-    args = arguments()
+@contextmanager
+def maintenance():
     require(os.geteuid() == 0, '请在 NUC 上通过 sudo 运行')
     os.umask(0o077)
     secure_directory(TLS, 0o700)
     fd = os.open(TLS, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def installed_profile(record=None):
+    data = profile(record or TLS/'public.json')
+    expected = ssl.PEM_cert_to_DER_cert(data['certificate'].strip())
+    require(expected == ssl.PEM_cert_to_DER_cert(read_small(TLS/'cert.pem').decode('ascii').strip()),
+            '服务证书已更改，请向签发人索取新版接入文件')
+    return data
+
+
+def main():
+    args = arguments()
+    with maintenance():
         if args.action == 'request':
             sys.stdout.buffer.write(request(args.host))
         elif args.action in ('allow', 'revoke'):
             change_client(args.action, args.client)
             print('允许的来源 IP', 'localhost', *clients())
         elif args.action == 'export':
-            data = profile(TLS/'public.json')
-            require(data['certificate'].strip() == read_small(TLS/'cert.pem').decode().strip(),
-                    '服务证书已更改，请向签发人索取新版接入文件')
+            data = installed_profile()
             print('根证书 SHA-256', display_digest(data), file=sys.stderr)
             print(json.dumps(data, indent=2))
         else:
             activate(args)
-    finally:
-        os.close(fd)
 
 
 if __name__ == '__main__':

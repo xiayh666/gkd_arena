@@ -4,15 +4,19 @@ import {ShieldCheck} from 'lucide-react';
 import {useServices} from '../ui/Application';
 import {defaultAgentPort,parseAgentAddress,sameAuthority,type Nuc} from './registry';
 import AccessDialog from './enrollment/AccessDialog';
+import type {Prefill} from './enrollment/QuickConnect';
 import {AgentInstaller} from './AgentUpdatePanel';
 import ChannelCheck from './ChannelCheck';
 import type {Devices} from './useDevices';
 
-type Props={registry:Devices;device?:Nuc;onClose:()=>void;onSaved:(d:Nuc)=>void};
-export default function NucDialog({registry,device,onClose,onSaved}:Props){
+type Props={registry:Devices;device?:Nuc;prefill?:Prefill;onClose:()=>void;onSaved:(d:Nuc)=>void};
+export default function NucDialog({registry,device,prefill,onClose,onSaved}:Props){
   const app=useServices();
   const [access,showAccess]=useState(false);
-  const [entry,setEntry]=useState<Nuc>(()=>device??{id:crypto.randomUUID(),name:'',host:'',port:defaultAgentPort,user:'',revision:''});
+  const [entry,setEntry]=useState<Nuc>(()=>{
+    const initial=device??{id:crypto.randomUUID(),name:prefill?'NUC '+prefill.host:'',host:'',port:defaultAgentPort,user:'',revision:''};
+    return prefill?{...initial,host:prefill.host,port:prefill.port,...(prefill.access?{access:prefill.access}:{})}:initial;
+  });
   const [password,update]=useState('');
   const busy=!!registry.writing;
   const [error,fail]=useState('');
@@ -46,7 +50,7 @@ export default function NucDialog({registry,device,onClose,onSaved}:Props){
           <Button size="small" type="button" disabled={busy} startIcon={<ShieldCheck size={16}/>}
             sx={{borderRadius:'8px',px:1}} onClick={()=>showAccess(true)}>证书与接入</Button>
         </Stack>
-        <TextField size="small" label="设备名称" autoFocus required value={entry.name} placeholder="车载 NUC" sx={{gridColumn:'1/-1'}} onChange={e=>patch({name:e.target.value})} slotProps={{htmlInput:{maxLength:64}}}/>
+        <TextField size="small" label="设备名称" autoFocus={!prefill} required value={entry.name} placeholder="车载 NUC" sx={{gridColumn:'1/-1'}} onChange={e=>patch({name:e.target.value})} slotProps={{htmlInput:{maxLength:64}}}/>
         <TextField size="small" label="IP 或主机名" required value={entry.host} placeholder="192.168.1.20 或 robot.local"
           onChange={e=>patch({host:e.target.value})} onBlur={()=>{if(address&&entry.host!==address.host)patch(address);}}
           slotProps={{htmlInput:{maxLength:300,autoCapitalize:'none',spellCheck:false,onPaste:(e:ClipboardEvent<HTMLInputElement>)=>{
@@ -71,14 +75,14 @@ export default function NucDialog({registry,device,onClose,onSaved}:Props){
           {address?.port===22&&<Typography variant="caption" color="warning.main">
             22 通常用于 SSH。请核对 Agent 的 HTTPS 端口，默认 {defaultAgentPort}。
           </Typography>}
-          {address?(!access&&<ChannelCheck address={address} disabled={busy}/>):entry.host&&<Typography variant="caption" color="error">
+          {address?(!access&&<ChannelCheck address={address} disabled={busy} checked={prefill?.checked&&address.host===prefill.host&&address.port===prefill.port}/>):entry.host&&<Typography variant="caption" color="error">
             请核对地址和端口。带端口的 IPv6 请用方括号，例如 [fd10::2]:17904。
           </Typography>}
         </Box>
         <Divider sx={{gridColumn:'1/-1'}}/>
         <Typography variant="subtitle2" sx={heading}>SSH 自动登录</Typography>
         <Box sx={{gridColumn:'1/-1',display:'grid',gap:2,gridTemplateColumns:{xs:'1fr',sm:'repeat(2,minmax(0,1fr))'}}}>
-          <TextField size="small" label="SSH 用户名" required autoComplete="off" value={entry.user} onChange={e=>patch({user:e.target.value})}/>
+          <TextField size="small" label="SSH 用户名" autoFocus={!!prefill} required autoComplete="off" value={entry.user} onChange={e=>patch({user:e.target.value})}/>
           <TextField size="small" label="SSH 密码" required={!device||changed} type="password" autoComplete="new-password" value={password}
             placeholder={device&&!changed?'留空保留原密码':'请输入密码'} onChange={e=>{fail('');update(e.target.value);}}/>
         </Box>

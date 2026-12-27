@@ -13,6 +13,7 @@
 | 左臂台架租约、现场确认、回读和 Go 与 Python 协议互通 | tools/heavy_terminal、services/arena-agent | tests/python/heavy_terminal、services/arena-agent/heavy*_test.go | tools、services |
 | 安装器、站点打包与部署回退 | services/arena-agent、deploy/site | tests/python/agent、tests/python/site | services |
 | NUC 证书请求、浏览器签发、接入、换证与单机授权 | frontend/src/vehicle/enrollment、services/arena-agent/lan.py | frontend/tests/unit/vehicle/enrollment.test.ts、frontend/tests/components/vehicle/Enrollment.test.tsx、tests/python/agent/test_lan.py | frontend、services |
+| NUC 快速接入、车端签发与浏览器互通、一次性安装包和旧版放行 | frontend/src/vehicle/enrollment、services/arena-agent/enroll.py、enroll.sh | frontend/tests/unit/vehicle/invitation.test.ts、setup.test.ts、frontend/tests/components/vehicle/QuickAccess.test.tsx、tests/python/agent/test_enroll.py | frontend、services |
 | 车载程序索引、原子预置和私有资源路径 | deploy/site、services/arena-accounts | tests/python/site/test_program_manifest.py、services/arena-accounts/programs_test.go | services |
 | 车载程序签发、独占传输、版本选择、回滚和现场解包 | services/arena-agent | program*_test.go、cmd/release/program_test.go | services |
 | 车载程序清单、传输、变更核对和现场准备指令 | frontend/src/vehicle | frontend/tests/unit/vehicle/program*.test.ts、frontend/tests/components/vehicle/ProgramManager.test.tsx | frontend |

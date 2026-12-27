@@ -1,6 +1,7 @@
 import {useState,type ReactNode} from 'react';
 import {Box,Button,Divider,MenuItem,Stack,TextField,Typography} from '@mui/material';
 import {Cpu,Download,FileKey2,MonitorCog,ShieldCheck,Terminal} from 'lucide-react';
+import {validOperator} from '../registry';
 import {activationCommand,clientCommand,lanIP,requestCommand,requestLimit} from './profile';
 import {CopyLine,Fingerprint,Help,pair,row,Section,Tool} from './AccessParts';
 import type {Enrollment} from './useEnrollment';
@@ -29,7 +30,7 @@ function Activation({flow,mode,user}:{flow:Enrollment;mode:Action;user:string}){
         <Help>在解压并核验的 Agent 安装包目录中执行。首次安装只放行回环地址和下方这台调试电脑。</Help>
         <Box sx={pair}>
           <TextField size="small" label="NUC 普通用户名" value={login} onChange={e=>setLogin(e.target.value)}
-            error={!!login&&(!/^[a-zA-Z_][a-zA-Z0-9_.-]{0,62}$/.test(login.trim())||login.trim()==='root')}
+            error={!!login&&!validOperator(login.trim())}
             slotProps={{htmlInput:inputs}}/>
           <TextField size="small" label="调试电脑 IP" value={client} onChange={e=>setClient(e.target.value)}
             placeholder="例如 192.168.1.10" error={!!client&&(!lanIP(client)||lanIP(client)===access.profile.host)}

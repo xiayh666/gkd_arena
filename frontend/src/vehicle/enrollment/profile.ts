@@ -1,4 +1,4 @@
-import {defaultAgentPort,parseAgentAddress} from '../registry';
+import {defaultAgentPort,parseAgentAddress,validOperator} from '../registry';
 
 // A portable, public record. Credentials, device identity and access grants
 // stay outside this format, even if a caller passes an extended object.
@@ -58,7 +58,7 @@ export function activationCommand(mode:'install'|'renew',access:VerifiedAccess,u
   const command=prefix+mode+' '+accessFile(ip)+' --fingerprint '+fingerprint;
   if(mode==='renew')return command;
   const source=lanIP(client);
-  if(source&&source!==ip&&/^[a-zA-Z_][a-zA-Z0-9_.-]{0,62}$/.test(user)&&user!=='root')
+  if(source&&source!==ip&&validOperator(user))
     return command+' --user '+user+' --client '+source;
 }
 export function clientCommand(mode:'allow'|'revoke',client:string){
