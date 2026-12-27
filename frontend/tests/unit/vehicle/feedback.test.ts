@@ -64,6 +64,7 @@ test('motion command fields are wire targets, including uncapped setpoints and n
     if(match?.kind!=='command')throw Error('expected command');
     return commandFields(f,match).map(s=>[s.name,s.value,s.unit]);
   }
+  expect(motorFrame(frame(3,'FFFFFFFFFFFFFFFF'),list)?.kind).toBe('command');
   expect(fields(frame(3,'0000FFFFFF000FFF'))).toEqual([
     ['目标位置',-18,'rad'],['目标速度',45,'rad/s'],['指令 Kp',500,''],['指令 Kd',0,''],['前馈力矩',10,'N·m'],
   ]);

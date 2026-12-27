@@ -130,7 +130,7 @@ export function motorFrame(f:Frame,list:Binding[]):MotorFrame|undefined{
     if(!link.damiao||link.motor.id!==(f.id&255)||f.id>=0x400)continue;
     // Damiao's special commands also use the velocity address with eight
     // bytes. Never reinterpret them as a colliding DJI feedback frame.
-    if(f.data.startsWith('FFFFFFFFFFFFFF'))return;
+    if(/^FFFFFFFFFFFFFFF[B-E]$/.test(f.data))return;
     const mode=motionMode(f,link.motor.id);
     if(mode){
       if(match)return;

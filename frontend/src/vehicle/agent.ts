@@ -67,6 +67,10 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   const clock = yield* Clock.Clock;
   const listeners = new Set<Listener>(), changes = new Set<() => void>();
   let state = offline, closed = false;
+  // Agent v1 does not attach IDs to CAN batches. Serialize an explicit
+  // restart behind the previous channel's final event, even across panels.
+  let stoppingCapture = false;
+  let restart: Extract<Message,{type:'can.start'}> | undefined;
   let socket: Socket | undefined, generation = 0, last = 0;
   const notify = (event: AgentEvent) => { for (const listener of listeners) listener(event); };
   const update = (status: Status) => { state = status; for (const changed of changes) changed(); };
@@ -74,6 +78,8 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   function disconnect(error?: string) {
     if (state.phase === 'offline' && !socket) return;
     generation++;
+    stoppingCapture = false;
+    restart = undefined;
     const ws = socket;
     socket = undefined;
     opening(Effect.void);
@@ -89,6 +95,18 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
   function send(message: Message | Uint8Array) {
     const ws = socket;
     if (!ws || closed || state.phase !== 'connected' || ws.readyState !== 1) return false;
+    if (!(message instanceof Uint8Array)) {
+      if (message.type === 'can.start' && stoppingCapture) {
+        if (restart) return false;
+        restart = {type:'can.start', buses:[...message.buses]};
+        return true;
+      }
+      if (message.type === 'can.stop') {
+        restart = undefined;
+        if (stoppingCapture) return true;
+        stoppingCapture = true;
+      }
+    }
     if (ws.bufferedAmount > 512 * 1024) {
       disconnect('连接繁忙，已停止发送。');
       return false;
@@ -152,6 +170,15 @@ export const openAgent = Effect.fn('Vehicle.openAgent')(function*(ports: AgentPo
             (msg.type !== 'frames' && msg.type !== 'output' && typeof msg.state !== 'string') ||
             (msg.type === 'update' && msg.bytes !== undefined && !Number.isSafeInteger(msg.bytes)) ||
             (msg.type === 'output' && typeof msg.text !== 'string')) throw Error();
+        if (stoppingCapture && (msg.type === 'frames' || msg.type === 'can')) {
+          if (msg.type === 'can' && msg.state !== 'connected') {
+            stoppingCapture = false;
+            const next = restart;
+            restart = undefined;
+            if (next && !send(next) && socket === ws) notify({type:'can', state:'failed'});
+          }
+          return;
+        }
         notify(msg);
       } catch { disconnect('Agent 数据格式异常，已断开。'); }
     };

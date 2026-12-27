@@ -146,3 +146,35 @@ test('an open WSS channel is not an SSH session until the Agent acknowledges log
     expect((yield* session.snapshot).status.phase).toBe('connected');
   }));
 });
+
+test('a quick CAN restart waits for the previous stop and never inherits its frames', async()=>{
+  const f = fixture();
+  await f.run(Effect.gen(function*() {
+    const session = yield* DebugSession;
+    yield* session.connect;
+    f.handshake();
+    const {link} = yield* session.snapshot;
+    const seen:string[]=[];
+    link.listen(e=>seen.push(e.type));
+    const start=()=>link.send({type:'can.start',buses:['can0']});
+    const stop=()=>link.send({type:'can.stop'});
+    start();
+    f.message({type:'can',state:'connected'});
+    stop(); start();
+    f.message({type:'frames'});
+    expect(f.sent).toEqual(['login','can.start','can.stop']);
+    f.message({type:'can',state:'stopped'});
+    expect(f.sent.at(-1)).toBe('can.start');
+    f.message({type:'can',state:'connected'});
+    expect(seen).toEqual(['can','can']);
+    stop(); start(); stop();
+    f.message({type:'can',state:'stopped'});
+    expect(f.sent).toEqual(['login','can.start','can.stop','can.start','can.stop']);
+    start(); stop(); start();
+    yield* session.disconnect;
+    yield* session.connect;
+    f.handshake();
+    expect(start()).toBe(true);
+    expect(f.sent.slice(-2)).toEqual(['login','can.start']);
+  }));
+});

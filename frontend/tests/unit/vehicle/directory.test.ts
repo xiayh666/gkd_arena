@@ -109,3 +109,17 @@ test('a pending device write excludes a second command and is interrupted on own
   expect(release).toHaveBeenCalledOnce();
   expect(f.watching()).toBe(false);
 });
+
+test('a simulated instance with its own CAN map never replaces a vehicle or recording source',()=>{
+  const real={definition_id:'heavy',version:'1',motors:[{feedback:{master_id:17}}]} as Definition;
+  const virtual={...real,motors:[{feedback:{master_id:23}}]} as Definition;
+  const registry={scope:'first', devices:[device], bindings:new Map([[robot,device.id]])};
+  const scene=[{id:'demo',definition:virtual}] as Parameters<typeof debugSources>[3];
+  for(const source of ['nuc:'+robot,'file:'+robot]){
+    const before=debugSources('project',[real],registry,[],robot,source);
+    const during=debugSources('project',[real],registry,scene,robot,source);
+    expect(during.scope).toBe(before.scope);
+    expect(during.robot).toBe(real);
+  }
+  expect(debugSources('project',[real],registry,scene,robot,'sim:demo').robot).toBe(virtual);
+});
