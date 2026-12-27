@@ -14,8 +14,7 @@ try{
  const catalog=await api('catalog');const robot=catalog.robots.find(r=>r.instance_id==='heavy-1');assert.equal(robot.motors.length,12);assert.equal(robot.electromagnets.length,2);
  page=await browser.newPage({viewport:{width:1500,height:1000}});page.setDefaultTimeout(20000);page.on('pageerror',e=>report.errors.push(e.message));
  await page.goto('http://127.0.0.1:15173/projects/heavy');await expect(page.getByLabel('三维场景画布',{exact:true})).toHaveAttribute('data-ready','true',{timeout:90000});
- await page.getByRole('button',{name:'项目菜单',exact:true}).click();
- await page.getByRole('menuitem',{name:'遥控器',exact:true}).click();await page.waitForTimeout(600);
+ await page.getByRole('button',{name:'遥控器',exact:true}).click();await page.waitForTimeout(600);
  await page.getByRole('button',{name:'发送解锁手势',exact:true}).click();await page.waitForTimeout(650);
  const magnets=async()=>await api('robots/heavy-1/electromagnets');
  await page.getByRole('button',{name:'左电磁铁',exact:true}).click();await expect.poll(async()=>(await magnets()).arm_left_magnet?.powered).toBe(true);

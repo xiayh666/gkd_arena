@@ -73,7 +73,7 @@ export function browserSite(initial?: Session) {
       if (hosted) yield* posters.prepare(user.id, config);
       const queue = [];
       if (config.index) queue.push(Effect.ignore(index.read(user.id, config.index)));
-      if (preconnect && user.access === 'workspace' && !['/users', '/resources'].includes(location.pathname))
+      if (preconnect && user.access === 'workspace' && !['/users', '/resources', '/settings'].includes(location.pathname))
         queue.push(Effect.ignore(link.connect));
       // Both hints are optional. Admission joins the same manifest fiber.
       yield* Effect.all(queue, {concurrency:'unbounded', discard:true});

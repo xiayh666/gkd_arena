@@ -8,7 +8,7 @@ import type {Snapshot} from './workbench';
 
 export const sections = ['projects', 'robots', 'devices'] as const;
 export type Section = typeof sections[number];
-export type Page = Section | 'resources' | 'users';
+export type Page = Section | 'resources' | 'users' | 'settings';
 
 // UI access is derived from the same policy for menus, links and redirects.
 // Server-side authorization remains authoritative for each request.
@@ -18,6 +18,7 @@ export function routesFor(user?: Pick<Member, 'access' | 'owner' | 'disabled'>) 
   const users = admitted && !!user?.owner;
   const pages: Page[] = workspace ? [...sections] : [];
   if (users) pages.push('users');
+  if (workspace || (admitted && user?.access === 'download')) pages.push('settings');
   if (admitted) pages.push('resources');
   return {workspace, users, pages, home:workspace ? '/projects' : admitted ? '/resources' : '/login'};
 }
@@ -31,7 +32,13 @@ export function missingSelection(directory: Snapshot['directory'], page: Section
   }
 }
 
-type Guard = () => string | undefined;
+export interface LeaveConfirmation {
+  readonly title: string;
+  readonly message: string;
+  readonly confirmLabel: string;
+  readonly confirm: Effect.Effect<void, Error>;
+}
+type Guard = () => LeaveConfirmation | undefined;
 
 const makeNavigation = Effect.sync(() => {
   const guards = new Set<Guard>();

@@ -1,82 +1,99 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import {useEffect, useRef, useState} from 'react';
 import {
-  Box, Button, Chip, Divider, IconButton, InputAdornment, List, ListItem,
-  ListItemButton, ListItemIcon, ListItemText, Popover, TextField, Typography,
-} from "@mui/material";
-import { Check, ChevronDown, FolderOpen, MoreHorizontal, Plus, Search } from "lucide-react";
+  Button, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, ListItemIcon, MenuItem,
+  Tooltip, Typography,
+} from '@mui/material';
+import {Copy, FileCheck, FileDown, FileUp, FolderInput, FolderOpen, RefreshCw, Undo2} from 'lucide-react';
+import {DropDownIcon, menuPosition} from '../ui/menu-trigger';
+import SelectionPanel from '../ui/SelectionPanel';
 
 interface Props {
   open: boolean;
-  contextMenuOpen: boolean;
   currentKey?: string;
   currentName: string;
-  scenes: { key: string; id: string }[];
+  scenes: {key: string; id: string}[];
   busy: boolean;
   dirty: boolean;
   onOpen: () => void;
   onClose: () => void;
   onSelect: (key: string) => void;
-  onCreate: () => void;
-  onManage: (event: MouseEvent, key: string | null) => void;
+  onCreate: (source?: string) => void;
+  onRefresh: () => void;
+  onValidate: () => void;
+  onDiscard: () => void;
+  onLoad?: (key: string) => void;
+  onImport?: () => void;
+  onExport?: () => void;
 }
 
 export default function SceneSelector({
-  open, contextMenuOpen, currentKey, currentName, scenes, busy, dirty,
-  onOpen, onClose, onSelect, onCreate, onManage,
+  open, currentKey, currentName, scenes, busy, dirty,
+  onOpen, onClose, onSelect, onCreate, onRefresh, onValidate, onDiscard, onLoad, onImport, onExport,
 }: Props) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const [search, setSearch] = useState("");
-  useEffect(() => { if (open) setSearch(""); }, [open]);
+  const [search, setSearch] = useState('');
+  const [menu, setMenu] = useState<{key: string; position: ReturnType<typeof menuPosition>}>();
+  const [discarding, setDiscarding] = useState(false);
   const entries = currentKey && !scenes.some(scene => scene.key === currentKey)
-    ? [{ key: currentKey, id: currentName }, ...scenes] : scenes;
-  const filtered = entries.filter(scene => scene.id.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
-  const rowStyle = { minHeight: 44, borderRadius: "8px", px: 1.5 };
-  const manage = (event: MouseEvent, key: string | null) => {
-    event.preventDefault();
-    event.stopPropagation();
-    onManage(event, key);
-  };
-
+    ? [{key:currentKey, id:currentName}, ...scenes] : scenes;
+  const canSwitch = !busy && !dirty;
+  const target = open && menu ? entries.find(item => item.key === menu.key) : undefined;
+  const active = !!target && target.key === currentKey;
+  useEffect(() => { if (!target) setMenu(undefined); }, [target]);
+  useEffect(() => { setDiscarding(false); }, [currentKey, dirty]);
+  const close = () => { setMenu(undefined); onClose(); };
+  const run = (action: () => void) => () => { close(); action(); };
+  const menuItems = <>
+    {target && <MenuItem disabled={!canSwitch} onClick={run(() => onCreate(target.key))}>
+      <ListItemIcon><Copy size={18}/></ListItemIcon>复制为新场景
+    </MenuItem>}
+    {active && <MenuItem disabled={busy} onClick={run(onValidate)}>
+      <ListItemIcon><FileCheck size={18}/></ListItemIcon>校验场景
+    </MenuItem>}
+    {target && onLoad && !dirty && <MenuItem disabled={busy} onClick={run(() => onLoad(target.key))}>
+      <ListItemIcon><FolderInput size={18}/></ListItemIcon>加载场景
+    </MenuItem>}
+    {active && onExport && <MenuItem disabled={busy} onClick={run(onExport)}>
+      <ListItemIcon><FileDown size={18}/></ListItemIcon>导出场景
+    </MenuItem>}
+    {active && dirty && <MenuItem disabled={busy} sx={{color:'error.main'}} onClick={run(() => setDiscarding(true))}>
+      <ListItemIcon sx={{color:'inherit'}}><Undo2 size={18}/></ListItemIcon>放弃修改…
+    </MenuItem>}
+  </>;
   return <>
     <Button ref={trigger} aria-label="场景" aria-haspopup="dialog" aria-expanded={open}
-      aria-controls={open ? "scene-selector-panel" : undefined} disabled={!currentKey}
-      onClick={() => { setSearch(""); onOpen(); }} onContextMenu={event => manage(event, currentKey || null)}
-      startIcon={<FolderOpen size={17} />} endIcon={<ChevronDown size={16} />}
-      sx={{ borderRadius: "12px", px: 1.5, minWidth: 140, maxWidth: 240, color: "text.primary", bgcolor: open ? "action.selected" : "action.hover", whiteSpace: "nowrap" }}>
-      <Typography component="span" variant="body2" noWrap>{currentName}</Typography>
+      aria-controls={open ? 'scene-selector-panel' : undefined} disabled={!currentKey}
+      onClick={onOpen} className="editor-menu-button scene-selector"
+      startIcon={<FolderOpen size={17}/>} endIcon={<DropDownIcon open={open}/>}>
+      <Typography component="span" variant="body2" title={currentName} noWrap>{currentName}</Typography>
     </Button>
-    <Popover open={open} anchorEl={trigger.current} onClose={onClose} disableEnforceFocus={contextMenuOpen}
-      anchorOrigin={{ vertical: "bottom", horizontal: "left" }} transformOrigin={{ vertical: "top", horizontal: "left" }}
-      slotProps={{ paper: { id: "scene-selector-panel", role: "dialog", "aria-label": "场景管理", sx: { mt: 1, width: 400, maxWidth: "calc(100vw - 32px)", display: "flex", flexDirection: "column", borderRadius: "16px", bgcolor: "background.paper", boxShadow: 8, border: "1px solid", borderColor: "divider", overflow: "hidden" } } }}>
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1, p: 2, flexShrink: 0 }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 600, flex: 1 }}>场景</Typography>
-        <Chip size="small" label={entries.length} />
-      </Box>
-      <Box sx={{ px: 2, pb: 1.5, flexShrink: 0 }}>
-        <TextField fullWidth size="small" label="搜索场景" value={search} onChange={event => setSearch(event.target.value)}
-          slotProps={{ input: { startAdornment: <InputAdornment position="start"><Search size={18} /></InputAdornment> } }} />
-      </Box>
-      <Divider />
-      <List aria-label="场景列表" onContextMenu={event => manage(event, null)} sx={{ p: 1, minHeight: 0, maxHeight: 320, overflowY: "auto" }}>
-        {filtered.map(scene => <ListItem key={scene.key} disablePadding onContextMenu={event => manage(event, scene.key)}
-          sx={{ borderRadius: "8px", mb: 0.5, overflow: "hidden" }}
-          secondaryAction={<IconButton size="small" aria-label={`管理场景 ${scene.id}`} disabled={busy} onClick={event => manage(event, scene.key)}><MoreHorizontal size={18} /></IconButton>}>
-          <ListItemButton selected={scene.key === currentKey} disabled={busy || (dirty && scene.key !== currentKey)}
-            onClick={() => { if (scene.key !== currentKey) onSelect(scene.key); onClose(); }} sx={{ ...rowStyle, pr: 6 }}>
-            <ListItemIcon sx={{ minWidth: 32, color: scene.key === currentKey ? "primary.main" : "text.secondary" }}>
-              {scene.key === currentKey ? <Check size={20} /> : <FolderOpen size={20} />}
-            </ListItemIcon>
-            <ListItemText primary={scene.id} slotProps={{ primary: { noWrap: true, variant: "body2" } }} />
-          </ListItemButton>
-        </ListItem>)}
-        {!filtered.length && <Typography variant="body2" color="text.secondary" sx={{ p: 2 }}>没有匹配的场景</Typography>}
-      </List>
-      <Box component="footer" sx={{ p: 1, borderTop: 1, borderColor: "divider", flexShrink: 0 }}>
-        <ListItemButton disabled={busy || dirty} aria-haspopup="dialog" onClick={() => { onClose(); onCreate(); }} sx={rowStyle}>
-          <ListItemIcon sx={{ minWidth: 32 }}><Plus size={20} /></ListItemIcon>
-          <ListItemText primary="添加场景" slotProps={{ primary: { variant: "body2" } }} />
-        </ListItemButton>
-      </Box>
-    </Popover>
+    <SelectionPanel id="scene-selector-panel" open={open} anchor={trigger.current} onClose={close}
+      title="项目场景" labels={{dialog:'场景管理', search:'搜索场景', list:'场景列表', empty:'没有匹配的场景', manage:'管理场景'}}
+      headerAction={<Tooltip title="刷新项目">
+        <span><IconButton size="small" edge="end" aria-label="刷新项目" disabled={busy} onClick={run(onRefresh)}>
+          <RefreshCw size={16}/>
+        </IconButton></span>
+      </Tooltip>}
+      search={search} onSearch={setSearch} currentKey={currentKey} icon={<FolderOpen size={20}/>}
+      entries={entries.map(({key, id}) => ({
+        key, label:id, disabled:busy || (dirty && key !== currentKey), manageDisabled:busy || (dirty && key !== currentKey),
+      }))}
+      onSelect={key => { close(); if (key !== currentKey && canSwitch) onSelect(key); }}
+      onManage={(event, key) => setMenu({key, position:menuPosition(event)})}
+      menu={{label:'项目场景操作', title:target?.id ?? '', items:menuItems,
+        position:target ? menu?.position : undefined, onClose:() => setMenu(undefined)}}
+      actions={[
+        {label:'新建场景', disabled:!canSwitch, onClick:run(() => onCreate())},
+        ...(onImport ? [{label:'导入场景', icon:<FileUp size={20}/>, disabled:!canSwitch, onClick:run(onImport)}] : []),
+      ]}/>
+    <Dialog open={discarding && dirty} onClose={() => setDiscarding(false)} maxWidth="xs" fullWidth
+      slotProps={{paper:{sx:{borderRadius:'12px'}}}}>
+      <DialogTitle>放弃场景修改？</DialogTitle>
+      <DialogContent>“{currentName}”中尚未保存的修改将丢失。</DialogContent>
+      <DialogActions>
+        <Button autoFocus onClick={() => setDiscarding(false)}>取消</Button>
+        <Button color="error" disabled={busy} onClick={() => {setDiscarding(false); onDiscard();}}>放弃修改</Button>
+      </DialogActions>
+    </Dialog>
   </>;
 }

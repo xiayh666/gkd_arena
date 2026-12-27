@@ -313,8 +313,15 @@ fn migrate(client: &mut Client) -> Result<()> {
         )
         .map_err(StorageError::from)?;
     }
-    // This release is the rollback target for 0010. Install through 0009
-    // only, while accepting a database already upgraded by the next release.
+    if !rows.iter().any(|r| r.get::<_, i32>(0) == 10) {
+        tx.batch_execute(include_str!("../migrations/0010_scene_transform.sql"))
+            .map_err(StorageError::from)?;
+        tx.execute(
+            "INSERT INTO public.arena_schema_migration(version) VALUES(10)",
+            &[],
+        )
+        .map_err(StorageError::from)?;
+    }
     tx.commit().map_err(StorageError::from)?;
     Ok(())
 }

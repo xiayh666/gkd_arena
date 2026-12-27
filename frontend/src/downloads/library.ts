@@ -28,13 +28,15 @@ export interface DownloadSnapshot {
   readonly packs: Pack[];
   readonly installed: ReadonlySet<string>;
   readonly jobs: ReadonlyMap<string, Job>;
+  readonly persistent: boolean;
+  readonly offerPersistence: boolean;
   readonly enabled: boolean;
   readonly checking: boolean;
   readonly error: string;
 }
 
 function initialSnapshot(packs: Pack[], checking: boolean): DownloadSnapshot {
-  return {packs, installed:new Set(), jobs:new Map(), enabled:false, checking, error:''};
+  return {packs, installed:new Set(), jobs:new Map(), enabled:false, persistent:false, offerPersistence:false, checking, error:''};
 }
 
 export class LocalAssetError extends Data.TaggedError('LocalAssetError')<{
@@ -134,7 +136,7 @@ const workers = Effect.gen(function*() {
 
 export interface DownloadStorage {
   readonly files: (name: string) => FileStore;
-  readonly persistence?: () => Pick<StorageManager, 'persisted' | 'persist'> | undefined;
+  readonly persistence?: () => Partial<Pick<StorageManager, 'persisted' | 'persist' | 'estimate'>> | undefined;
   readonly watch: (name: string, changed: () => void) => {postMessage(value: string): void; close(): void} | undefined;
 }
 const browserStorage: DownloadStorage = {
@@ -159,6 +161,8 @@ class DownloadLibrary {
   private index = new Map<string, Asset>();
   private readonly reservations = new Map<string, symbol>();
   private channel?: ReturnType<DownloadStorage['watch']>;
+  private checkedPersistence = false;
+  private persistenceRevision = 0;
   private mutations = 0;
   private manifest?: {user: number; digest: string};
   private staged?: {digest: string; packs: Pack[]};
@@ -181,9 +185,54 @@ class DownloadLibrary {
   }
 
   snapshot = () => SubscriptionRef.getUnsafe(this.state);
-  get persistence() { return this.storage.persistence?.(); }
-  readonly persisted = fromPromise(() => this.persistence?.persisted() ?? Promise.resolve(false));
-  readonly persist = fromPromise(() => this.persistence?.persist() ?? Promise.resolve(false));
+  get persistence() {
+    try { return this.storage.persistence?.(); } catch { return undefined; }
+  }
+  get persistent() { return this.snapshot().persistent; }
+  readonly persisted = Effect.suspend(() => {
+    const revision = this.persistenceRevision;
+    return fromPromise(() => this.persistence?.persisted?.() ?? Promise.resolve(false)).pipe(
+      Effect.map(granted => {
+        if (revision !== this.persistenceRevision) return this.persistent;
+        this.publish(granted ? {persistent:true, offerPersistence:false} : {persistent:false});
+        return granted;
+      }),
+    );
+  });
+  readonly persist = Effect.suspend(() => {
+    if (this.closed) return Effect.interrupt;
+    // A manual request is already the user's answer for this tab. A late
+    // automatic check must never reopen the first-download prompt.
+    this.dismissPersistence();
+    const revision = this.persistenceRevision;
+    return fromPromise(() => this.persistence?.persist?.() ?? Promise.resolve(false)).pipe(
+      Effect.tap(granted => Effect.sync(() => {
+        if (revision !== this.persistenceRevision) return;
+        this.persistenceRevision++;
+        this.publish({persistent:granted, offerPersistence:false});
+      })),
+    );
+  });
+  get offerPersistence() { return this.snapshot().offerPersistence; }
+  dismissPersistence() {
+    this.checkedPersistence = true;
+    this.persistenceRevision++;
+    this.publish({offerPersistence:false});
+    try { sessionStorage.setItem('arena.storage-prompt.seen', '1'); } catch { /* This visit stays in memory. */ }
+  }
+  private async checkPersistence() {
+    if (this.checkedPersistence) return;
+    this.checkedPersistence = true;
+    try { if (sessionStorage.getItem('arena.storage-prompt.seen')) return; } catch { /* Storage may be restricted. */ }
+    try {
+      const storage = this.persistence;
+      if (!storage?.persist || !storage.persisted) return;
+      const revision = this.persistenceRevision;
+      const granted = await storage.persisted();
+      if (revision === this.persistenceRevision && !this.persistent)
+        this.publish({persistent:granted, offerPersistence:!granted});
+    } catch { /* Unsupported permission queries must not interrupt a transfer. */ }
+  }
   get enabled() { return this.snapshot().enabled; }
   get checking() { return this.snapshot().checking; }
   get error() { return this.snapshot().error; }
@@ -311,6 +360,7 @@ class DownloadLibrary {
     if (this.closed) return;
     const pending = this.missing(items).filter(file => !this.reservations.has(file.sha256));
     if (!pending.length) return;
+    void this.checkPersistence();
     const jobs = new Map(this.jobs);
     const batch = pending.map(file => {
       const token = Symbol();
@@ -432,7 +482,7 @@ class DownloadLibrary {
 }
 
 export type DownloadPort = Pick<DownloadLibrary,
-  'snapshot' | 'changes' | 'hold' | 'readyFor' | 'accept' | 'cacheKey' | 'resolve' |
+  'dismissPersistence' | 'snapshot' | 'changes' | 'hold' | 'readyFor' | 'accept' | 'cacheKey' | 'resolve' |
   'initialize' | 'scan' | 'enqueue' | 'cancel' | 'discard' | 'readFile' | 'missing' |
   'asset' | 'readPreview' | 'persistence' | 'persisted' | 'persist' | keyof DownloadSnapshot>;
 export class DownloadService extends Context.Service<DownloadService, DownloadPort>()('arena/Downloads') {}

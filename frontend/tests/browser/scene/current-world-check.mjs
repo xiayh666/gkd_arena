@@ -25,7 +25,7 @@ try{
  assert(visual.equals(await readFile('assets/simulation/infantry/1.0.2/assets/field/dd526f5a53200a0a8cb1/field.stl')));assert(collision.equals(await readFile('assets/simulation/infantry/1.0.2/assets/field/dd526f5a53200a0a8cb1/field-collision.stl')));
  const nodes=[...world.matchAll(/Infantry \{\s*translation ([^\n]+)\s*rotation 0 0 1 ([^\n]+)\s*name "([^"]+)"/g)];
  assert.equal(nodes.length,doc.document.robots.length);
- for(const robot of doc.document.robots){const n=nodes.find(n=>n[3]===robot.id);assert(n);assert.deepEqual(n[1].trim().split(/\s+/).map(Number),robot.translation_m);assert.equal(Number(n[2]),robot.yaw_rad);}
+ for(const robot of doc.document.robots){const n=nodes.find(n=>n[3]===robot.id);assert(n);assert.deepEqual(n[1].trim().split(/\s+/).map(Number),robot.translation_m);assert(Math.abs(Number(n[2])-robot.yaw_rad)<1e-9,`unexpected yaw for ${robot.id}`);}
  assert.equal((await get('project')).loaded_revision,doc.revision);
  Object.assign(report,{passed:true,world:doc.document.world,revision:doc.revision,robot_count:nodes.length,map_bytes:visual.length,generated_world:worldPath,physics_running_at_check:status.scene.physics_running});
  console.log(JSON.stringify(report,null,2));

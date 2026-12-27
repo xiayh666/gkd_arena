@@ -1,3 +1,4 @@
+import {addRobot} from '../scene/hierarchy.mjs';
 // Read public metadata; all project reads/writes below use browser-local fixtures.
 import {firefox,expect} from '@playwright/test';
 import assert from 'node:assert/strict';
@@ -13,8 +14,9 @@ try{
  const page=await browser.newPage({viewport:{width:1600,height:1000}});page.setDefaultTimeout(25000);page.on('pageerror',error=>report.errors.push(error.message));
  await page.route('**/api/v1/**',async route=>{
   const path=new URL(route.request().url()).pathname;
-  if(path==='/api/v1/project')return route.fulfill({json:workspace});
-  if(path.startsWith('/api/v1/project/scenes/')){
+  const roots=['/api/v1/project','/api/v1/projects/'+encodeURIComponent(workspace.id)];
+  if(roots.includes(path) && route.request().method()==='GET')return route.fulfill({json:workspace});
+  if(roots.some(root=>path.startsWith(root+'/scenes/'))){
    if(route.request().method()==='PUT'){
     writes++;saved={key:decodeURIComponent(path.split('/').at(-1)),revision:'fixture-'+writes,document:route.request().postDataJSON().document};
     return route.fulfill({json:saved});
@@ -28,43 +30,70 @@ try{
  await page.goto(origin+'/projects');await page.getByRole('button',{name:new RegExp(workspace.id)}).click();
  const panel=page.getByLabel('层级面板');await expect(panel).toBeVisible();
  const row=name=>panel.getByRole('button',{name,exact:true});
+ const item=name=>page.getByRole('menuitem',{name,exact:true});
+ const save=async()=>{
+  const button=page.getByRole('button',{name:'保存场景',exact:true});
+  await button.click();await expect(button).toHaveCount(0);
+ };
  await row('context-box').click({button:'right'});await page.getByRole('menuitem',{name:'创建副本',exact:true}).click();
  await expect(row('context-box-1')).toBeVisible();
  await row('context-box').click({button:'right'});await page.getByRole('menuitem',{name:'复制',exact:true}).click();
  await row('context-box-1').click({button:'right'});await page.getByRole('menuitem',{name:'粘贴',exact:true}).click();await expect(row('context-box-2')).toBeVisible();
  await row('context-box-2').click({button:'right'});await page.getByRole('menuitem',{name:'重命名',exact:true}).click();
  await page.getByLabel('重命名实例').fill('renamed-box');await page.getByLabel('重命名实例').press('Enter');await expect(row('renamed-box')).toBeVisible();
- await row('renamed-box').click({button:'right'});await page.getByRole('menuitem',{name:'变换',exact:true}).hover();await page.getByRole('menuitem',{name:'重置位置和旋转',exact:true}).click();
+ await row('renamed-box').click({button:'right'});await item('重置变换').hover();await item('全部重置').click();
  await row('context-box-1').click();await page.keyboard.press('Control+x');await expect(row('context-box-1')).toHaveCount(0);
  await panel.focus();await page.keyboard.press('Control+v');await expect(row('context-box-1')).toBeVisible();
  await row('context-box-1').click();await page.keyboard.press('Control+z');await expect(row('context-box-1')).toHaveCount(0);
  await panel.focus();await page.keyboard.press('Control+Shift+z');await expect(row('context-box-1')).toBeVisible();
  await row('context-box-1').click({button:'right'});await page.getByRole('menuitem',{name:'删除',exact:true}).click();await expect(row('context-box-1')).toHaveCount(0);
- await panel.click({button:'right',position:{x:10,y:panel?Math.min((await panel.boundingBox()).height-10,600):300}});
- await page.getByRole('menuitem',{name:'3D 物体',exact:true}).hover();await page.getByRole('menuitem',{name:'球体',exact:true}).click();await expect(row('sphere-1')).toBeVisible();
- // A current robot PROTO is reachable through the complete cascading chain.
- const current=workspace.templates.find(item=>item.is_current!==false);assert(current);
- await row('context-box').click({button:'right'});await page.getByRole('menuitem',{name:'添加机器人',exact:true}).hover();
- await page.getByRole('menuitem',{name:current.definition_id+(current.version?' · '+current.version:''),exact:true}).hover();
- await page.getByRole('menuitem',{name:current.variant_name||current.variant_id||'基础 PROTO',exact:true}).click();
- await page.getByRole('button',{name:'项目菜单',exact:true}).click();await page.getByRole('menuitem',{name:'保存场景',exact:true}).click();
+ // Create at the collection level, never from another object's menu.
+ await panel.click({button:'right',position:{x:10,y:(await panel.boundingBox()).height-10}});
+ await expect(item('添加机器人')).toBeVisible();
+ await item('添加球体').click();await expect(row('sphere-1')).toBeVisible();
+ const current=workspace.templates.find(template=>template.is_current!==false);assert(current);
+ await addRobot(page, current);
+ await save();
  assert.equal(writes,1);assert(saved.document.objects.some(item=>item.id==='sphere-1'));
  const renamed=saved.document.objects.find(item=>item.id==='renamed-box');assert.deepEqual(renamed.translation_m,[0,0,0]);assert.equal(renamed.yaw_rad,0);assert.equal(renamed.mass_kg,3);
  const newRobot=saved.document.robots.at(-1);assert.equal(newRobot.template,current.key);assert.equal(newRobot.model_revision,current.model_revision??null);
  await page.getByRole('button',{name:'场景',exact:true}).click();const scenes=page.getByRole('dialog',{name:'场景管理'});
  await scenes.getByRole('button',{name:'管理场景 '+original.document.id,exact:true}).click();await page.getByRole('menuitem',{name:'复制为新场景',exact:true}).click();
  await page.getByLabel('场景标识').fill('context-copy');await page.getByRole('button',{name:'创建',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
- await page.getByRole('button',{name:'项目菜单',exact:true}).click();await page.getByRole('menuitem',{name:'保存场景',exact:true}).click();
+ await save();
  assert.equal(writes,2);assert.equal(saved.key,'context-copy');assert.deepEqual(saved.document.world,source.document.world);assert.deepEqual(saved.document.robots,source.document.robots);
- // Check cascading menu placement at the bottom right of the viewport.
- await page.getByRole('tab',{name:'层级',exact:true}).click();await row('context-box').click({button:'right'});await page.getByRole('menuitem',{name:'3D 物体',exact:true}).focus();await page.keyboard.press('ArrowRight');
- for(const menu of await page.getByRole('menu').all()){const bounds=await menu.boundingBox();assert(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=1601&&bounds.y+bounds.height<=1001);}
- await page.waitForTimeout(350);const parentBounds=await page.getByRole('menuitem',{name:'3D 物体',exact:true}).boundingBox();const childBounds=await page.getByRole('menuitem',{name:'箱体',exact:true}).boundingBox();assert(childBounds.x>=parentBounds.x+parentBounds.width-1||childBounds.x+childBounds.width<=parentBounds.x+1,'submenu must not overlap parent column');await page.screenshot({path:'/tmp/arena-editor-context.png'});
- await page.keyboard.press('Escape');await page.keyboard.press('Escape');
- await row('context-copy').click({button:'right'});await expect(page.getByRole('menuitem',{name:'保存场景',exact:true})).toBeVisible();await expect(page.getByRole('menuitem',{name:'删除',exact:true})).toHaveCount(0);await page.keyboard.press('Escape');
- const world=panel.getByRole('button',{name:/^场地/});await world.click({button:'right'});await page.getByRole('menuitem',{name:'场地属性',exact:true}).click();await expect(page.getByText('资源指纹',{exact:true})).toBeVisible();
- const robotId=source.document.robots[0]?.id;
- if(robotId){await row(robotId).click({button:'right'});await page.getByRole('menuitem',{name:'机器人',exact:true}).hover();await page.getByRole('menuitem',{name:'切换 PROTO',exact:true}).hover();await expect(page.getByRole('menuitem',{name:/基础 PROTO|default|sentry|默认/}).first()).toBeVisible();}
+ // Check keyboard positioning and focus transfer between menu columns.
+ await page.getByRole('tab',{name:'层级',exact:true}).click();
+ await row('context-box').click({button:'right'});
+ await expect(item('添加机器人')).toHaveCount(0);
+ await item('重置变换').focus();await page.keyboard.press('ArrowRight');
+ await expect(item('重置位置')).toBeFocused();
+ for(const menu of await page.getByRole('menu').all()){
+  const bounds=await menu.boundingBox();
+  assert(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=1601&&bounds.y+bounds.height<=1001);
+ }
+ const parentBounds=await item('重置变换').boundingBox(),childBounds=await item('重置位置').boundingBox();
+ assert(childBounds.x>=parentBounds.x+parentBounds.width-1||childBounds.x+childBounds.width<=parentBounds.x+1,'submenu must not overlap parent column');
+ await page.screenshot({path:'/tmp/arena-editor-context.png'});
+ await page.keyboard.press('Escape');await expect(item('重置变换')).toBeFocused();await page.keyboard.press('Escape');
+ await row('context-copy').click({button:'right'});await expect(item('折叠层级')).toBeVisible();
+ await expect(item('保存场景')).toHaveCount(0);await expect(item('删除')).toHaveCount(0);await page.keyboard.press('Escape');
+ if(source.document.world){
+  await row('场地').click({button:'right'});await item('属性').click();
+  await expect(page.getByText('资源指纹',{exact:true})).toBeVisible();
+ }
+ const robot=source.document.robots[0];
+ if(robot){
+  const template=workspace.templates.find(t=>t.key===robot.template);
+  const alternatives=workspace.templates.filter(t=>t.is_current!==false && t.key!==robot.template
+    && t.definition_id===template?.definition_id && t.version===template?.version);
+  await row(robot.id).click({button:'right'});await expect(item('属性')).toBeVisible();
+  if(alternatives.length){
+   await item('切换 PROTO').hover();
+   for(const alternative of alternatives)await expect(page.getByRole('menu',{name:'切换 PROTO',exact:true})
+    .locator('[data-entry-id='+JSON.stringify(alternative.key)+']')).toBeVisible();
+  }else await expect(item('切换 PROTO')).toHaveCount(0);
+ }
  assert.deepEqual(report.errors,[]);
- Object.assign(report,{passed:true,writes,instanceCopyPasteRenameDelete:true,resetTransform:true,createGeometry:true,exactRobotProto:true,sceneCopyPreservesContent:true,keyboardAndViewportBounds:true,cutPasteAndUndoRedoShortcuts:true,sceneRootAndWorldContext:true,robotProtoMenu:true});console.log(JSON.stringify(report,null,2));
+ Object.assign(report,{passed:true,writes,instanceCopyPasteRenameDelete:true,resetTransform:true,createGeometry:true,exactRobotProto:true,sceneCopyPreservesContent:true,keyboardAndViewportBounds:true,cutPasteAndUndoRedoShortcuts:true,sceneRootContext:true,worldContext:!!source.document.world,robotProtoMenu:!!robot});console.log(JSON.stringify(report,null,2));
 }finally{await browser.close();await mkdir(new URL('../../../../doc/editor-context-menu/',import.meta.url),{recursive:true});await writeFile(new URL('../../../../doc/editor-context-menu/verification.json',import.meta.url),JSON.stringify(report,null,2)+'\n');}

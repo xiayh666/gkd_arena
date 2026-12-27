@@ -31,18 +31,31 @@ test('navigates program dependencies in both directions',()=>{
  fireEvent.click(screen.getByRole('button',{name:'control'}));
  expect(screen.getByRole('heading',{name:'control'})).toBeInTheDocument();
 });
-// 顶栏按返回、菜单、机器人名称、PROTO排列。
-test('places the menu after back and before the robot name and PROTO',()=>{
+test('places view controls after the robot name and PROTO, hiding camera actions without a model',()=>{
  render(<RobotDetails definition={definition} onBack={()=>{}} onCategoryChange={()=>{}}/>);
- const header=screen.getByLabelText('机器人编辑器顶栏');
- const back=within(header).getByRole('button',{name:'返回机器人'}),name=within(header).getByRole('heading',{name:'robot'}),proto=within(header).getByRole('button',{name:'PROTO'}),tabs=within(header).getByRole('tablist');
- const menu=within(header).getByRole('button',{name:'机器人菜单'});
- expect(back.compareDocumentPosition(menu)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
- expect(menu.compareDocumentPosition(name)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
- expect(name.compareDocumentPosition(proto)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
- expect(proto.compareDocumentPosition(tabs)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
- fireEvent.click(menu);expect(screen.getByRole('menuitem',{name:'恢复默认布局'})).toBeVisible();
- fireEvent.click(screen.getByRole('menuitem',{name:'恢复默认布局'}));expect(screen.getByRole('region',{name:'模块配置'})).toBeInTheDocument();
+ const header=within(screen.getByLabelText('机器人编辑器顶栏'));
+ const controls=[
+  header.getByRole('button',{name:'返回机器人'}),
+  header.getByRole('heading',{name:'robot'}),
+  header.getByRole('button',{name:'PROTO'}),
+  header.getByRole('button',{name:'视图'}),
+  header.getByRole('tablist',{name:'机器人模块分类'}),
+ ];
+ for (const [index,control] of controls.slice(1).entries()) {
+  expect(controls[index].compareDocumentPosition(control)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+ }
+ fireEvent.click(header.getByRole('button',{name:'视图'}));
+ expect(screen.queryByRole('menuitem',{name:'重置视角'})).toBeNull();
+ fireEvent.click(screen.getByRole('menuitem',{name:'恢复默认布局'}));
+ expect(screen.getByRole('region',{name:'模块配置'})).toBeInTheDocument();
+});
+
+test('offers camera reset when the definition has a visual model',()=>{
+ const visual={url:'/model.glb',poster:'',triangles:0,up_axis:'Z',nodes:[]};
+ render(<RobotDetails definition={{...definition,visual}}/>);
+ fireEvent.click(screen.getByRole('button',{name:'视图'}));
+ expect(screen.getByRole('menuitem',{name:'重置视角'})).toBeVisible();
+ expect(screen.getByRole('menuitem',{name:'恢复默认布局'})).toBeVisible();
 });
 
 // 模型已声明的相机和图传必须进入组件列表，不能只在外观中出现。

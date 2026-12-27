@@ -1,24 +1,33 @@
-import ProjectMenu,{debugMenu,useTabMenu} from '../vehicle/DebugMenu';
+import {motorFaultLabels} from '../scene/MotorFaultControls';
+import type {FaultPart} from '../scene/part-faults';
+import PanelDock from '../ui/PanelDock';
+import {useHierarchyMenu} from './useHierarchyMenu';
+import ProjectTools from './ProjectTools';
+import {useTabMenu} from './ViewMenu';
 import {DebugPanel,DebugProvider,DebugRobotStatus} from '../vehicle/DebugPanels';
 import {useDebugTools} from '../vehicle/useDebugTools';
 import {isDebugTool} from '../vehicle/tools';
-import {ObjectIcon, ObjectPanelFrame, objectMenu} from "../scene/ObjectTools";
-import {capability, motorsAtMesh, sceneObjects, type ObjectId, type OpenTool, type ObjectSection, type SceneEntity} from "../scene/scene-objects";
+import {ObjectIcon, ObjectPanelFrame} from "../scene/ObjectTools";
+import {capability, sceneObjects, type ObjectId, type OpenTool, type ObjectSection, type SceneEntity} from "../scene/scene-objects";
 import {robotIssues} from "../robots/robot-issues";
-import {ProgramControls, type RunActions} from "../scene/SceneRuntime";
+import InstancePrograms from '../scene/InstancePrograms';
+import type {RunActions} from "../scene/SceneRuntime";
 import SceneDevices from "../scene/SceneDevices";
 import SceneRemotes from "../control/SceneRemotes";
-import PropertySection from "../ui/PropertySection";
+import InspectorGroup from '../scene/InspectorGroup';
+import TransformFields from '../scene/TransformFields';
+import {Boxes as ComponentIcon, Layers3 as SceneIcon, Mountain as TerrainIcon, Grip as ContactIcon} from 'lucide-react';
 import InspectorField from "../ui/InspectorField";
 import GroundFrictionField from "../scene/GroundFrictionField";
 import {PropertyRow,PropertyRows} from "../ui/PropertyRows";
+import SceneConsole from '../scene/SceneConsole';
 import SceneStatusBar from "../scene/SceneStatusBar";
+import SceneTransport from "../scene/SceneTransport";
 import SceneSelector from "../scene/SceneSelector";
 import NavigationView from "../navigation/NavigationView";
-import SceneAddMenu, {sceneCreationEntries} from "../scene/SceneAddMenu";
-import EditorContextMenu, {type EditorMenuEntry} from "./EditorContextMenu";
+import EditorContextMenu from "./EditorContextMenu";
+import {hierarchyEntries} from "./hierarchy-menu";
 import SceneObjectProperties, {SceneIdentifier} from "../scene/SceneObjectProperties";
-import type {ObjectGeometry} from "../api";
 import {sceneModels} from "../scene/scene-models";
 import {hosted} from "../downloads/peer";
 import {browserWorker, offlineEditor} from "../simulation/engine";
@@ -29,8 +38,7 @@ import type {Preparation} from "../ui/usePreparedView";
 import type {SceneEdit} from "../scene/edits";
 import type {SceneSource} from "../scene/scene-source";
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Actions, Layout, Model, TabNode } from "flexlayout-react";
-import "flexlayout-react/style/light.css";
+import { Model, TabNode } from "flexlayout-react";
 import {
   defaultLayout,
   loadLayout,
@@ -41,10 +49,10 @@ import {
 import {
   Box,
   IconButton,
-  Menu,
   Button,
   Tooltip,
-  Divider,
+  Collapse,
+  useTheme,
   List,
   ListItemButton,
   ListItemIcon,
@@ -53,30 +61,13 @@ import {
   Typography,
   TextField,
   MenuItem,
-  FormControlLabel,
-  Checkbox,
   Dialog,
   DialogTitle,
   DialogContent,
   DialogActions,
 } from "@mui/material";
 import {
-  Bot, Cpu, FileDown, FileUp,
-  Ellipsis,
-  FolderOpen,
-  Layers,
-  Play, Pause,
-  Square,
-  ChevronLeft,
-  Menu as MenuIcon,
-  Save,
-  FileCheck,
-  Undo2,
-  FolderInput,
-  RefreshCw,
-  PanelsTopLeft,
-  FilePlus2,
-  Copy, ClipboardPaste, Trash2, Pencil, RotateCcw, Move3D, Crosshair, Plus, Scissors, Redo2, Settings2, ChevronDown, ChevronRight,
+  ChevronLeft, Save, ChevronRight,
 } from "lucide-react";
 import type { Catalog, Status } from "../api";
 const SceneViewport = lazy(() => import("../scene/SceneViewport"));
@@ -117,7 +108,7 @@ export default function ProjectEditor({
   const [selection,setSelection]=useState<{scope:string;id:ObjectId;motor?:string}>();
   const target = selection?.scope===graph.scope ? graph.byId.get(selection.id) ?? graph.root : graph.root;
   const selected = target.id;
-  const motor = target.kind==='robot' && selection?.motor && target.parts[selection.motor] ? selection.motor : undefined;
+  const motor = target.kind==='robot' && selection?.motor && target.definition?.motors.some(item => item.name === selection.motor) ? selection.motor : undefined;
   const setSelected=(id:ObjectId,motor?:string)=>setSelection({scope:graph.scope,id,motor});
   const panelRoot=useRef<HTMLDivElement>(null);
   const [sectionRequest,setSectionRequest]=useState<{section:ObjectSection;key:string}>();
@@ -125,18 +116,16 @@ export default function ProjectEditor({
     [sceneName, setSceneName] = useState("");
   const [hierarchyMenu,setHierarchyMenu]=useState<{left:number;top:number;target:string|null;mesh?:string}|null>(null);
   const [sceneSelectorOpen, setSceneSelectorOpen] = useState(false);
-  const [sceneTarget,setSceneTarget]=useState<string|null>(null);
   const [copySceneSource,setCopySceneSource]=useState<string|null>(null);
   const clipboard = editor.clipboard;
   const [renaming,setRenaming]=useState<string|null>(null),[renameValue,setRenameValue]=useState('');
   const [focusRequest,setFocusRequest]=useState(0);
   const [sceneExpanded,setSceneExpanded]=useState(true);
+  const {transitions} = useTheme();
+  const treeDuration = sceneExpanded ? transitions.duration.short : transitions.duration.shorter;
+  const treeEasing = sceneExpanded ? transitions.easing.easeOut : transitions.easing.easeIn;
   const object=editor.draft?.objects?.find(o=>o.id===selected);
   const needsRestart=liveScene.phase==='failed'||(!hosted&&liveScene.robots.some(r=>r.phase==='failed'));
-  const [sceneMenu, setSceneMenu] = useState<{
-    left: number;
-    top: number;
-  } | null>(null);
   const [layout, setLayout] = useState(() => loadLayout(layoutKey));
   const [docks,setDocks]=useState(()=>visibleControls(layout));
   useEffect(()=>setDocks(visibleControls(layout)),[layout]);
@@ -148,7 +137,6 @@ export default function ProjectEditor({
   const scene = {id:graph.root.label,robots:graph.robots};
   const robot = target.kind==='robot' ? target : undefined;
   const instance = robot?.instance;
-  const template = robot?.template;
   const online = browser || connected !== false;
   const canStop = browser ? simulation.locked : !['configured','stopped'].includes(liveScene.phase);
   const canStart = !canStop || needsRestart;
@@ -157,7 +145,7 @@ export default function ProjectEditor({
   const run:RunActions=browser ? {
     scene:liveScene,online,
     response:simulation.session?.response,
-    disabled:!browserWorker||editor.working||!editor.draft||!catalog||!!simulation.session?.paused,
+    disabled:!browserWorker||editor.working||!editor.draft||!catalog||(simulation.locked && !!simulation.session?.paused),
     start:canStart?()=>{
       if(!simulation.start())return;
       const active=robot??(graph.robots.length===1?graph.robots[0]:undefined);
@@ -209,17 +197,19 @@ export default function ProjectEditor({
     showPanel(panel);
   };
   const context={graph,target,open};
-  const pick=(id:ObjectId)=>{
+  const focusMotor=(name:string,entity:SceneEntity=target)=>{
+    if(entity.kind!=='robot'||!entity.definition?.motors.some(motor => motor.name === name))return;
+    setSelected(entity.id,name);
+    if((layout.getNodeById('viewport') as TabNode|undefined)?.isVisible())setFocusRequest(n=>n+1);
+  };
+  const pick=(id:ObjectId,part?:string)=>{
     const entity=graph.byId.get(id);
     if(!entity)return;
-    setSelected(id);
     if(id!==null)setSceneExpanded(true);
-  };
-
-  const focusMotor=(name:string)=>{
-    if(target.kind!=='robot'||!target.parts[name])return;
-    setSelected(target.id,name);
-    if((layout.getNodeById('viewport') as TabNode|undefined)?.isVisible())setFocusRequest(n=>n+1);
+    if(part && entity.kind==='robot'){
+      focusMotor(part, entity);
+      showPanel('devices');
+    }else setSelected(id);
   };
   useEffect(()=>{
     setHierarchyMenu(null);setRenaming(null);setSectionRequest(undefined);
@@ -228,10 +218,11 @@ export default function ProjectEditor({
   useEffect(()=>{
     if(selection&&(selection.scope!==graph.scope||selection.id!==selected))setSelection(undefined);
   },[graph.scope,selected,selection]);
-  useEffect(()=>{
-    const selectedRow=panelRoot.current?.querySelector('.dock-content-hierarchy [data-selected="true"]');
-    selectedRow?.scrollIntoView?.({block:'nearest'});
-  },[target.key,focusRequest,sceneExpanded]);
+  const revealSelection = () => {
+    const row = panelRoot.current?.querySelector('.dock-content-hierarchy [data-selected="true"]');
+    row?.scrollIntoView?.({block:'nearest'});
+  };
+  useEffect(revealSelection, [target.key, focusRequest]);
   useEffect(()=>{
     if(!sectionRequest || sectionRequest.key!==target.key)return;
     const frame=requestAnimationFrame(()=>{
@@ -245,19 +236,39 @@ export default function ProjectEditor({
   const apply = (action:SceneEdit, accepted?:() => void) => {
     if (editDisabled && action.type !== 'copy') return;
     editor.applyEdit(action, result => {
-      if (result.selection !== undefined) setSelected(result.selection);
+      if (result.selection !== undefined) {
+        if (result.selection !== null) setSceneExpanded(true);
+        setSelected(result.selection);
+      }
       accepted?.();
     });
   };
-  const addRobot = (key:string) => apply({type:'addRobot', key});
-  const addObject = (geometry:ObjectGeometry) => apply({type:'addObject', geometry});
+  const faults = simulation.locked ? simulation.motorFaults : undefined;
+  const faultParts: FaultPart[] = [];
   const issues = robotIssues(liveScene, online, (runtime, programs) => {
     const entity = graph.robots.find(item => item.runtime === runtime);
     if (!entity) return;
     if (programs && capability('programs').supports(entity))
       return {label: '查看实例程序', run: () => open(entity, 'programs')};
     return {label: '在场景中定位', run: () => locate(entity)};
-  });
+  }, graph.robots);
+  for (const entity of graph.robots) {
+    const motorFaults = faults?.states.filter(state => state.robot === entity.id);
+    if (!motorFaults?.length) continue;
+    for (const {motor} of motorFaults) {
+      const meshes = entity.parts[motor];
+      if (meshes?.length) faultParts.push({robot:entity.id, motor, meshes});
+    }
+    const key = 'sim:' + entity.id;
+    const details = motorFaults.map(state => state.motor + ' · ' + motorFaultLabels[state.fault]);
+    const issue = issues.find(item => item.key === key);
+    if (issue) issue.details.push(...details);
+    else issues.push({key, name:entity.label, details, action:{
+      label:'查看电机状态', run:() => pick(entity.id, motorFaults[0].motor),
+    }});
+  }
+  const faultTarget = robot?.definition?.motors.length ? robot
+    : graph.robots.find(entity => entity.definition?.motors.length);
   useEffect(() => {
     if (!editor.dirty || simulation.locked) return;
     const guard = (event: BeforeUnloadEvent) => {
@@ -267,141 +278,126 @@ export default function ProjectEditor({
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
   }, [editor.dirty,simulation.locked]);
-  const menuTarget=hierarchyMenu?hierarchyMenu.target:selected;
-  const targetInstance=editor.draft?.robots.find(item=>item.id===menuTarget);
-  const targetObject=editor.draft?.objects?.find(item=>item.id===menuTarget);
-  const targetItem=targetInstance||targetObject;
-  const pasteItem = () => apply({type:'paste'});
-  const removeTarget = () => apply({type:'remove', id:menuTarget});
-  const resetTarget = (part:'position' | 'rotation' | 'both') => apply({type:'reset', id:menuTarget, part});
+  const menuTarget = hierarchyMenu?.target;
+  const menuEntity = menuTarget === '@scene' ? graph.root : menuTarget ? graph.byId.get(menuTarget) : null;
+  const rename = (id:string) => {
+    setSceneExpanded(true);
+    showPanel('hierarchy');
+    setRenaming(id);
+    setRenameValue(id);
+  };
   const finishRename = () => apply({type:'rename', id:renaming, name:renameValue}, () => setRenaming(null));
-  const focusSelected = () => locate(target, motor);
-  const copyTarget = () => apply({type:'copy', id:menuTarget});
-  const cutTarget = () => apply({type:'cut', id:menuTarget});
-  const duplicateTarget = () => apply({type:'duplicate', id:menuTarget});
-  const renameTarget = () => {if (targetItem) {setRenaming(targetItem.id);setRenameValue(targetItem.id);}};
-  const templateForTarget = editor.workspace?.templates.find(t => t.key === targetInstance?.template);
-  const changeTargetTemplate = (key:string) => apply({type:'variant', id:menuTarget, key});
-  const matchedMotors=motorsAtMesh(target,hierarchyMenu?.mesh);
-  const hierarchyEntries:EditorMenuEntry[]=[
-    ...(targetItem?[
-      ...matchedMotors.map(name=>({id:'motor-'+name,label:'查看电机 '+name,icon:<Cpu size={16}/>,action:()=>{focusMotor(name);showPanel('devices');}})),
-      ...objectMenu(target,open),
-      ...(target.kind==='robot'&&target.definition?[debugMenu(debug,target,matchedMotors[0])]:[]),
-      ...(targetInstance&&templateForTarget?[{id:'robot-settings',label:'机器人',icon:<Bot size={16}/>,dividerBefore:true,children:[
-        {id:'select-proto',label:'切换 PROTO',disabled:editDisabled,children:(editor.workspace?.templates||[]).filter(t=>t.is_current!==false&&t.definition_id===templateForTarget.definition_id&&t.version===templateForTarget.version).map(t=>({id:t.key,label:t.variant_name||t.variant_id||'基础 PROTO',checked:t.key===targetInstance.template,action:()=>changeTargetTemplate(t.key)}))},
-        {id:'programs',label:'场景程序',disabled:editDisabled,children:[
-          {id:'all-programs',label:'使用定义中的全部程序',checked:targetInstance.programs===null,
-            action:()=>apply({type:'programs', id:menuTarget, all:true})},
-          ...templateForTarget.programs.map(program=>({id:program,label:program,
-            checked:targetInstance.programs===null||targetInstance.programs.includes(program),
-            action:()=>apply({type:'program', id:menuTarget, program})})),
-        ]},
-      ]}]:[]),
-      {id:'transform',label:'变换',icon:<Move3D size={16}/>,disabled:editDisabled,children:[
-        {id:'reset-position',label:'重置位置',action:()=>resetTarget('position')},
-        {id:'reset-rotation',label:'重置旋转',action:()=>resetTarget('rotation')},
-        {id:'reset-transform',label:'重置位置和旋转',icon:<RotateCcw size={16}/>,action:()=>resetTarget('both')},
-      ]},
-
-      {id:'rename',label:'重命名',shortcut:'F2',icon:<Pencil size={16}/>,dividerBefore:true,disabled:editDisabled,action:renameTarget},
-      {id:'duplicate',label:'创建副本',shortcut:'Ctrl+D',icon:<Copy size={16}/>,disabled:editDisabled,action:duplicateTarget},
-      {id:'cut',label:'剪切',shortcut:'Ctrl+X',icon:<Scissors size={16}/>,disabled:editDisabled,action:cutTarget},
-      {id:'copy',label:'复制',shortcut:'Ctrl+C',icon:<Copy size={16}/>,action:copyTarget},
-      {id:'paste',label:'粘贴',shortcut:'Ctrl+V',icon:<ClipboardPaste size={16}/>,disabled:editDisabled||!clipboard,action:pasteItem},
-      {id:'delete',label:'删除',shortcut:'Delete',icon:<Trash2 size={16}/>,disabled:editDisabled,danger:true,dividerBefore:true,action:removeTarget},
-    ]:[
-      ...sceneCreationEntries(editor.workspace?.templates||[],editDisabled,addRobot,addObject).map(entry=>({...entry,id:'create-'+entry.id,label:entry.id==='robots'?'添加机器人':'3D 物体'})),
-      {id:'paste',label:'粘贴',shortcut:'Ctrl+V',icon:<ClipboardPaste size={16}/>,dividerBefore:true,disabled:editDisabled||!clipboard,action:pasteItem},
-      {id:'undo',label:'撤销',shortcut:'Ctrl+Z',icon:<Undo2 size={16}/>,disabled:editDisabled||!editor.canUndo,action:editor.undo},
-      {id:'redo',label:'重做',shortcut:'Ctrl+Shift+Z',icon:<Redo2 size={16}/>,disabled:editDisabled||!editor.canRedo,action:editor.redo},
-      {id:'expand-all',label:'展开层级',dividerBefore:true,action:()=>setSceneExpanded(true)},
-      {id:'collapse-all',label:'折叠层级',action:()=>setSceneExpanded(false)},
-    ]),
-  ];
-  const sceneNodeEntries:EditorMenuEntry[]=[
-    ...objectMenu(graph.root,open),
-    {id:'save',label:'保存场景',dividerBefore:true,shortcut:'Ctrl+S',icon:<Save size={16}/>,disabled:editDisabled||!editor.dirty,action:()=>void editor.save()},
-    {id:'validate',label:'校验场景',icon:<FileCheck size={16}/>,disabled:editDisabled,action:()=>void editor.validate()},
-    {id:'load',label:'加载场景',icon:<FolderInput size={16}/>,disabled:editDisabled||editor.dirty||!editor.saved?.revision||!['configured','stopped','failed'].includes(liveScene.phase),action:()=>void editor.load()},
-    {id:'expand-scene',label:sceneExpanded?'折叠层级':'展开层级',dividerBefore:true,action:()=>setSceneExpanded(value=>!value)},
-    ...sceneCreationEntries(editor.workspace?.templates||[],editDisabled,addRobot,addObject).map((entry,index)=>({...entry,label:entry.id==='robots'?'添加机器人':'3D 物体',dividerBefore:index===0})),
-  ];
+  const menuEntries = hierarchyMenu && menuEntity !== undefined ? hierarchyEntries({
+    target:menuEntity, mesh:hierarchyMenu.mesh, templates:editor.workspace.templates, open, edit:apply,
+    rename:() => {if (menuEntity?.id) rename(menuEntity.id);},
+    inspectMotor:name => {focusMotor(name); showPanel('devices');}, debug:debug.open,
+    editable:!editDisabled, canPaste:!!clipboard,
+    undo:editor.canUndo ? editor.undo : undefined, redo:editor.canRedo ? editor.redo : undefined,
+    expanded:sceneExpanded, toggle:() => setSceneExpanded(value => !value),
+  }) : [];
+  const saveShortcut = (event:React.KeyboardEvent) => {
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's' || event.altKey || event.shiftKey) return;
+    if ((event.target as HTMLElement).closest('[role="dialog"], .xterm, .remote-control, .teaching-control')) return;
+    event.preventDefault();
+    if (editor.dirty && !editDisabled && !event.repeat) void editor.save();
+  };
   const onHierarchyKeyDown=(event:React.KeyboardEvent)=>{
     if((event.target as HTMLElement).closest('input,textarea,[contenteditable="true"]'))return;
     if(event.key==='ContextMenu'||(event.shiftKey&&event.key==='F10')){
       event.preventDefault();event.stopPropagation();
-      const rect=event.currentTarget.querySelector('[data-selected="true"]')?.getBoundingClientRect()??event.currentTarget.getBoundingClientRect();
-      setHierarchyMenu({target:selected??'@scene',left:rect.left+32,top:rect.bottom});
+      const row = (event.target as HTMLElement).closest<HTMLElement>('[data-hierarchy-target]');
+      const key = row?.dataset.hierarchyTarget ?? null;
+      const rect = (row ?? event.currentTarget).getBoundingClientRect();
+      if (key !== (selected ?? '@scene')) pick(key === '@scene' ? null : key);
+      setHierarchyMenu({target:key, left:rect.left + 32, top:row ? rect.bottom : rect.top + 16});
       return;
     }
     const modifier=event.ctrlKey||event.metaKey,key=event.key.toLowerCase();
+    const editableTarget = target.kind==='robot'||target.kind==='object';
     let action:(()=>void)|undefined;
-    if(modifier&&key==='s'&&!editDisabled)action=()=>void editor.save();
-    else if(!editDisabled){
+    if (!editDisabled) {
       if(modifier&&key==='z')action=event.shiftKey?editor.redo:editor.undo;
       if(modifier&&key==='y')action=editor.redo;
-      if(modifier&&key==='v'&&clipboard)action=pasteItem;
-      if(targetItem){
-        if(modifier&&key==='c')action=copyTarget;
-        if(modifier&&key==='x')action=cutTarget;
-        if(modifier&&key==='d')action=duplicateTarget;
-        if(event.key==='F2')action=renameTarget;
-        if(event.key==='Delete')action=removeTarget;
+      if(modifier&&key==='v'&&clipboard)action=()=>apply({type:'paste'});
+      if(editableTarget){
+        if(modifier&&key==='x')action=()=>apply({type:'cut',id:target.id});
+        if(modifier&&key==='d')action=()=>apply({type:'duplicate',id:target.id});
+        if(event.key==='F2')action=()=>rename(target.id);
+        if(event.key==='Delete')action=()=>apply({type:'remove',id:target.id});
       }
     }
-    if(targetItem&&!modifier&&key==='f')action=focusSelected;
+    if(editableTarget && modifier && key==='c')action=()=>apply({type:'copy',id:target.id});
+    if(!modifier&&key==='f')action=()=>locate(target,motor);
     if(action){event.preventDefault();event.stopPropagation();action();}
   };
-  const openHierarchyMenu=(event:React.MouseEvent,target:string|null)=>{
-    event.preventDefault();event.stopPropagation();pick(target==='@scene'?null:target);
-    const rect=event.currentTarget.getBoundingClientRect();
-    setHierarchyMenu({left:event.clientX||rect.left,top:event.clientY||rect.bottom,target});
-  };
+  const hierarchyEvents = useHierarchyMenu(graph.scope, request => {
+    pick(request.target === '@scene' ? null : request.target);
+    setHierarchyMenu(request);
+  });
+  const hierarchyHint = editDisabled ? '右键或长按打开层级操作' : '右键或长按添加机器人或物体，键盘使用 Shift+F10';
   const hierarchyName=(id:string)=>renaming===id?<TextField size="small" autoFocus value={renameValue} slotProps={{htmlInput:{'aria-label':'重命名实例'}}}
-    onFocus={event=>event.target.select()} onClick={event=>event.stopPropagation()} onChange={event=>setRenameValue(event.target.value)}
+    onFocus={event=>event.target.select()} onContextMenu={event=>event.stopPropagation()} onClick={event=>event.stopPropagation()} onChange={event=>setRenameValue(event.target.value)}
     onBlur={()=>setRenaming(null)} onKeyDown={event=>{event.stopPropagation();if(event.key==='Enter'){event.preventDefault();finishRename();}if(event.key==='Escape')setRenaming(null);}}/>:<ListItemText primary={id} title={id} slotProps={{primary:{noWrap:true}}}/>;
+  // A child's icon starts directly beneath the scene label.
+  const disclosureWidth = 28, iconWidth = 26, iconGap = 4;
+  const hierarchyRow = (entity: SceneEntity) => {
+    const root = entity.kind === 'scene', key = entity.id ?? '@scene', chosen = selected === entity.id;
+    return <Box component={root ? 'div' : 'li'} key={entity.key} data-hierarchy-target={key} data-selected={chosen}
+      sx={{display:'flex', alignItems:'center', minHeight:38,
+        bgcolor:chosen ? 'action.selected' : undefined, '&:hover':{bgcolor:'action.hover'}}}>
+      {root && <IconButton size="small" aria-label={sceneExpanded ? '折叠场景' : '展开场景'}
+        aria-expanded={sceneExpanded} onClick={() => setSceneExpanded(value => !value)}
+        sx={{width:disclosureWidth, height:disclosureWidth, '& svg':{
+          transform:sceneExpanded ? 'rotate(90deg)' : 'rotate(0deg)',
+          transition:transitions.create('transform', {duration:treeDuration, easing:treeEasing}),
+        }}}>
+        <ChevronRight size={16}/>
+      </IconButton>}
+      <ListItemButton aria-label={entity.label} aria-keyshortcuts="Shift+F10"
+        aria-description={root ? hierarchyHint : undefined}
+        sx={{py:.5, pl:(root ? iconGap : disclosureWidth + iconGap + iconWidth) + 'px', pr:1, minWidth:0}}
+        onClick={() => pick(entity.id)} onDoubleClick={() => locate(entity)}>
+        <ListItemIcon sx={{minWidth:iconWidth, color:chosen ? 'primary.main' : 'text.secondary'}}>
+          <ObjectIcon target={entity}/>
+        </ListItemIcon>
+        {root || entity.kind === 'world'
+          ? <ListItemText primary={entity.label} title={root ? entity.label + ' · ' + hierarchyHint : entity.label} slotProps={{primary:{noWrap:true}}}/>
+          : hierarchyName(entity.label)}
+      </ListItemButton>
+    </Box>;
+  };
   const hierarchy = (
-    <Box sx={{height:'100%',minHeight:120}} aria-label="层级面板" tabIndex={0} onKeyDown={onHierarchyKeyDown} onContextMenu={event=>openHierarchyMenu(event,null)}>
-      <SceneAddMenu templates={editor.workspace?.templates||[]} disabled={editDisabled} onRobot={addRobot} onObject={addObject}/>
-      <List dense>
-        {graph.entities.filter(entity=>sceneExpanded||entity.kind==='scene').map(entity=>{
-          const root=entity.kind==='scene', key=entity.id??'@scene', chosen=selected===entity.id;
-          return <Box component="li" key={entity.key} sx={{display:'flex',alignItems:'center',minHeight:38,
-            bgcolor:chosen?'action.selected':undefined,'&:hover':{bgcolor:'action.hover'},
-            '& .object-more':{opacity:.55},'&:hover .object-more, &:focus-within .object-more':{opacity:1}}}
-            data-selected={chosen} onContextMenu={event=>openHierarchyMenu(event,key)}>
-            {root&&<IconButton size="small" aria-label={sceneExpanded?'折叠场景':'展开场景'} aria-expanded={sceneExpanded} onClick={()=>setSceneExpanded(value=>!value)}>
-              {sceneExpanded?<ChevronDown size={16}/>:<ChevronRight size={16}/>}
-            </IconButton>}
-            <ListItemButton aria-label={entity.label} sx={{py:.5,pl:root ? .5 : 3.75,pr:.5,minWidth:0}}
-              onClick={()=>pick(entity.id)} onDoubleClick={()=>locate(entity)}>
-              <ListItemIcon sx={{minWidth:26,color:chosen?'primary.main':'text.secondary'}}><ObjectIcon target={entity}/></ListItemIcon>
-              {root||entity.kind==='world'?<ListItemText primary={entity.label}/>:hierarchyName(entity.label)}
-            </ListItemButton>
-            <Tooltip title="更多操作"><IconButton size="small" className="object-more" aria-label={'管理对象 '+entity.label}
-              aria-haspopup="menu" onClick={event=>openHierarchyMenu(event,key)} sx={{mr:.5}}><Ellipsis size={17}/></IconButton></Tooltip>
-          </Box>;
-        })}
+    <Box sx={{height:'100%',minHeight:120,userSelect:'none',WebkitTouchCallout:'none',
+      '& input':{userSelect:'text',WebkitTouchCallout:'default'}}} aria-label="层级面板" tabIndex={0}
+      aria-keyshortcuts="Shift+F10" onKeyDown={onHierarchyKeyDown} {...hierarchyEvents}>
+      <List dense sx={{py:.5}}>
+        <li>
+          {hierarchyRow(graph.root)}
+          <Collapse in={sceneExpanded} timeout={treeDuration} easing={treeEasing} unmountOnExit onEntered={revealSelection}>
+            <List dense disablePadding aria-label="场景对象">
+              {graph.entities.slice(1).map(hierarchyRow)}
+            </List>
+          </Collapse>
+        </li>
       </List>
     </Box>
   );
-  const inspector = selected==='@world'&&editor.draft?.world?<Stack spacing={3}>
-    <PropertySection title="场地资源"><Property label="资源" value={editor.draft.world.key}/>
+  const inspector = selected==='@world'&&editor.draft?.world?<Stack>
+    <InspectorGroup icon={TerrainIcon} title="场地资源"><Property label="资源" value={editor.draft.world.key}/>
     <Property label="资源指纹" value={editor.draft.world.fingerprint}/>
-    <Property label="场景预览" value={editor.draft.world.mesh_url?'可用':'缺少预览'}/></PropertySection>
-    <PropertySection title="地面接触" section="physics">
+    <Property label="场景预览" value={editor.draft.world.mesh_url?'可用':'缺少预览'}/></InspectorGroup>
+    <InspectorGroup icon={ContactIcon} title="地面接触" section="physics">
       <GroundFrictionField disabled={editDisabled} value={editor.draft.ground_friction}
         onChange={value=>apply({type:'ground', field:'ground_friction', value})}/>
       <GroundFrictionField label="滚动阻力系数" maximum={1} placeholder="默认 0.005" disabled={editDisabled}
         value={editor.draft.ground_rolling_resistance} onChange={value=>apply({type:'ground', field:'ground_rolling_resistance', value})}/>
       <Typography variant="caption" color="text.secondary">滚动阻力作用于轮轴，默认值为 0.005，设为 0 可关闭。{browser?'下次启动仿真时生效。':'保存并重新加载后生效。'}</Typography>
-    </PropertySection>
+    </InspectorGroup>
   </Stack>:object && editor.draft ? <SceneObjectProperties object={object} draft={editor.draft} disabled={editDisabled} apply={apply}/> : (
-    <Stack spacing={3}>
+    <Stack>
       {robot && instance && editor.draft ? (
         <>
-          <PropertySection title="实例配置">
+          <InspectorGroup icon={ComponentIcon} title="实例配置">
           <SceneIdentifier label="实例标识" draft={editor.draft} id={instance.id} disabled={editDisabled} apply={apply}/>
           <InspectorField
             size="small"
@@ -417,60 +413,12 @@ export default function ProjectEditor({
               </MenuItem>
             ))}
           </InspectorField>
-          </PropertySection>
-          <PropertySection title="初始位姿" section="pose">
-          {(["X", "Y", "Z"] as const).map((axis, index) => (
-            <InspectorField
-              key={axis}
-              size="small"
-              type="number"
-              label={axis + " 位置（米）"}
-              value={instance.translation_m[index]}
-              disabled={editDisabled}
-              onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n)) apply({type:'coordinate', id:selected, axis:index, value:n});
-              }}
-              slotProps={{ htmlInput: { step: 0.1 } }}
-            />
-          ))}
-          <InspectorField
-            size="small"
-            type="number"
-            label="朝向（弧度）"
-            value={instance.yaw_rad}
-            disabled={editDisabled}
-            onChange={(e) => {
-              const n = Number(e.target.value);
-              if (Number.isFinite(n)) apply({type:'pose', id:selected, value:{yaw_rad:n}});
-            }}
-            slotProps={{ htmlInput: { step: 0.1 } }}
-          />
-          </PropertySection>
-          <PropertySection title="实例程序" section="programs">
-          <FormControlLabel
-            control={
-              <Checkbox
-                checked={instance.programs === null}
-                disabled={editDisabled}
-                onChange={(_, all) => apply({type:'programs', id:selected, all})}
-              />
-            }
-            label="使用定义中的全部程序"
-          />
-          <ProgramControls robot={robot.runtime} run={run} definitions={template?.programs ?? []}
-            enabled={instance.programs} disabled={editDisabled} onChange={(program, enabled) => apply({type:'program', id:selected, program, enabled})}/>
-          </PropertySection>
-          <Button
-            color="error"
-            disabled={editDisabled}
-            onClick={() => apply({type:'remove', id:selected})}
-          >
-            移除实例
-          </Button>
+          </InspectorGroup>
+          <TransformFields entity={instance} disabled={editDisabled} apply={apply}/>
+          <InstancePrograms target={robot} run={run} disabled={editDisabled} apply={apply}/>
         </>
       ) : (
-        <PropertySection title="场景概况">
+        <InspectorGroup icon={SceneIcon} title="场景概况">
           <Property
             label="物理步进"
             value={!browser&&!graph.bound?"当前版本未加载":liveScene.physics_running ? "运行中" : simulation.session?.paused ? "已暂停" : "未运行"}
@@ -480,7 +428,7 @@ export default function ProjectEditor({
             label="赛事"
             value={!graph.bound?"当前版本未加载":liveScene.competition_enabled ? "已启用" : "未启用"}
           />}
-        </PropertySection>
+        </InspectorGroup>
       )}
     </Stack>
   );
@@ -499,6 +447,7 @@ export default function ProjectEditor({
         focusRequest={focusRequest}
         disabled={editDisabled}
         onSelect={pick}
+        faultParts={faultParts}
         partNames={robot&&motor?robot.parts[motor]:undefined}
         onObjectMenu={(id,left,top,mesh)=>{pick(id);setHierarchyMenu({left,top,target:id,mesh});}}
         onChange={(id, value) => apply({type:'pose', id, value})}
@@ -518,145 +467,111 @@ export default function ProjectEditor({
       response={run.response} paused={browser&&simulation.session?.paused}
       denoise={browser?simulation.session?.input.document.robots.find(r=>r.id===robot.id)?.denoise:undefined}/>;
   };
-  const sceneMenuActions = (entries: EditorMenuEntry[]): EditorMenuEntry[] => entries.filter(entry => !browser || !['load-selected','load-scene'].includes(entry.id)).map(entry => ({
-    ...entry,
-    children: entry.children ? sceneMenuActions(entry.children) : undefined,
-    action: entry.action ? () => { setSceneSelectorOpen(false); entry.action?.(); } : undefined,
-  }));
+  const canLoad = !browser && !disabled && !editDisabled && ['configured','stopped','failed'].includes(liveScene.phase);
   return (
-    <Box ref={panelRoot} className="project-editor">
-      <Stack
-        direction="row"
-        className="editor-toolbar"
-        spacing={1}
-        sx={{ alignItems: "center", flexWrap: "wrap", gap: 1 }}
-      >
-        {onExit && (
-          <IconButton
-            aria-label="返回项目"
-            onClick={() => {
-              if (editor.dirty && !simulation.locked)
-                notify("请先保存或放弃当前场景修改。", "warning");
-              else onExit();
-            }}
-          >
-            <ChevronLeft size={20} />
-          </IconButton>
-        )}
-        {offlineEditor&&<input ref={importFile} type="file" aria-label="选择场景文件" hidden accept=".json,application/json"
-          onChange={e=>{
-            const file=e.target.files?.[0];
-            e.target.value='';
-            if(file&&!editDisabled)void editor.importScene(file).then(ok=>{if(ok)setSelected(null);});
-          }}/>}
-        <ProjectMenu v={debug} layout={layout} openControl={openControl} extra={[
-          {id:'validate',label:'校验场景',dividerBefore:true,disabled:editDisabled,icon:<FileCheck size={20}/>,action:()=>void editor.validate()},
-          {id:'save',label:'保存场景',disabled:editDisabled||!editor.dirty,icon:<Save size={20}/>,action:()=>void editor.save()},
-          {id:'discard',label:'放弃修改',disabled:editDisabled||!editor.dirty,icon:<Undo2 size={20}/>,action:()=>void editor.discard()},
-          ...(offlineEditor?[
-            {id:'import',label:'导入场景…',disabled:editDisabled||editor.dirty,icon:<FileUp size={20}/>,action:()=>importFile.current?.click()},
-            {id:'export',label:'导出场景',disabled:!editor.draft,icon:<FileDown size={20}/>,action:editor.exportScene},
-          ]:[]),
-          {id:'load',label:'加载场景',icon:<FolderInput size={20}/>,
-            disabled:disabled||editor.working||editor.dirty||editor.applied||!['configured','stopped'].includes(liveScene.phase),action:()=>void editor.load()},
-          {id:'refresh',label:'刷新',disabled:simulation.locked||editor.working,dividerBefore:true,icon:<RefreshCw size={20}/>,action:()=>void editor.retry()},
-          {id:'reset',label:'重置布局',icon:<PanelsTopLeft size={20}/>,action:()=>{
-            const model=Model.fromJson(defaultLayout());setLayout(model);saveLayout(layoutKey,model);
-          }},
-        ].filter(item => !browser || item.id !== 'load')}/>
-        <Typography variant="subtitle2" noWrap sx={{maxWidth:170}}>{offlineEditor?'GKD Arena':projectId}</Typography>
-        <SceneSelector
-          open={sceneSelectorOpen}
-          contextMenuOpen={!!sceneMenu}
-          currentKey={editor.saved?.key}
-          currentName={scene.id}
-          scenes={editor.workspace?.scenes || []}
-          busy={editor.working||simulation.locked}
-          dirty={editor.dirty}
-          onOpen={() => setSceneSelectorOpen(true)}
-          onClose={() => setSceneSelectorOpen(false)}
-          onSelect={key => { void editor.open(key); }}
-          onCreate={() => { setCopySceneSource(null); setSceneName(""); setNewScene(true); }}
-          onManage={(event, key) => { if(simulation.locked)return;setSceneTarget(key); setSceneMenu({ left: event.clientX, top: event.clientY }); }}
-        />
-        <Box sx={{ flexGrow: 1 }} />
-        {browser&&!browserWorker&&<Typography variant="caption" color="warning.main">
-          当前版本未包含浏览器仿真模块
-        </Typography>}
-        {browser && liveScene.phase==='running' && <Button size="small" variant="outlined"
-          startIcon={simulation.session?.paused?<Play size={15}/>:<Pause size={15}/>}
-          onClick={simulation.session?.togglePause}>{simulation.session?.paused?'继续仿真':'暂停仿真'}</Button>}
-        <Button
-          size="small"
-          variant="contained"
-          sx={{display:browser && simulation.locked?'none':undefined}}
-          disabled={run.disabled||!run.start}
-          startIcon={<Play size={15} />}
-          onClick={run.start}
-        >
-          {browser ? liveScene.phase==='starting'?'正在启动…':needsRestart?'重新启动仿真':'启动仿真'
-            : needsRestart?"重新启动场景":"启动场景"}
-        </Button>
-        <Button
-          size="small"
-          variant="outlined"
-          title={browser?'结束本次运行，恢复场景初始姿态':undefined}
-          disabled={browser ? !canStop : run.disabled||!run.stop}
-          startIcon={<Square size={14} />}
-          onClick={run.stop}
-        >
-          {browser ? liveScene.phase==='starting'?'取消启动':'停止仿真'
-            : '停止场景'}
-        </Button>
-      </Stack>
-      <EditorContextMenu key={hierarchyMenu?`${hierarchyMenu.left}:${hierarchyMenu.top}:${hierarchyMenu.target}`:'hierarchy-closed'} label="层级操作" position={hierarchyMenu} entries={hierarchyMenu?.target==='@scene'?sceneNodeEntries.filter(item => !browser || item.id !== 'load'):hierarchyMenu?.target==='@world'?objectMenu(target,open):hierarchyEntries} onClose={()=>setHierarchyMenu(null)}/>
-      <EditorContextMenu key={sceneMenu?`${sceneMenu.left}:${sceneMenu.top}:${sceneTarget}`:'scene-closed'} label="项目场景操作" position={sceneMenu} onClose={()=>setSceneMenu(null)} entries={sceneMenuActions([
-        {id:'create-scene',label:'创建',icon:<Plus size={18}/>,disabled:editor.working,children:[{id:'new-scene',label:'新建场景',icon:<FilePlus2 size={18}/>,action:()=>{setCopySceneSource(null);setSceneName('');setNewScene(true);}}]},
-        ...(sceneTarget?[
-          {id:'open-scene',label:'打开场景',icon:<FolderOpen size={18}/>,disabled:editor.working,action:()=>void editor.open(sceneTarget)},
-          {id:'show-scene',label:'在层级中显示',icon:<Layers size={16}/>,disabled:editor.working||editor.dirty,action:()=>{void editor.open(sceneTarget).then(()=>{setSelected(null);setSceneExpanded(true);showPanel('hierarchy');});}},
-          {id:'load-selected',label:'加载选中场景',icon:<FolderInput size={16}/>,disabled:editor.working||editor.dirty||!['configured','stopped','failed'].includes(liveScene.phase),action:()=>void editor.loadScene(sceneTarget)},
-          {id:'copy-scene',label:'复制为新场景',icon:<Copy size={18}/>,disabled:editor.working,action:()=>{setCopySceneSource(sceneTarget);setSceneName('');setNewScene(true);}},
-        ]:[]),
-        ...(!sceneTarget||sceneTarget===editor.saved?.key?[{id:'save-scene',label:'保存当前场景',shortcut:'Ctrl+S',icon:<Save size={18}/>,disabled:!editor.dirty||editDisabled,dividerBefore:true,action:()=>void editor.save()},
-        {id:'validate-scene',label:'校验当前场景',icon:<FileCheck size={18}/>,disabled:editDisabled,action:()=>void editor.validate()},
-        {id:'load-scene',label:'加载当前场景',icon:<FolderInput size={18}/>,disabled:editDisabled||editor.dirty||!editor.saved?.revision||!['configured','stopped','failed'].includes(liveScene.phase),action:()=>void editor.load()}]:[]),
-        {id:'refresh',label:'刷新项目',icon:<RefreshCw size={18}/>,dividerBefore:true,disabled:editor.working,action:()=>void editor.retry()},
-      ])}/>
-      <Dialog open={newScene} onClose={() => !editor.working && setNewScene(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>{copySceneSource?"复制为新场景":"新建场景"}</DialogTitle>
-        <DialogContent>
-          <TextField
-            autoFocus
-            margin="dense"
-            label="场景标识"
-            value={sceneName}
-            onChange={(e) => setSceneName(e.target.value)}
-            helperText="使用字母、数字、短横线或下划线"
-          />
-        </DialogContent>
-        <DialogActions>
-          <Button disabled={editor.working} onClick={() => setNewScene(false)}>取消</Button>
-          <Button
-            disabled={editor.working || !sceneName.trim()}
-            onClick={async () => {
-              if (await editor.create(sceneName,copySceneSource)) {
-                setNewScene(false);
-                setSceneName("");
-                setSelected(null);
-              }
-            }}
-          >
-            创建
-          </Button>
-        </DialogActions>
-      </Dialog>
-      {tabMenu.menu}
+    <Box ref={panelRoot} className="project-editor" onKeyDown={saveShortcut}>
       <DebugProvider v={debug}>
-      <Box className="editor-dock" aria-label="编辑器可停靠工作区">
-        <Layout
+        <Stack
+          direction="row"
+          className="editor-toolbar scene-toolbar"
+          sx={{alignItems:"center", flexWrap:"wrap"}}
+        >
+          <Stack direction="row" className="scene-identity">
+            {onExit && (
+              <IconButton
+                aria-label="返回项目"
+                onClick={() => {
+                  if (editor.dirty && !simulation.locked)
+                    notify("请先保存或放弃当前场景修改。", "warning");
+                  else onExit();
+                }}
+              >
+                <ChevronLeft size={20} />
+              </IconButton>
+            )}
+            {offlineEditor&&<input ref={importFile} type="file" aria-label="选择场景文件" hidden accept=".json,application/json"
+              onChange={e=>{
+                const file=e.target.files?.[0];
+                e.target.value='';
+                if(file&&!editDisabled)void editor.importScene(file).then(ok=>{if(ok)setSelected(null);});
+              }}/>}
+            <Typography component="span" variant="subtitle2" noWrap className="project-name">
+              {offlineEditor ? 'GKD Arena' : projectId}
+            </Typography>
+            <ChevronRight className="scene-separator" size={15} aria-hidden/>
+            <SceneSelector
+              open={sceneSelectorOpen}
+              currentKey={editor.saved.key}
+              currentName={scene.id}
+              scenes={editor.workspace.scenes}
+              busy={editDisabled}
+              dirty={editor.dirty}
+              onOpen={() => setSceneSelectorOpen(true)}
+              onClose={() => setSceneSelectorOpen(false)}
+              onSelect={key => { void editor.open(key); }}
+              onCreate={source => { setCopySceneSource(source ?? null); setSceneName(''); setNewScene(true); }}
+              onValidate={() => void editor.validate()}
+              onRefresh={() => void editor.retry()}
+              onDiscard={() => void editor.discard()}
+              onLoad={canLoad ? key => void (key === editor.saved.key ? editor.load() : editor.loadScene(key)) : undefined}
+              onImport={offlineEditor ? () => importFile.current?.click() : undefined}
+              onExport={offlineEditor ? editor.exportScene : undefined}
+            />
+            {editor.dirty && <Tooltip title="保存场景 (Ctrl+S)">
+              <IconButton aria-label="保存场景" aria-keyshortcuts="Control+s Meta+s" color="primary" size="small"
+                disabled={editDisabled} onClick={() => void editor.save()}><Save size={18}/></IconButton>
+            </Tooltip>}
+          </Stack>
+          <ProjectTools debug={debug} robots={graph.robots}
+            scene={graph.bound ? liveScene : {...liveScene, id:graph.root.label}}
+            online={online} browser={browser} bound={graph.bound}
+            validate={editDisabled ? undefined : () => void editor.validate()}
+            checkCompatibility={simulation.checkCompatibility}
+            motorFaults={faults && faultTarget ? () => open(faultTarget, 'devices') : undefined}
+            openControl={openControl} resetLayout={() => {
+              const model = Model.fromJson(defaultLayout());
+              setLayout(model);
+              saveLayout(layoutKey, model);
+            }}/>
+          <SceneTransport browser={browser} phase={liveScene.phase} restart={needsRestart}
+            start={run.disabled || (browser && simulation.locked) ? undefined : run.start}
+            stop={!browser && run.disabled ? undefined : run.stop}
+            paused={simulation.session?.paused} togglePause={simulation.session?.togglePause}
+            unavailable={browser && !browserWorker ? '当前版本未包含浏览器仿真模块' : undefined}/>
+        </Stack>
+        <EditorContextMenu key={hierarchyMenu ? JSON.stringify(hierarchyMenu) : 'closed'}
+          label="层级操作" position={hierarchyMenu} entries={menuEntries} onClose={() => setHierarchyMenu(null)}/>
+        <Dialog open={newScene} onClose={() => !editor.working && setNewScene(false)} maxWidth="sm" fullWidth>
+          <DialogTitle>{copySceneSource?"复制为新场景":"新建场景"}</DialogTitle>
+          <DialogContent>
+            <TextField
+              autoFocus
+              margin="dense"
+              label="场景标识"
+              value={sceneName}
+              onChange={(e) => setSceneName(e.target.value)}
+              helperText="使用字母、数字、短横线或下划线"
+            />
+          </DialogContent>
+          <DialogActions>
+            <Button disabled={editor.working} onClick={() => setNewScene(false)}>取消</Button>
+            <Button
+              disabled={editor.working || !sceneName.trim()}
+              onClick={async () => {
+                if (await editor.create(sceneName,copySceneSource)) {
+                  setNewScene(false);
+                  setSceneName("");
+                  setSelected(null);
+                }
+              }}
+            >
+              创建
+            </Button>
+          </DialogActions>
+        </Dialog>
+        {tabMenu.menu}
+        <PanelDock label="编辑器可停靠工作区"
           model={layout}
-          realtimeResize
           onContextMenu={tabMenu.context}
           factory={(node) => {
             const id=node.getId();
@@ -675,18 +590,10 @@ export default function ProjectEditor({
               navigation:<ObjectPanelFrame {...context} panel="navigation">{navigation(node.isVisible())}</ObjectPanelFrame>,
               inspector:<ObjectPanelFrame {...context} panel="inspector">{inspector}</ObjectPanelFrame>,
               devices:<ObjectPanelFrame {...context} panel="devices">
-                {robot&&<SceneDevices target={robot} motor={motor} focusMotor={focusMotor}/>}
+                {robot&&<SceneDevices target={robot} motor={motor} focusRequest={focusRequest} focusMotor={focusMotor} faults={faults}/>}
               </ObjectPanelFrame>,
-              console:<Stack spacing={1} sx={{alignItems:"flex-start"}}>
-                {browser && <Typography variant="body2" color={simulation.session?.error?'error':'text.secondary'}>
-                  {simulation.session?.error || 'MuJoCo 在当前标签页运行。切到后台会暂停并释放操控，返回后需要重新解锁。'}
-                </Typography>}
-                {simulation.session?.error ? null : !online ? <Typography variant="body2">连接已断开，无法获取运行故障。</Typography> :
-                  issues.length ? issues.map(({key,name,details}) =>
-                    <Typography key={key} color="error" variant="body2" sx={{overflowWrap:'anywhere'}}>
-                      {name} · {details.join('、')}
-                    </Typography>) : <Typography variant="body2">暂无运行故障</Typography>}
-              </Stack>,
+              console:<SceneConsole logs={simulation.session?.logs} error={simulation.session?.error}
+                issues={issues} offline={!browser && !online}/>,
             };
             return (
               <Box className={"dock-content dock-content-" + node.getId()}>
@@ -701,25 +608,25 @@ export default function ProjectEditor({
             saveLayout(layoutKey, model);
           }}
         />
-      </Box>
-      {robot && ((docks.remote && remoteHost) || (docks.teaching && teachingHost)) &&
-        <SceneRemotes key={robot.key} target={robot} run={run}
-          remoteHost={docks.remote?remoteHost:null} teachingHost={docks.teaching?teachingHost:null}/>}
+        {robot && ((docks.remote && remoteHost) || (docks.teaching && teachingHost)) &&
+          <SceneRemotes key={robot.key} target={robot} run={run}
+            remoteHost={docks.remote?remoteHost:null} teachingHost={docks.teaching?teachingHost:null}/>}
 
-      <SceneStatusBar
-        connected={connected}
-        browser={browser}
-        local={offlineEditor}
-        simulation={browser&&simulation.locked?simulation.session:undefined}
-        dirty={editor.dirty}
-        applied={graph.bound}
-        working={editor.working}
-        scenePhase={liveScene.phase}
-        physicsRunning={liveScene.physics_running}
-        robotStatus={<DebugRobotStatus issues={issues} unavailable={!online ? '连接已断开，暂时无法获取仿真状态。' : undefined}/>}
-        onNavigate={showPanel}
-        onOpenScenes={() => setSceneSelectorOpen(true)}
-      />
+        <SceneStatusBar
+          connected={connected}
+          robots={graph.robots}
+          browser={browser}
+          local={offlineEditor}
+          simulation={browser&&simulation.locked?simulation.session:undefined}
+          dirty={editor.dirty}
+          applied={graph.bound}
+          working={editor.working}
+          scenePhase={liveScene.phase}
+          physicsRunning={liveScene.physics_running}
+          robotStatus={<DebugRobotStatus issues={issues} unavailable={!online ? '连接已断开，暂时无法获取仿真状态。' : undefined}/>}
+          onNavigate={showPanel}
+          onOpenScenes={() => setSceneSelectorOpen(true)}
+        />
       </DebugProvider>
     </Box>
   );

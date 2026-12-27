@@ -39,8 +39,9 @@ export default function NavigationRouteControls({robot,value,route,setRoute,edit
       :snapshot?.planner_ready===false?<Typography variant="caption" color="text.secondary">正在加载本地规划器…</Typography>
       :snapshot?.localization_ready===false?<Typography variant="caption" color="text.secondary">正在等待雷达定位稳定…</Typography>:null}
    </Stack>}
+   {tuning.footprint.unsupported&&<Typography variant="caption" role="status" color="error">{tuning.footprint.unsupported}</Typography>}
    <Stack direction="row" spacing={1}>
-    <Button variant="contained" disableElevation startIcon={<Play size={16}/>} disabled={busy||!canStartMission(value,route,paused)} onClick={()=>void submit(true)} sx={{flex:1}}>开始导航</Button>
+    <Button variant="contained" disableElevation startIcon={<Play size={16}/>} disabled={busy||!!tuning.footprint.unsupported||!canStartMission(value,route,paused)} onClick={()=>void submit(true)} sx={{flex:1}}>开始导航</Button>
     <Tooltip title="取消当前导航任务并释放导航接管"><span><IconButton aria-label="停止导航" disabled={busy||!snapshot||(!accepted&&(!plan||plan.state==='idle'))} onClick={()=>void submit(false)} sx={{border:1,borderColor:'divider',borderRadius:2}}><Square size={18}/></IconButton></span></Tooltip>
    </Stack>
    <Stack direction="row" spacing={1}><Chip size="small" variant="outlined" label={sac&&plan?.state==='following_route'?'前往目标':states[plan?.state??'idle']??'等待规划数据'} color={plan?.state==='reached'?'success':plan?.state==='blocked'?'warning':'default'}/>{sac&&<Chip size="small" color="primary" variant="outlined" label="SAC 策略"/>}</Stack>
@@ -85,7 +86,7 @@ export default function NavigationRouteControls({robot,value,route,setRoute,edit
     </Stack>
     {groups.map(group=><Accordion key={group.title} defaultExpanded disableGutters elevation={0} sx={{'&:before':{display:'none'},borderBottom:1,borderColor:'divider','&.Mui-expanded':{m:0}}}>
      <AccordionSummary expandIcon={<ChevronDown size={17}/>} sx={{minHeight:44,'& .MuiAccordionSummary-content':{my:1}}}><Typography variant="subtitle2">{group.title}</Typography></AccordionSummary>
-     <AccordionDetails sx={{px:2,pb:2,pt:1,display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:1.5}}>{group.fields.map(parameter=><Tooltip key={parameter.key} title={parameter.help} placement="left" arrow><TextField size="small" label={parameter.label} type="number" disabled={sac&&parameter.key==='corridor'&&!tuning.config.corridor_enabled} value={tuning.draft[parameter.key]} onChange={e=>tuning.change(parameter.key,e.target.value)} onBlur={()=>void tuning.commit()} error={!!tuning.errors[parameter.key]} helperText={tuning.errors[parameter.key]} slotProps={{htmlInput:{min:parameter.min,max:Number.isFinite(parameter.max)?parameter.max:undefined,step:parameter.step},input:{endAdornment:parameter.unit?<InputAdornment position="end" sx={{'& p':{fontSize:11}}}>{parameter.unit}</InputAdornment>:undefined}}}/></Tooltip>)}</AccordionDetails>
+     <AccordionDetails sx={{px:2,pb:2,pt:1,display:'grid',gridTemplateColumns:'repeat(2,minmax(0,1fr))',gap:1.5}}>{group.fields.map(parameter=><Tooltip key={parameter.key} title={parameter.help} placement="left" arrow><TextField size="small" label={parameter.label} type="number" disabled={sac&&parameter.key==='corridor'&&!tuning.config.corridor_enabled} value={tuning.draft[parameter.key]} onChange={e=>tuning.change(parameter.key,e.target.value)} onBlur={()=>void tuning.commit()} error={!!tuning.errors[parameter.key]} helperText={tuning.errors[parameter.key]} slotProps={{htmlInput:{min:parameter.key==='radius'?Math.min(tuning.footprint.minimum,tuning.footprint.maximum):parameter.min,max:Number.isFinite(parameter.max)?parameter.max:undefined,step:parameter.step},input:{endAdornment:parameter.unit?<InputAdornment position="end" sx={{'& p':{fontSize:11}}}>{parameter.unit}</InputAdornment>:undefined}}}/></Tooltip>)}</AccordionDetails>
     </Accordion>)}
    </Box>}
    {tab==='diagnostics'&&<Stack spacing={2} sx={{p:2}}>

@@ -1,19 +1,23 @@
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,waitFor,within} from '../../fixtures/render';
+import {menuDevice} from '../../fixtures/menu';
 import {useVariantEditor} from '@/robots/useVariantEditor';
 import {Notifications} from '@/ui/notifications';
 import type {Definition,RobotVariant} from '@/api';
 const definition={definition_id:'fixture',version:'1',motors:[],programs:[],imus:[],remotes:[],can_buses:[],serial_ports:[]} as unknown as Definition;
 const base:RobotVariant={id:'default',revision:'base',prototype:'Base.proto',visual:null,spec:{name:'默认配置',colors:{chassis:'#111111'},motors:{drive:'DJI_M3508'}}};
 const custom:RobotVariant={...base,id:'custom',revision:'r1',prototype:'Custom.proto',spec:{...base.spec,name:'自定义'}};
+const extras = Array.from({length:5}, (_, i): RobotVariant => ({
+ ...base, id:'extra-' + i, spec:{...base.spec, name:'配置 ' + i},
+}));
 function Harness(){const editor=useVariantEditor(definition);return <>{editor.toolbar}<button onClick={editor.reload}>刷新程序</button><input aria-label="颜色测试" value={editor.spec?.colors.chassis||''} onChange={e=>editor.patch({colors:{chassis:e.target.value}})}/></>}
 beforeEach(()=>{const data=new Map<string,string>();Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>{data.set(key,value);},removeItem:(key:string)=>data.delete(key)}});});
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals();});
 async function selectCustom(){await waitFor(()=>expect(screen.getByLabelText('PROTO')).toBeEnabled());fireEvent.click(screen.getByLabelText('PROTO'));fireEvent.click(await screen.findByRole('button',{name:'自定义'}));fireEvent.keyDown(screen.getByRole('dialog',{name:'PROTO 管理'}),{key:'Escape'});await waitFor(()=>expect(screen.queryByRole('dialog',{name:'PROTO 管理'})).not.toBeInTheDocument());}
 
 test('adds a named PROTO from the base, selects it and remembers it on reload',async()=>{
  const existing={...custom,spec:{...custom.spec,colors:{chassis:'#ff0000'},removed_components:['motor:drive']}};
- const saved:RobotVariant[]=[base,existing];
+ const saved:RobotVariant[]=[base,existing,...extras];
  const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(url,options)=>{
   if(options?.method==='PUT'){
    const variant={...custom,id:String(url).split('/').pop()!,revision:'new',spec:JSON.parse(String(options.body)).spec};
@@ -54,6 +58,8 @@ test('cancels without writing and keeps the chosen source and name after a faile
  await waitFor(()=>expect(screen.getByLabelText('PROTO')).toBeEnabled());
  fireEvent.click(screen.getByLabelText('PROTO'));
  const panel=within(await screen.findByRole('dialog',{name:'PROTO 管理'}));
+ expect(panel.queryByLabelText('搜索 PROTO')).not.toBeInTheDocument();
+ expect(panel.getByRole('button',{name:'默认配置'})).toHaveAttribute('aria-current','true');
  fireEvent.click(panel.getByRole('button',{name:'添加 PROTO'}));
  let dialog=within(await screen.findByRole('dialog',{name:'新建 PROTO'}));
  fireEvent.change(dialog.getByLabelText(/PROTO 名称/),{target:{value:'取消项'}});
@@ -127,7 +133,7 @@ test('saves corrected input after a validation rejection',async()=>{
 });
 // 管理面板支持搜索、行内重命名与自动保存；不打开独立输入弹窗。
 test('searches and renames PROTO within the management panel',async()=>{
- const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>new Response(JSON.stringify(options?.method==='PUT'?{...custom,revision:'r2',spec:JSON.parse(String(options.body)).spec}:[base,custom])));
+ const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>new Response(JSON.stringify(options?.method==='PUT'?{...custom,revision:'r2',spec:JSON.parse(String(options.body)).spec}:[base,custom,...extras])));
  render(<Notifications><Harness/></Notifications>);
  await waitFor(()=>expect(screen.getByLabelText('PROTO')).toBeEnabled());fireEvent.click(screen.getByLabelText('PROTO'));
  const panel=await screen.findByRole('dialog',{name:'PROTO 管理'});
@@ -141,6 +147,31 @@ test('searches and renames PROTO within the management panel',async()=>{
  expect(screen.getAllByRole('dialog')).toHaveLength(1);
 });
 
+test('touch PROTO actions page back to the selected row and transfer focus to inline naming', async () => {
+  menuDevice(1024, true);
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([base, custom]));
+  render(<Notifications><Harness/></Notifications>);
+  await waitFor(() => expect(screen.getByLabelText('PROTO')).toBeEnabled());
+  fireEvent.click(screen.getByLabelText('PROTO'));
+  const panel = within(await screen.findByRole('dialog', {name:'PROTO 管理'}));
+  const manage = () => panel.getByRole('button', {name:'管理 PROTO 自定义'});
+  fireEvent.click(manage());
+  expect(panel.queryByRole('list')).toBeNull();
+  expect(panel.getByRole('menuitem', {name:'返回'})).toHaveTextContent('自定义');
+  fireEvent.keyDown(panel.getByRole('menu'), {key:'ArrowLeft'});
+  expect(manage()).toHaveFocus();
+  fireEvent.click(manage());
+  fireEvent.click(panel.getByRole('menuitem', {name:'重命名'}));
+  const name = await panel.findByLabelText('PROTO 名称');
+  expect(name).toHaveFocus();
+  expect(name).toHaveValue('自定义');
+  fireEvent.keyDown(name, {key:'Escape'});
+  fireEvent.click(manage());
+  fireEvent.click(panel.getByRole('menuitem', {name:'复制为新 PROTO'}));
+  expect(await panel.findByLabelText('PROTO 名称')).toHaveFocus();
+  expect(fetcher.mock.calls.some(([, options]) => options?.method === 'PUT')).toBe(false);
+});
+
 // 删除当前PROTO后切回基础模型，基础PROTO不可删除；不发送额外保存覆盖。
 test('deletes selected PROTO and returns to base configuration',async()=>{
  const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(_url,options)=>new Response(JSON.stringify(options?.method==='DELETE'?{deleted:true}:[base,custom])));
@@ -148,7 +179,10 @@ test('deletes selected PROTO and returns to base configuration',async()=>{
  fireEvent.contextMenu(screen.getByLabelText('PROTO'));fireEvent.click(await screen.findByRole('menuitem',{name:'删除 PROTO'}));
  await screen.findByText('PROTO 已删除');await waitFor(()=>expect(screen.getByLabelText('PROTO')).toHaveTextContent('默认配置'));
  const call=fetcher.mock.calls.find(([,o])=>o?.method==='DELETE');expect(call?.[0]).toBe('/api/v1/definitions/fixture%3A1/variants/custom');expect(JSON.parse(String(call?.[1]?.body))).toEqual({revision:'r1'});
- fireEvent.contextMenu(screen.getByLabelText('PROTO'));expect(await screen.findByRole('menuitem',{name:'删除 PROTO'})).toHaveAttribute('aria-disabled','true');
+ fireEvent.contextMenu(screen.getByLabelText('PROTO'));
+ expect(await screen.findByRole('menuitem',{name:'复制为新 PROTO'})).toBeInTheDocument();
+ expect(screen.queryByRole('menuitem',{name:'删除 PROTO'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('menuitem',{name:'重命名'})).not.toBeInTheDocument();
 });
 
 // 后端重排字段、补默认值或省略空映射后，采纳保存结果，避免无编辑时循环写快照。

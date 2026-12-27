@@ -12,13 +12,37 @@ export type MppiDraft = Record<MppiKey,string>;
 type NumericKey=Exclude<MppiKey,'corridor_enabled'|'debug_overlap_stop'|'velocity_pid_enabled'>;
 export interface Parameter {key:NumericKey;label:string;min:number;max:number;step:number;unit?:string;help:string}
 const field=(key:NumericKey,label:string,min:number,max:number,step:number,help:string,unit?:string):Parameter=>({key,label,min,max,step,help,unit});
+const radiusLimit = 2;
+
+// Unit-scale profiles predate scene scaling and include hand-tuned footprints.
+// For other sizes, use the same 0.38 m calibration as the simulated MID360.
+export function footprint(scale = 1) {
+  const actual = mppiDefaults.radius * scale;
+  const minimum = scale === 1 ? .1 : Math.max(.1, Number(actual.toPrecision(14)));
+  const unsupported = actual > radiusLimit
+    ? '缩放后的车体足迹半径超过 2 m，无法开始导航。请缩小机器人。'
+    : undefined;
+  return {minimum, maximum:radiusLimit, unsupported};
+}
+
+// Adapt only initial recommendations, never a live edit or a submitted value.
+export function tuningForScale(scale:number, saved?:MppiConfig) {
+  const config = saved ?? mppiDefaults;
+  if (scale === 1) return config;
+  const {minimum, maximum} = footprint(scale);
+  const radius = Math.min(maximum, Math.max(minimum, saved?.radius ?? 0));
+  const corridor = config.corridor_enabled && config.corridor <= radius * 2
+    ? (Math.floor(radius * 20 + 1e-10) + 1) / 10 : config.corridor;
+  return {...config, radius, corridor};
+}
+
 export const mppiGroups = [
  {title:'运动与足迹',fields:[
   field('max_speed','速度上限',.05,3,.05,'导航速度设定上限','m/s'),
   field('acceleration','加速度上限',.1,3,.1,'速度设定变化与预测制动使用的加速度','m/s²'),
   field('pointcloud_density_radius','密度邻域半径',.01,2,.01,'三维半径邻域离群点滤波，作用于完整地图点云证据','m'),
   field('pointcloud_min_neighbors','最少邻居数',0,100,1,'邻域中不含自身的最少点数；0关闭密度滤波'),
-  field('radius','足迹半径',.1,2,.01,'以底盘中心为圆心的碰撞检查半径；同一半径用于忽略底盘内回波','m'),
+  field('radius','足迹半径',.1,radiusLimit,.01,'以底盘中心为圆心的碰撞检查半径；同一半径用于忽略底盘内回波','m'),
   field('margin','安全余量',0,Infinity,.01,'障碍物膨胀软代价的宽度，预测轨迹逐步累计；0关闭软膨胀，不改变碰撞足迹','m'),
   field('corridor','走廊宽度',.5,10,.1,'MPPI 超出路线两侧范围后逐渐增加偏离代价，允许绕障和返回','m'),
   field('lookahead','前瞻上限',.2,4,.1,'临时点搜索范围，还受预测时域约束','m'),
@@ -50,7 +74,7 @@ export const mppiGroups = [
 export function tuningDraft(config:MppiConfig):MppiDraft {
  return Object.fromEntries(Object.entries({...mppiDefaults,...config}).map(([key,value])=>[key,String(value)])) as MppiDraft;
 }
-export function parseTuning(draft:MppiDraft):{config:MppiConfig;errors:Partial<Record<MppiKey,string>>} {
+export function parseTuning(draft:MppiDraft, scale=1):{config:MppiConfig;errors:Partial<Record<MppiKey,string>>} {
  const config={...mppiDefaults},errors:Partial<Record<MppiKey,string>>={};
  // Preserve legacy profile fields for compatibility; the controller no longer uses them.
  for(const key of ['running_goal_weight','terminal_velocity_weight','effort_weight'] as const){
@@ -70,6 +94,9 @@ export function parseTuning(draft:MppiDraft):{config:MppiConfig;errors:Partial<R
   if(!raw.trim()||!Number.isFinite(value)||value<parameter.min||value>parameter.max||(['samples','steps','pointcloud_min_neighbors'].includes(parameter.key)&&!Number.isInteger(value)))errors[parameter.key]=`${parameter.min}${Number.isFinite(parameter.max)?`–${parameter.max}`:" 及以上"}${['samples','steps','pointcloud_min_neighbors'].includes(parameter.key)?'，整数':''}`;
   else config[parameter.key]=value;
  }
+ const {minimum,maximum,unsupported}=footprint(scale);
+ if(unsupported)errors.radius=unsupported;
+ else if(errors.radius || config.radius<minimum)errors.radius=`足迹半径应为 ${minimum}–${maximum} m`;
  if(config.corridor_enabled&&config.corridor<=2*config.radius)errors.corridor='需大于车体直径';
  return {config,errors};
 }

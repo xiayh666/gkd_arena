@@ -326,3 +326,44 @@ test('both attached locks the asymmetric grasp and losing one stops paired outpu
  await waitFor(()=>expect(frames.at(-1)?.[12]).toBe(8));
  expect(frames.some(f=>f[12]===12||f[12]===13)).toBe(false);
 });
+
+test('tab arrows and confirmation buttons keep browser keyboard behavior while controlling a robot', async () => {
+ const {calls}=setup();
+ await unlock();
+ const tab=document.createElement('button');
+ tab.setAttribute('role','tab');
+ const dialog=document.createElement('div');
+ dialog.setAttribute('role','dialog');
+ const cancel=dialog.appendChild(document.createElement('button'));
+ document.body.append(tab,dialog);
+ try {
+  expect(fireEvent.keyDown(tab,{key:'ArrowLeft',code:'ArrowLeft'})).toBe(true);
+  expect(fireEvent.keyUp(tab,{key:'ArrowLeft',code:'ArrowLeft'})).toBe(true);
+  expect(fireEvent.keyDown(cancel,{key:'Escape',code:'Escape'})).toBe(true);
+  expect(fireEvent.keyDown(cancel,{key:' ',code:'Space'})).toBe(true);
+  expect(fireEvent.keyUp(cancel,{key:' ',code:'Space'})).toBe(true);
+  expect(calls.some(c=>c.action==='release')).toBe(false);
+  fireEvent.keyDown(window,{key:'w',code:'KeyW'});
+  await waitFor(()=>expect(calls.at(-1)?.values?.[2]).toBe(660));
+  fireEvent.keyUp(cancel,{key:'w',code:'KeyW'});
+  await waitFor(()=>expect(calls.at(-1)?.values?.[2]).toBe(0));
+ } finally {
+  tab.remove();
+  dialog.remove();
+ }
+});
+
+test('discarded packets do not acknowledge a remote session or automatically reclaim it', async () => {
+ const actions:string[]=[];
+ vi.spyOn(globalThis,'fetch').mockImplementation(async(_,options)=>{
+  const {action}=JSON.parse(String(options?.body));
+  actions.push(action);
+  return Response.json(action==='claim'?{lease:'fixture'}:{dropped:true});
+ });
+ render(<Notifications><RobotControl robot="test" receiver="operator" enabled/></Notifications>);
+ fireEvent.click(screen.getByRole('button',{name:'发送解锁手势'}));
+ await screen.findByText('操控已暂停，请重新解锁。');
+ expect(actions.filter(action=>action!=='send')).toEqual(['claim','release']);
+ expect(actions).toContain('send');
+ expect(screen.queryByText('再次解锁')).toBeNull();
+});

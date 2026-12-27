@@ -13,6 +13,8 @@ const receipt = contract(S.Struct({
 }), '导航任务回执无效');
 
 export interface MissionReceipt {id: string; config_revision: number}
+export interface StopReceipt {enabled:false}
+const stopped = S.is(S.Struct({enabled:S.Literal(false)}));
 export class MissionRejected extends Data.TaggedError('MissionRejected')<{message: string; status?: number}> {}
 
 interface Mission {
@@ -26,7 +28,7 @@ interface Mission {
 
 export function missionIdentity(value: NavigationResult | null) {
   const snapshot = value?.snapshot;
-  return JSON.stringify([value?.available, value?.runtime_generation, snapshot?.generation, snapshot?.source_epoch, snapshot?.resets]);
+  return JSON.stringify([value?.available, value?.runtime_generation, value?.robot_scale ?? 1, snapshot?.generation, snapshot?.source_epoch, snapshot?.resets]);
 }
 
 export function missionClient(send: SimResponse, robot: string) {
@@ -52,11 +54,17 @@ export function missionClient(send: SimResponse, robot: string) {
       status: response.status, message: S.is(S.Struct({message: S.NonEmptyString}))(data)
         ? data.message : tuning ? '参数更新失败' : '规划任务被拒绝',
     }));
+    // A stopped browser mission has already released its ID.
+    if (!mission.enabled && stopped(data)) {
+      const result: StopReceipt = {enabled:false};
+      return result;
+    }
     const result = yield* receipt(data);
     if (tuning && (result.id !== mission.expected_mission_id ||
         result.config_revision === undefined || result.config_revision <= (mission.expected_config_revision ?? -1)))
       return yield* Effect.fail(new MissionRejected({message:'规划器回执与任务或参数版本不一致，请读取运行参数。'}));
-    return {id: result.id, config_revision: result.config_revision ?? 0};
+    const confirmed: MissionReceipt = {id: result.id, config_revision: result.config_revision ?? 0};
+    return confirmed;
   });
 }
 export type MissionClient = ReturnType<typeof missionClient>;

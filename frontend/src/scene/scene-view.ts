@@ -7,12 +7,32 @@ import type {Application} from '../core/application';
 import {sceneModel, worldMesh, type ModelAssets} from '../downloads/loadModel';
 import {displayMaterial} from "../robots/robot-materials";
 import * as T from "three";
+import {preserveCamera} from "./scene-camera";
+import {scaleFromDrag} from "./transform";
 import {primitiveGeometry} from "./scene-primitives";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
 import {STLLoader} from "three/addons/loaders/STLLoader.js";
-import type { SceneInstance, SceneObject, VisualModel, SceneWorld } from "../api";
-export type Pose = Pick<SceneInstance, "translation_m" | "yaw_rad">;
+import type { ObjectGeometry, SceneInstance, SceneObject, SceneTransform, VisualModel, SceneWorld } from "../api";
+import {PartFaults, type FaultPart} from './part-faults';
+export type TransformMode = TransformControls['mode'];
+export type Pose = SceneTransform | Required<Pick<SceneTransform, 'scale'>>;
+interface HandleDrag {
+  object:T.Object3D;
+  axis:TransformControls['axis'];
+  mode:TransformMode;
+  position:T.Vector3;
+  rotation:T.Euler;
+  scale:NonNullable<SceneTransform['scale']>;
+  geometry?:ObjectGeometry;
+}
+function components({x, y, z}:T.Vector3):T.Vector3Tuple {
+  return [x, y, z];
+}
+function readPose(object:T.Object3D):Pose {
+  const {x:roll_rad, y:pitch_rad, z:yaw_rad} = object.rotation;
+  return {translation_m:components(object.position), roll_rad, pitch_rad, yaw_rad};
+}
 export class SceneView {
   readonly scene = new T.Scene();
   readonly camera = new T.PerspectiveCamera(45, 1, 0.01, 10000);
@@ -35,12 +55,16 @@ export class SceneView {
   private objects = new Map<string, T.Group>();
   private poseBindings = new Map<T.Group,ReturnType<typeof bindPose>>();
   private simulation?:SimulationFrame;
+  private readonly faults = new PartFaults(this.objects);
   private tracking?:string;
   private trackedPosition?:T.Vector3;
+  private cameraRevision = 0;
   private observer: ResizeObserver;
   private down: { x: number; y: number; drag: boolean } | null = null;
   private gesture: {button:number;x:number;y:number;lastX:number;lastY:number;pivot:T.Vector3;object?:T.Group;position?:T.Vector3;yaw?:number;point?:T.Vector3;shift:boolean;buttons:number} | null = null;
-  private cancel = false;
+  private handleDrag?:HandleDrag;
+  private selectedGeometry?:ObjectGeometry;
+  private scaleSnap = false;
   private disposed = false;
   private selected: string | null = null;
   private parts = new Set<string>();
@@ -49,7 +73,7 @@ export class SceneView {
   private disabled = false;
   constructor(
     private host: HTMLElement,
-    private select: (id: string | null) => void,
+    private select: (id: string | null, motor?: string) => void,
     private commit: (id: string, pose: Pose) => void,
     private colors: {
       background: string;
@@ -112,22 +136,31 @@ export class SceneView {
     this.orbit.addEventListener("change",()=>{this.renderNeeded=true;});
     this.transform.addEventListener("change",()=>{this.renderNeeded=true;});
     this.reset();
+    this.transform.addEventListener("objectChange", () => {
+      const drag = this.handleDrag;
+      if (!drag || drag.mode !== 'scale') return;
+      const proposed = components(drag.object.scale);
+      drag.object.scale.fromArray(scaleFromDrag(drag, drag.axis, proposed, this.scaleSnap));
+      this.renderNeeded = true;
+    });
     this.transform.addEventListener("dragging-changed", (event) => {
       this.orbit.enabled = !!this.colors.preview && !event.value;
+      const {object, axis, mode} = this.transform;
       if (event.value) {
-        this.cancel = false;
+        if (!object || this.disabled) return;
+        this.handleDrag = {object, axis, mode, geometry:this.selectedGeometry,
+          position:object.position.clone(), rotation:object.rotation.clone(), scale:components(object.scale)};
         if (this.down) this.down.drag = true;
-      } else if (
-        !this.cancel &&
-        !this.disabled &&
-        this.transform.object &&
-        this.selected
-      ) {
-        const object = this.transform.object;
-        this.commit(this.selected, {
-          translation_m: object.position.toArray() as [number, number, number],
-          yaw_rad: object.rotation.z,
-        });
+        return;
+      }
+      const drag = this.handleDrag;
+      this.handleDrag = undefined;
+      if (!drag || this.disabled || !this.selected || drag.object !== object) return;
+      if (drag.mode === 'scale') {
+        const scale = components(object.scale);
+        if (scale.some((value, i) => value !== drag.scale[i])) this.commit(this.selected, {scale});
+      } else if (!object.position.equals(drag.position) || !object.rotation.equals(drag.rotation)) {
+        this.commit(this.selected, readPose(object));
       }
     });
     if(!colors.preview){
@@ -135,10 +168,10 @@ export class SceneView {
       canvas.addEventListener('pointerdown',this.webotsDown,true);
       canvas.addEventListener('pointermove',this.webotsMove,true);
       canvas.addEventListener('pointerup',this.webotsUp,true);
-      canvas.addEventListener('pointercancel',this.webotsCancel,true);
-      canvas.addEventListener('lostpointercapture',this.webotsCancel,true);
+      canvas.addEventListener('pointercancel',this.cancelDrag,true);
+      canvas.addEventListener('lostpointercapture',this.cancelDrag,true);
       canvas.addEventListener('wheel',this.webotsWheel,{capture:true,passive:false});
-      window.addEventListener('blur',this.webotsCancel);
+      window.addEventListener('blur',this.cancelDrag);
     }
     this.renderer.domElement.addEventListener("pointerdown", this.pointerDown);
     this.renderer.domElement.addEventListener("pointerup", this.pointerUp);
@@ -190,7 +223,12 @@ export class SceneView {
     const hit=this.rayAt(x,y).intersectObjects([...this.objects.values()],true)[0];
     let object:T.Object3D|null=hit?.object||null;
     while(object&&!object.userData.instanceId)object=object.parent;
-    return object as T.Group|null;
+    return {group:object as T.Group|null, mesh:hit?.object.name};
+  }
+  private selectAt(x:number,y:number) {
+    const {group,mesh} = this.objectAt(x,y);
+    const id = group?.userData.instanceId ?? null;
+    this.select(id, id && mesh ? this.faults.motorAt(id,mesh) : undefined);
   }
   private menuDown=(e:PointerEvent)=>{
     this.contextDown=this.colors.onObjectMenu&&e.button===2&&!e.shiftKey&&!e.altKey&&e.buttons===2
@@ -206,10 +244,8 @@ export class SceneView {
     this.contextDown=null;
     if(!down||down.pointer!==e.pointerId||e.button!==2||e.shiftKey||e.altKey||this.transform.dragging||
        Math.hypot(e.clientX-down.x,e.clientY-down.y)>=4)return;
-    const hit=this.rayAt(e.clientX,e.clientY).intersectObjects([...this.objects.values()],true)[0];
-    let object:T.Object3D|null=hit?.object||null;
-    while(object&&!object.userData.instanceId)object=object.parent;
-    this.colors.onObjectMenu?.(object?.userData.instanceId??null,e.clientX,e.clientY,hit?.object.name);
+    const {group,mesh} = this.objectAt(e.clientX,e.clientY);
+    this.colors.onObjectMenu?.(group?.userData.instanceId??null,e.clientX,e.clientY,mesh);
   };
   private webotsDown=(e:PointerEvent)=>{
     if(e.pointerType==='touch'){this.orbit.enabled=true;return;}
@@ -224,7 +260,7 @@ export class SceneView {
     }
     e.preventDefault();e.stopImmediatePropagation();
     if(this.gesture){this.gesture.buttons=e.buttons;return;}
-    const hit=this.objectAt(e.clientX,e.clientY),object=e.shiftKey&&!this.disabled?(hit||this.objects.get(this.selected||'')):undefined;
+    const hit=this.objectAt(e.clientX,e.clientY).group,object=e.shiftKey&&!this.disabled?(hit||this.objects.get(this.selected||'')):undefined;
     if(e.shiftKey&&!object)return;
     if(object){this.selected=object.userData.instanceId;this.select(this.selected);}
     const pivot=hit?new T.Box3().setFromObject(hit).getCenter(new T.Vector3()):this.camera.position.clone();
@@ -267,8 +303,8 @@ export class SceneView {
     if(e.buttons){g.buttons=e.buttons;g.button=e.buttons===2?2:e.buttons===4?1:0;return;}
     this.gesture=null;
     this.renderNeeded=true;
-    if(g.object&&!this.disabled)this.commit(g.object.userData.instanceId,{translation_m:g.object.position.toArray() as [number,number,number],yaw_rad:g.object.rotation.z});
-    else if(g.button===0&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<4)this.select(this.objectAt(e.clientX,e.clientY)?.userData.instanceId||null);
+    if(g.object&&!this.disabled)this.commit(g.object.userData.instanceId,readPose(g.object));
+    else if(g.button===0&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<4)this.selectAt(e.clientX,e.clientY);
     if(this.renderer.domElement.hasPointerCapture(e.pointerId))this.renderer.domElement.releasePointerCapture(e.pointerId);
   };
   private webotsCancel=()=>{this.renderNeeded=true;const g=this.gesture;this.gesture=null;if(g?.object&&g.position){g.object.position.copy(g.position);g.object.rotation.z=g.yaw!;}};
@@ -279,7 +315,8 @@ export class SceneView {
   }
   private webotsWheel=(e:WheelEvent)=>{
     e.preventDefault();e.stopImmediatePropagation();
-    if(e.shiftKey){const object=this.objects.get(this.selected||'');if(!object||this.disabled)return;const step=this.transform.translationSnap||.05;object.position.z-=Math.sign(e.deltaY)*step;this.commit(object.userData.instanceId,{translation_m:object.position.toArray() as [number,number,number],yaw_rad:object.rotation.z});}
+    if(this.handleDrag)return;
+    if(e.shiftKey){const object=this.objects.get(this.selected||'');if(!object||this.disabled)return;const step=this.transform.translationSnap||.05;object.position.z-=Math.sign(e.deltaY)*step;this.commit(object.userData.instanceId,readPose(object));}
     else this.zoomCamera(e.deltaY*.001);
   };
   private context = (e: Event) => e.preventDefault();
@@ -297,19 +334,7 @@ export class SceneView {
       Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4
     )
       return;
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    const ray = new T.Raycaster();
-    ray.setFromCamera(
-      new T.Vector2(
-        ((e.clientX - rect.left) / rect.width) * 2 - 1,
-        (-(e.clientY - rect.top) / rect.height) * 2 + 1,
-      ),
-      this.camera,
-    );
-    const hit = ray.intersectObjects([...this.objects.values()], true)[0];
-    let node: T.Object3D | null = hit?.object || null;
-    while (node && !node.userData.instanceId) node = node.parent;
-    this.select(node?.userData.instanceId || null);
+    this.selectAt(e.clientX,e.clientY);
   };
   resize() {
     this.renderNeeded=true;
@@ -318,6 +343,28 @@ export class SceneView {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+  }
+  preserveEditorCamera() {
+    if (this.handleDrag || this.gesture?.object) this.cancelDrag();
+    const restore = preserveCamera(this.camera, this.orbit.target);
+    const orbitEnabled = this.orbit.enabled;
+    return () => {
+      if (this.disposed) return;
+      this.webotsCancel();
+      this.orbit.enabled = orbitEnabled;
+      this.cameraRevision++;
+      restore();
+      this.renderNeeded = true;
+    };
+  }
+  // A model or world requested during play may finish after the editor's
+  // camera has been restored. Draw the asset without reframing it then.
+  private focusAfterLoad() {
+    const revision = this.cameraRevision;
+    return () => {
+      this.renderNeeded = true;
+      if (revision === this.cameraRevision) this.focus(!this.selected);
+    };
   }
   follow(id?:string) {
     this.tracking=id;
@@ -356,8 +403,12 @@ export class SceneView {
   sync(instances: SceneInstance[], selected: string | null, disabled: boolean, models:Record<string,VisualModel>={}, objects:SceneObject[]=[], partNames:string[]=[]) {
     const key=JSON.stringify([instances,selected,disabled,models,objects,partNames]);
     if(key===this.syncKey)return;
+    // A selection change, draft replacement or simulation lock invalidates a
+    // partially dragged handle. Never apply it to a newly attached object.
+    if(this.handleDrag)this.cancelDrag();
     this.syncKey=key;this.renderNeeded=true;
     this.selected = selected;
+    this.selectedGeometry = objects.find(object => object.id === selected)?.geometry;
     this.parts = new Set(partNames);
     this.disabled = disabled;
     const entities:(SceneInstance|SceneObject)[]=[...instances,...objects];
@@ -403,7 +454,8 @@ export class SceneView {
       }
       if (!this.simulation && !this.transform.dragging && !this.gesture?.object) {
         group.position.fromArray(instance.translation_m);
-        group.rotation.set(0, 0, instance.yaw_rad);
+        group.rotation.set(instance.roll_rad ?? 0, instance.pitch_rad ?? 0, instance.yaw_rad, "ZYX");
+        group.scale.fromArray(instance.scale ?? [1, 1, 1]);
       }
     }
     const object = selected ? this.objects.get(selected) : undefined;
@@ -426,6 +478,7 @@ export class SceneView {
     if(!world?.mesh_url)return;
     const url = world.mesh_url;
     const bytes = worldMesh(url);
+    const focus = this.focusAfterLoad();
     this.worldLoad.load('world', bytes, data => {
       // Decode only once this world still owns the result.
       const geometry = new STLLoader().parse(data);
@@ -436,24 +489,40 @@ export class SceneView {
       this.environment=mesh;this.scene.add(mesh);
       canvas.dataset.worldLoaded=key;
       canvas.dataset.worldBounds=JSON.stringify(new T.Box3().setFromObject(mesh).getSize(new T.Vector3()).toArray());
-      this.focus(!this.selected);
+      focus();
     },()=>{canvas.dataset.worldError='场地加载失败';onError?.();});
   }
-  mode(mode: "translate" | "rotate", snap: boolean) {
+  mode(mode: TransformMode, snap: boolean) {
     this.renderNeeded=true;
+    if (this.transform.mode !== mode) {
+      this.cancelDrag();
+      this.transform.axis = null;
+    }
     this.transform.setMode(mode);
-    this.transform.showX = mode === "translate";
-    this.transform.showY = mode === "translate";
+    this.transform.setSpace(mode === 'scale' ? 'local' : 'world');
+    this.transform.showX = true;
+    this.transform.showY = true;
     this.transform.showZ = true;
     this.transform.setTranslationSnap(snap ? 0.1 : null);
     this.transform.setRotationSnap(snap ? Math.PI / 12 : null);
+    // Native scaleSnap rounds all components independently, including the
+    // proportional center handle. Quantize after projecting the active axes.
+    this.scaleSnap = snap;
   }
-  cancelDrag() {
+  cancelDrag = () => {
     this.renderNeeded=true;
     this.webotsCancel();
-    this.cancel = true;
-    this.transform.reset();
-  }
+    this.down = null;
+    const drag = this.handleDrag;
+    if (!drag) return;
+    this.handleDrag = undefined;
+    drag.object.position.copy(drag.position);
+    drag.object.rotation.copy(drag.rotation);
+    drag.object.scale.fromArray(drag.scale);
+    // reset() alone keeps the handle live until pointer-up, so another
+    // pointermove after Escape would start changing the object again.
+    this.transform.pointerUp(null);
+  };
   reset() {
     this.renderNeeded=true;
     this.camera.position.set(6, -8, 7);
@@ -500,6 +569,9 @@ export class SceneView {
     this.camera.position.set(target.x, target.y - 0.001, target.z + distance);
     this.orbit.update();
   }
+  setPartFaults(parts:readonly FaultPart[]) {
+    if (this.faults.set(parts)) this.renderNeeded = true;
+  }
   private renderScene() {
     this.renderer.render(this.scene,this.camera);
     if (!this.selected || this.colors.preview || this.transform.dragging || this.gesture ||
@@ -526,6 +598,7 @@ export class SceneView {
   private installModel(group:T.Group,visual:VisualModel){
     const canvas=this.renderer.domElement;
     const task = this.colors.realtime ? motionModel(visual.url, this.software) : sceneModel(visual.url);
+    const focus = this.focusAfterLoad();
     this.modelLoads.load(group, task, source => {
       const model=source.clone(true);
       model.traverse(object=>{
@@ -546,6 +619,7 @@ export class SceneView {
       model.updateWorldMatrix(true,true);
       canvas.dataset.modelLocalBounds=JSON.stringify(new T.Box3().setFromObject(model,true).getSize(new T.Vector3()).toArray());
       this.release(group);group.clear();group.add(model);group.userData.loadedModel=true;
+      this.faults.apply(group);
       if(this.simulation)this.displayFrame(this.simulation);
       group.updateWorldMatrix(true,true);
       const bounds=new T.Box3().setFromObject(group);
@@ -555,7 +629,7 @@ export class SceneView {
       canvas.dataset.modelRevision=visual.model_revision || '';
       canvas.dataset.modelKind=visual.source_kind || 'legacy_preview';
       canvas.dataset.modelBounds=JSON.stringify(group.userData.visualBounds);
-      this.focus(!this.selected);
+      focus();
     },()=>{
       canvas.dataset.modelError='模型加载失败';
       this.colors.modelError?.();
@@ -607,6 +681,7 @@ export class SceneView {
     return group;
   }
   private release(root: T.Object3D) {
+    if (root instanceof T.Group) this.faults.clear(root);
     root.traverse((object) => {
       const mesh = object as T.Mesh;
       if (mesh.geometry&&!mesh.userData.sharedGeometry) mesh.geometry.dispose();
@@ -636,13 +711,14 @@ export class SceneView {
     canvas.removeEventListener('pointerdown',this.webotsDown,true);
     canvas.removeEventListener('pointermove',this.webotsMove,true);
     canvas.removeEventListener('pointerup',this.webotsUp,true);
-    canvas.removeEventListener('pointercancel',this.webotsCancel,true);
-    canvas.removeEventListener('lostpointercapture',this.webotsCancel,true);
+    canvas.removeEventListener('pointercancel',this.cancelDrag,true);
+    canvas.removeEventListener('lostpointercapture',this.cancelDrag,true);
     canvas.removeEventListener('wheel',this.webotsWheel,true);
-    window.removeEventListener('blur',this.webotsCancel);
+    window.removeEventListener('blur',this.cancelDrag);
     this.orbit.dispose();
     this.transform.dispose();
     this.outline?.dispose();
+    this.faults.set([]);
     this.release(this.scene);
     this.renderer.domElement.removeEventListener(
       "pointerdown",

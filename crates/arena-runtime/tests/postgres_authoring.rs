@@ -128,124 +128,181 @@ async fn sql(url: &str, query: &'static str) -> i64 {
     .await
     .unwrap()
 }
-// Keep the rollback check independent of private robot assets and live databases.
-#[test]
-#[ignore = "requires an empty disposable database via ARENA_MIGRATION_TEST_DATABASE_URL"]
-fn scene_transform_columns_round_trip() {
-    use arena_storage::{
-        Postgres,
-        authoring::{Identity, ProtoInput, Resource, SceneInput},
-    };
-
-    let url = std::env::var("ARENA_MIGRATION_TEST_DATABASE_URL").unwrap();
-    let mut client = postgres::Client::connect(&url, postgres::NoTls).unwrap();
-    assert!(client.query_one(
-        "SELECT to_regnamespace('arena_catalog') IS NULL AND to_regclass('public.arena_schema_migration') IS NULL",
-        &[],
-    ).unwrap().get::<_, bool>(0));
-    let db = Postgres::connect(&url, &[]).unwrap();
-    assert_eq!(
-        client
-            .query_one(
-                "SELECT max(version) FROM public.arena_schema_migration",
-                &[],
-            )
-            .unwrap()
-            .get::<_, i32>(0),
-        9
-    );
-    let version = db
-        .register_version(Identity {
-            project: "arena-test".into(),
-            library: "test".into(),
-            robot: "rig".into(),
-            version: "1".into(),
-            alias: Some("rig".into()),
-            joints: vec![],
-            camera_mounts: vec![],
-            hardware_timing: None,
-        })
-        .unwrap();
-    let asset = Resource {
-        uri: "asset://test/rig".into(),
-        fingerprint: "1234567890abcdef".into(),
-    };
-    db.save_proto(ProtoInput {
-        version,
-        variant: json!({"id":"default","revision":"base","prototype":"Rig.proto","spec":{"name":"Rig","programs":[]}}),
-        source_models: vec![],
-        components: vec![],
-        programs: vec![],
-        interfaces: json!({}),
-        models: vec![],
-        model: asset.clone(),
-        prototype: asset,
-        meshes: vec![],
-    }, None, false).unwrap();
-    let mut input = SceneInput {
-        project: "arena-test".into(),
-        key: "main".into(),
-        revision: "old".into(),
-        document: json!({
-            "id":"main","world":null,"ground_friction":null,"ground_rolling_resistance":null,
-            "robots":[{"id":"a","template":"rig","model_revision":"base","translation_m":[1.,2.,3.],"yaw_rad":0.2,"programs":null}],
-            "objects":[{"id":"box","geometry":{"kind":"box","size_m":[1.,2.,3.]},
-                "translation_m":[0.,0.,0.],"yaw_rad":0.,"color":"#aabbcc","mass_kg":3.}]
-        }),
-        robots: vec![("a".into(), version, "default".into(), "base".into())],
-    };
-    let read = |store: &Postgres| store.scene("arena-test", "main").unwrap().unwrap();
-    let legacy = (input.revision.clone(), input.document.clone());
-    let mut identity = input.clone();
-    identity.document["robots"][0]["roll_rad"] = json!(-0.);
-    identity.document["objects"][0]["scale"] = json!([1., 1., 1.]);
-    db.save_scene(identity, None).unwrap();
-    assert_eq!(read(&db), legacy);
-    for (kind, field, value) in [
-        ("robots", "roll_rad", json!(0.1)),
-        ("objects", "pitch_rad", json!(-0.3)),
-        ("robots", "scale", json!([2., 2., 2.])),
-    ] {
-        let mut next = input.clone();
-        next.revision = "unsupported".into();
-        next.document[kind][0][field] = value;
-        let error = db.save_scene(next, Some(legacy.0.clone())).unwrap_err();
-        assert!(error.to_string().contains("0010"));
-        assert_eq!(read(&db), legacy);
-    }
-
-    // Simulate the next release applying its migration, then the compatibility
-    // binary restarting against that same database after a failed rollout.
-    let mut tx = client.transaction().unwrap();
-    tx.batch_execute(include_str!(
-        "../../arena-storage/migrations/0010_scene_transform.sql"
-    ))
-    .unwrap();
-    tx.execute(
-        "INSERT INTO public.arena_schema_migration(version) VALUES(10)",
-        &[],
+// Recreate the last shipped schema before opening it through the application.
+// These migrations depend on a transaction-local search path.
+fn seed_v9_scene(db: &mut postgres::Client) -> i64 {
+    let mut tx = db.transaction().unwrap();
+    let empty: bool = tx
+        .query_one(
+            "SELECT to_regnamespace('arena_catalog') IS NULL
+                AND to_regclass('public.arena_schema_migration') IS NULL",
+            &[],
+        )
+        .unwrap()
+        .get(0);
+    assert!(empty, "scene upgrade test requires its own empty database");
+    tx.batch_execute(
+        "CREATE TABLE public.arena_schema_migration (
+            version integer PRIMARY KEY, installed_at timestamptz NOT NULL DEFAULT current_timestamp
+        )",
     )
     .unwrap();
+    let migrations = [
+        include_str!("../../arena-storage/migrations/0001_catalog.sql"),
+        include_str!("../../arena-storage/migrations/0002_authoring.sql"),
+        include_str!("../../arena-storage/migrations/0003_snapshot_retention.sql"),
+        include_str!("../../arena-storage/migrations/0004_directory.sql"),
+        include_str!("../../arena-storage/migrations/0005_device_product.sql"),
+        include_str!("../../arena-storage/migrations/0006_robot_directory.sql"),
+        include_str!("../../arena-storage/migrations/0007_device_library_visibility.sql"),
+        include_str!("../../arena-storage/migrations/0008_blank_robot.sql"),
+        include_str!("../../arena-storage/migrations/0009_scene_physics.sql"),
+    ];
+    for (index, migration) in migrations.iter().enumerate() {
+        tx.batch_execute(migration).unwrap();
+        tx.execute(
+            "INSERT INTO public.arena_schema_migration(version) VALUES($1)",
+            &[&((index + 1) as i32)],
+        )
+        .unwrap();
+    }
+    // Publish actual v9 rows, including the pinned robot revision. No model
+    // files, Webots executable or fixture in another test database are needed.
+    tx.batch_execute(
+        "SET LOCAL search_path=arena_catalog,pg_catalog;
+         INSERT INTO robot_library(library_key) VALUES('test');
+         INSERT INTO robot(library_id,robot_key) SELECT id,'rig' FROM robot_library;
+         INSERT INTO robot_version(robot_id,version) SELECT id,'1.0.0' FROM robot;
+         INSERT INTO asset(kind,uri,fingerprint_algorithm,fingerprint) VALUES
+           ('model','asset://rig.glb','fnv1a64','0000000000000001'),
+           ('proto','asset://rig.proto','fnv1a64','0000000000000002');
+         INSERT INTO proto(robot_version_id,proto_key) SELECT id,'default' FROM robot_version;
+         INSERT INTO proto_revision(proto_id,revision,display_name,model_asset_id,
+                                    prototype_asset_id,program_policy,interface_policy)
+           SELECT id,'proto-v9','Rig',(SELECT id FROM asset WHERE kind='model'),
+                  (SELECT id FROM asset WHERE kind='proto'),'inherit','inherit' FROM proto;
+         UPDATE proto_revision SET state='published';
+         UPDATE proto SET head_revision_id=(SELECT id FROM proto_revision);
+
+         INSERT INTO project(project_key) VALUES('upgrade');
+         INSERT INTO project_library SELECT p.id,l.id FROM project p CROSS JOIN robot_library l;
+         INSERT INTO project_robot_dependency(project_id,alias,robot_version_id)
+           SELECT p.id,'rig',v.id FROM project p CROSS JOIN robot_version v;
+         INSERT INTO scene(project_id,scene_key) SELECT id,'main' FROM project;
+         INSERT INTO scene_revision(scene_id,revision,display_name,ground_friction,ground_rolling_resistance)
+           SELECT id,'legacy','main',1.5,0.005 FROM scene;
+         INSERT INTO scene_entity(scene_revision_id,entity_key,kind,x_m,y_m,z_m,yaw_rad,position)
+           SELECT id,'alpha','robot',-2,1,0.25,-0.5,0 FROM scene_revision
+           UNION ALL SELECT id,'box','object',1,2,3,0.2,1 FROM scene_revision;
+         INSERT INTO scene_robot(scene_revision_id,entity_key,proto_revision_id,program_selection,
+                                 template_key,model_revision)
+           SELECT s.id,'alpha',r.id,'inherit','rig','model-v9' FROM scene_revision s CROSS JOIN proto_revision r;
+         INSERT INTO scene_object(scene_revision_id,entity_key,geometry,size_x_m,size_y_m,size_z_m,color,mass_kg)
+           SELECT id,'box','box',1,2,3,'#aabbcc',3 FROM scene_revision;
+         UPDATE scene_revision SET state='published';
+         UPDATE scene SET head_revision_id=(SELECT id FROM scene_revision);
+         UPDATE project SET active_scene='main',imported=true;",
+    )
+    .unwrap();
+    let version = tx
+        .query_one("SELECT id FROM arena_catalog.robot_version", &[])
+        .unwrap()
+        .get(0);
     tx.commit().unwrap();
+    version
+}
+
+#[test]
+#[ignore = "requires an empty arena_transform_upgrade database via ARENA_MIGRATION_TEST_DATABASE_URL"]
+fn scene_transform_columns_round_trip() {
+    use arena_storage::{Postgres, authoring::SceneInput};
+
+    let url = std::env::var("ARENA_MIGRATION_TEST_DATABASE_URL").unwrap();
+    let config = url.parse::<postgres::Config>().unwrap();
+    assert_eq!(config.get_dbname(), Some("arena_transform_upgrade"));
+    let mut sql = config.connect(postgres::NoTls).unwrap();
+    let version = seed_v9_scene(&mut sql);
+    let versions = |sql: &mut postgres::Client| {
+        sql.query_one(
+            "SELECT array_agg(version ORDER BY version) FROM public.arena_schema_migration",
+            &[],
+        )
+        .unwrap()
+        .get::<_, Vec<i32>>(0)
+    };
+    assert_eq!(versions(&mut sql), (1..=9).collect::<Vec<_>>());
+    let legacy = json!({
+        "id":"main","world":null,"ground_friction":1.5,"ground_rolling_resistance":0.005,
+        "robots":[{"id":"alpha","template":"rig","model_revision":"model-v9","programs":null,
+                   "translation_m":[-2.,1.,0.25],"yaw_rad":-0.5}],
+        "objects":[{"id":"box","geometry":{"kind":"box","size_m":[1.,2.,3.]},
+                    "translation_m":[1.,2.,3.],"yaw_rad":0.2,"color":"#aabbcc","mass_kg":3.}]
+    });
+
+    // Only the real connection path may execute 0010. The old document and
+    // revision must remain readable from a second connection with no rewrites.
+    let writer = Postgres::connect(&url, &[]).unwrap();
+    assert_eq!(versions(&mut sql), (1..=10).collect::<Vec<_>>());
+    let reader = Postgres::connect(&url, &[]).unwrap();
+    let read = |db: &Postgres| db.scene("upgrade", "main").unwrap().unwrap();
+    assert_eq!(read(&reader), ("legacy".into(), legacy.clone()));
+    let identity_rows = |sql: &mut postgres::Client| {
+        sql.query_one(
+            "SELECT count(*) FROM arena_catalog.scene_entity e
+             JOIN arena_catalog.scene s ON s.head_revision_id=e.scene_revision_id
+             WHERE num_nonnulls(roll_rad,pitch_rad,scale_x,scale_y,scale_z)=0",
+            &[],
+        )
+        .unwrap()
+        .get::<_, i64>(0)
+    };
+    assert_eq!(identity_rows(&mut sql), 2);
+
+    let mut edited = legacy;
+    edited["robots"][0]["roll_rad"] = json!(-0.125);
+    edited["robots"][0]["pitch_rad"] = json!(0.25);
+    edited["robots"][0]["scale"] = json!([1.5, 1.5, 1.5]);
+    edited["objects"][0]["roll_rad"] = json!(0.3);
+    edited["objects"][0]["pitch_rad"] = json!(-0.4);
+    edited["objects"][0]["scale"] = json!([0.5, 2., 4.]);
+    edited["objects"].as_array_mut().unwrap().push(json!({
+        "id":"ball","geometry":{"kind":"sphere","radius_m":0.1},
+        "translation_m":[0.,0.,0.],"yaw_rad":0.,"color":"#ffffff","mass_kg":null
+    }));
+    let mut input = SceneInput {
+        project: "upgrade".into(),
+        key: "main".into(),
+        revision: "edited".into(),
+        document: edited.clone(),
+        robots: vec![("alpha".into(), version, "default".into(), "proto-v9".into())],
+    };
+    input.document["objects"][1]["roll_rad"] = json!(0.);
+    input.document["objects"][1]["pitch_rad"] = json!(-0.);
+    input.document["objects"][1]["scale"] = json!([1., 1., 1.]);
+    writer
+        .save_scene(input.clone(), Some("legacy".into()))
+        .unwrap();
+    assert_eq!(read(&reader), ("edited".into(), edited.clone()));
+    assert_eq!(identity_rows(&mut sql), 1);
+
+    // Neither stale writers nor invalid robot/object scales can move the head.
+    assert!(
+        reader
+            .save_scene(input.clone(), Some("legacy".into()))
+            .is_err()
+    );
+    for (key, scale) in [("robots", [1., 1., 2.]), ("objects", [0., 1., 1.])] {
+        let mut invalid = input.clone();
+        invalid.revision = format!("invalid-{key}");
+        invalid.document[key][0]["scale"] = json!(scale);
+        assert!(reader.save_scene(invalid, Some("edited".into())).is_err());
+        assert_eq!(read(&writer), ("edited".into(), edited.clone()));
+    }
+    drop(reader);
+    drop(writer);
     let reopened = Postgres::connect(&url, &[]).unwrap();
-    assert_eq!(read(&reopened), legacy);
-    input.revision = "transformed".into();
-    input.document["robots"][0]["roll_rad"] = json!(-0.125);
-    input.document["robots"][0]["pitch_rad"] = json!(0.25);
-    input.document["robots"][0]["scale"] = json!([1.5, 1.5, 1.5]);
-    input.document["objects"][0]["roll_rad"] = json!(0.3);
-    input.document["objects"][0]["pitch_rad"] = json!(-0.4);
-    input.document["objects"][0]["scale"] = json!([0.5, 2., 4.]);
-    reopened.save_scene(input.clone(), Some(legacy.0)).unwrap();
-    let saved = (input.revision.clone(), input.document.clone());
-    assert_eq!(read(&db), saved);
-    drop(reopened);
-    let restored = Postgres::connect(&url, &[]).unwrap();
-    assert_eq!(read(&restored), saved);
-    input.revision = "invalid".into();
-    input.document["objects"][0]["scale"] = json!([0., 1., 1.]);
-    assert!(restored.save_scene(input, Some(saved.0.clone())).is_err());
-    assert_eq!(read(&restored), saved);
+    assert_eq!(read(&reopened), ("edited".into(), edited));
+    assert_eq!(versions(&mut sql), (1..=10).collect::<Vec<_>>());
 }
 
 // 整条作者配置链读写关系表；停止读旧索引，跨连接冲突、历史引用及加载配置保持。
@@ -360,9 +417,15 @@ async fn authoring_relations_are_the_source_of_truth() {
     scene["robots"][0]["template"] = template["key"].clone();
     scene["robots"][0]["model_revision"] = first["revision"].clone();
     scene["robots"][0]["translation_m"] = json!([1.0, 2.0, 0.1]);
+    scene["robots"][0]["roll_rad"] = json!(-0.125);
+    scene["robots"][0]["pitch_rad"] = json!(0.25);
+    scene["robots"][0]["scale"] = json!([1.5, 1.5, 1.5]);
     scene["robots"][0]["programs"] = json!(["observer"]);
     scene["robots"][1]["programs"] = Value::Null;
     scene["objects"] = json!([{"id":"box","geometry":{"kind":"box","size_m":[1.0,2.0,0.5]},"translation_m":[3.0,0.0,0.0],"yaw_rad":0.2,"color":"#aabbcc","mass_kg":3.0}]);
+    scene["objects"][0]["roll_rad"] = json!(0.3);
+    scene["objects"][0]["pitch_rad"] = json!(-0.4);
+    scene["objects"][0]["scale"] = json!([0.5, 2.0, 4.0]);
     let saved_scene = put(
         &c,
         &format!("{root}/project/scenes/db-scene"),
@@ -556,6 +619,11 @@ async fn authoring_relations_are_the_source_of_truth() {
         1.0
     );
     assert_eq!(loaded.scene.robots[0].translation_m, [1.0, 2.0, 0.1]);
+    assert_eq!(loaded.scene.robots[0].roll_rad, -0.125);
+    assert_eq!(loaded.scene.robots[0].pitch_rad, 0.25);
+    assert_eq!(loaded.scene.robots[0].scale, [1.5; 3]);
+    assert_eq!(loaded.scene.robots[1].scale, [1.; 3]);
+    assert_eq!(loaded.scene.objects[0].scale, [0.5, 2., 4.]);
     // Only current heads and saved scene references retain snapshots. Deleted unused heads disappear.
     assert_eq!(sql(&url, "SELECT count(*) FROM arena_catalog.proto_revision r WHERE NOT EXISTS(SELECT 1 FROM arena_catalog.proto p WHERE p.head_revision_id=r.id) AND NOT EXISTS(SELECT 1 FROM arena_catalog.scene_robot s WHERE s.proto_revision_id=r.id)").await, 0);
     assert_eq!(sql(&url, "SELECT count(*) FROM arena_catalog.proto_revision r JOIN arena_catalog.proto p ON p.id=r.proto_id WHERE p.proto_key='db'").await, 1);

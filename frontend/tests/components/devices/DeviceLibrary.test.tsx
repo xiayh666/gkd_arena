@@ -68,3 +68,33 @@ test('does not open a menu on the model viewport',async()=>{setup('Custom');awai
 test('allows removing a built-in from the directory',async()=>{setup(null);fireEvent.contextMenu(await screen.findByRole('button',{name:'Builtin'}));fireEvent.click(screen.getByRole('menuitem',{name:'删除型号'}));const dialog=await screen.findByRole('dialog');fireEvent.click(within(dialog).getByRole('button',{name:'删除'}));await waitFor(()=>expect(records.some(e=>e.definition.name==='Builtin')).toBe(false));});
 // 空库的新建表单不继承示例参数，必须显式填写后才提交。
 test('creates a blank model in an empty directory',async()=>{records=[];setup(null);await waitFor(()=>expect(screen.getByLabelText('设备型号库')).toBeInTheDocument());fireEvent.contextMenu(screen.getByLabelText('设备型号库'));await waitFor(()=>expect(screen.getByRole('menuitem',{name:'新建型号'})).toBeEnabled());fireEvent.click(screen.getByRole('menuitem',{name:'新建型号'}));const dialog=await screen.findByRole('dialog');const form=within(dialog);expect(form.queryByLabelText('基于型号')).not.toBeInTheDocument();expect(form.getByLabelText('命令上限')).toHaveValue(null);expect(form.getByLabelText('减速比')).toHaveValue(null);expect(form.getByLabelText('参数来源')).toHaveValue('');fireEvent.change(form.getByLabelText('型号名称'),{target:{value:'FirstMotor'}});expect(form.getByRole('button',{name:'创建'})).toBeDisabled();fireEvent.mouseDown(form.getByRole('combobox',{name:'协议'}));fireEvent.click(await screen.findByRole('option',{name:'浮点速度 CAN'}));expect(form.getByLabelText('命令上限')).toHaveValue(null);expect(form.getByLabelText('协议参数 JSON')).toHaveValue('{}');const example=builtins.find(m=>m.protocol==='float_velocity')!;fireEvent.change(form.getByLabelText('命令上限'),{target:{value:'20'}});fireEvent.change(form.getByLabelText('减速比'),{target:{value:'2'}});fireEvent.change(form.getByLabelText('参数来源'),{target:{value:'User measured'}});fireEvent.change(form.getByLabelText('协议参数 JSON'),{target:{value:JSON.stringify(example.parameters)}});fireEvent.click(form.getByRole('button',{name:'创建'}));await waitFor(()=>expect(records.some(e=>e.definition.name==='FirstMotor')).toBe(true));expect(records[0].definition).toMatchObject({command_limit:20,reduction:2,parameter_source:'User measured'});expect(records[0].definition.product_key).toBeUndefined();});
+
+test.each(['button','context'] as const)('device card %s opens only the selected model actions',async trigger=>{
+ setup(null);
+ const card=await screen.findByRole('button',{name:'Custom'});
+ const manage=screen.getAllByRole('button',{name:'管理型号'})
+  .find(button=>button.getAttribute('aria-description')==='Custom')!;
+ if (trigger==='button') fireEvent.click(manage);
+ else fireEvent.contextMenu(card);
+ expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+ expect(screen.getByRole('menuitem',{name:'删除型号'})).toBeInTheDocument();
+ expect(screen.queryByRole('menuitem',{name:'新建型号'})).toBeNull();
+ fireEvent.click(screen.getByRole('menuitem',{name:'复制为新型号'}));
+ const form=within(await screen.findByRole('dialog'));
+ expect(form.getByRole('combobox',{name:'基于型号'})).toHaveTextContent('Custom');
+ expect(select).not.toHaveBeenCalled();
+ expect(writes).toBe(0);
+});
+
+test.each(['button','context'] as const)('device directory %s offers creation and restore without a card target',async trigger=>{
+ setup(null);
+ await screen.findByRole('button',{name:'Builtin'});
+ if (trigger==='button') fireEvent.click(screen.getByRole('button',{name:'型号库'}));
+ else fireEvent.contextMenu(screen.getByLabelText('设备型号库'));
+ expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+ expect(screen.getByRole('menuitem',{name:'新建型号'})).toBeInTheDocument();
+ expect(screen.getByRole('menuitem',{name:'恢复内置型号'})).toBeInTheDocument();
+ expect(screen.queryByRole('menuitem',{name:'删除型号'})).toBeNull();
+ expect(select).not.toHaveBeenCalled();
+ expect(writes).toBe(0);
+});

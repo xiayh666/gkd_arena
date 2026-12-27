@@ -14,7 +14,7 @@ export const magnetFeedback = (response: SimResponse, robot: string) =>
 
 type Request = {action:'claim'} | {action:'release'; lease:string}
   | {action:'send'; lease:string; sequence:number; values:number[]};
-type Reply = {lease?:string; armed?:boolean; initializing?:boolean};
+type Reply = {lease?:string; armed?:boolean; initializing?:boolean; dropped?:boolean};
 type Send = (body: Request) => Promise<Reply>;
 
 export class RemoteRejected extends Data.TaggedError('RemoteRejected')<{
@@ -71,7 +71,7 @@ export const remoteSession = Effect.fn('Control.remoteSession')(function*(
       inFlight++;
       try {
         const reply = await send({action:'send', lease, sequence:sent, values});
-        if (!alive) return;
+        if (!alive || reply.dropped) return;
         if (state.armEnd && now >= state.armEnd) {
           state.initializing = reply.initializing;
           if (reply.armed !== false) events.gesture(reply.initializing ? 'centering' : 'sent');

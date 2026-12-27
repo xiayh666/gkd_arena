@@ -63,7 +63,12 @@ export default function RobotControl({
    }
    return keyFor(event);
   };
+  const navigationKey=(event:KeyboardEvent)=>event.target instanceof Element && (
+   !!event.target.closest('[role="dialog"],[role="alertdialog"]') ||
+   (event.key.startsWith('Arrow') && !!event.target.closest('[role="tablist"],[role="tab"]'))
+  );
   const down=(event:KeyboardEvent)=>{
+   if(navigationKey(event))return;
    if(event.key==='Escape' && operator.current?.active()){
     event.preventDefault();stop();return;
    }
@@ -73,14 +78,24 @@ export default function RobotControl({
     return;
    }
    if(editable(event.target))return;if(event.metaKey||event.altKey)return;
-   if(event.target instanceof Element&&event.target.closest('[role="menu"],[role="listbox"],[role="dialog"]'))return;
+   if(event.target instanceof Element&&event.target.closest('[role="menu"],[role="listbox"]'))return;
    if(event.target instanceof Element&&event.target.closest('button,[role="button"],[role="tab"]')&&['Enter',' '].includes(event.key))return;
    const key=armKey(event);if(key||event.code==='Space'||event.key===' '){event.preventDefault();event.stopPropagation();}
    if(event.code==='Space'||event.key===' '){operator.current.brake(true);return;}
    if(key&&(!yawEnabled&&(operator.current?.axis() ?? 0)<8&&['ArrowLeft','ArrowRight'].includes(key)))return;
    if(key)press(key,true,'keyboard:'+(event.code||event.key));
   };
-  const up=(event:KeyboardEvent)=>{if(!operator.current?.connected())return;if(event.code==='Space'||event.key===' '){event.preventDefault();event.stopPropagation();operator.current.brake(false);return;}const key=armKey(event);if(key){event.preventDefault();event.stopPropagation();press(key,false,'keyboard:'+(event.code||event.key));}};
+  const up=(event:KeyboardEvent)=>{
+   if(!operator.current?.connected())return;
+   // A key held before focus moved must still be released, without swallowing
+   // the dialog's Space activation or a tab list's keyboard navigation.
+   const space=event.code==='Space'||event.key===' ';
+   const key=armKey(event);
+   if(!space&&!key)return;
+   if(!navigationKey(event)){event.preventDefault();event.stopPropagation();}
+   if(space)operator.current.brake(false);
+   else if(key)press(key,false,'keyboard:'+(event.code||event.key));
+  };
   const focus=(event:FocusEvent)=>{if(operator.current?.active()&&editable(event.target)&&!teachPanel.current?.contains(event.target as Node))stop();};
   window.addEventListener('keydown',down,true);window.addEventListener('keyup',up,true);document.addEventListener('focusin',focus);
   return()=>{window.removeEventListener('keydown',down,true);window.removeEventListener('keyup',up,true);document.removeEventListener('focusin',focus);};

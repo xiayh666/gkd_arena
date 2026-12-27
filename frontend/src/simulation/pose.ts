@@ -27,7 +27,7 @@ export function bindPose(group:Group) {
   const parts=new Map(Object.values(infantryParts).flat().concat(axes.slice(0,4))
     .map(name=>[name,group.getObjectByName(name)]));
   const saved = [group,head,...nodes,...parts.values()].filter((n):n is Object3D=>!!n)
-    .map(node=>({node,position:node.position.clone(),rotation:node.quaternion.clone()}));
+    .map(node=>({node,position:node.position.clone(),rotation:node.quaternion.clone(),scale:node.scale.clone()}));
   return {
     model:group.children[0],
     apply({base,q,head:free,links}:BodyPose) {
@@ -37,7 +37,11 @@ export function bindPose(group:Group) {
         // Its groups are siblings even for successive gimbal hinges.
         const toBase=matrix(base).invert();
         for(const {name,pose,rest} of links){
-          const change=toBase.clone().multiply(matrix(pose)).multiply(matrix(rest).invert());
+          // The root already applies scale. Physics reports world metres,
+          // while the GLB rest pose is expressed in the original model.
+          const change=toBase.clone().multiply(matrix(pose));
+          change.setPosition(new Vector3().setFromMatrixPosition(change).divideScalar(group.scale.x));
+          change.multiply(matrix(rest).invert());
           for(const part of infantryParts[name]??[name]){
             const node=parts.get(part);
             if(node)change.decompose(node.position,node.quaternion,node.scale);
@@ -54,14 +58,15 @@ export function bindPose(group:Group) {
       if (head && free) {
         setPose(head,free);
         inverse.copy(group.quaternion).invert();
-        head.position.sub(group.position).applyQuaternion(inverse);
+        head.position.sub(group.position).applyQuaternion(inverse).divideScalar(group.scale.x);
         head.quaternion.premultiply(inverse);
       }
     },
     reset() {
-      for(const {node,position,rotation} of saved) {
+      for(const {node,position,rotation,scale} of saved) {
         node.position.copy(position);
         node.quaternion.copy(rotation);
+        node.scale.copy(scale);
       }
     },
   };

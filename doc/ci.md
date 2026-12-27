@@ -36,6 +36,10 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 3. 通过 GitHub 环境 Secrets 设置 ARENA_SSH_KEY（专用私钥）、ARENA_SSH_USER（站点用户）、ARENA_SSH_HOST_KEY（用已有受信连接取得的 delivery/host_ed25519.pub 前两个字段）。禁用 SSH 转发和密码登录，连接时固定主机公钥。密钥轮换时先暂停发布，更新专用公钥和 GitHub 环境值，再在 main 运行一次。用 `systemctl --user stop arena-site-delivery` 可单独停用发布入口。
 4. 更换浏览器仿真构建时，先经管理连接把三份 arena-*.js 和 controllers.json 放入私有暂存目录。用同次构建的 deploy/site/simulation.json 及同目录脚本，在站点执行 `python3 deploy/site/stage-workers.py <暂存目录>`。脚本校验并按摘要安装。Git 仅提交修订信息、字节数和摘要。部署前同步安装新版接收脚本和启动脚本的网关策略。现有版本可复用，无需每次发布重复传输。
 
+## 场景存储升级
+
+场景变换分两次发布。cf112dd 可读写 0009 和 0010，自动升级只到 0009。确认兼容版本部署后备份项目库并核对归档，再启用自动迁移 0010。后续若需回退程序，最低兼容版本为 cf112dd。兼容版本和恢复限制见 doc/frontend/scene-transform.md。CI 的 PostgreSQL 作业使用单独的临时库验证升级及跨连接读写。
+
 ## 失败恢复
 
 先查看 Actions 的失败作业。主机在切换失败时恢复原首页和旧程序，再执行本地健康检查。激活前的备份保存在 ~/services/arena/backup/delivery/。如需撤回一个已通过检查的版本，优先在 main 上 revert 对应变更，让新提交完成相同验证。旧提交不可直接覆盖最新 main。网络中断时先确认公网首页的 arena-revision，再在当前 main 重跑工作流。检查 `systemctl --user is-active arena-site-delivery arena-site-accounts arena-site-gateway arena-site-tunnel` 和 `bin/compose ps`。勿删除数据卷。

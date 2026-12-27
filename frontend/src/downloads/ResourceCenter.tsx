@@ -7,7 +7,7 @@ import {Tab,Tabs} from "@mui/material";
 import {HardDrive,Library} from "lucide-react";
 import {useSearchParams} from "react-router-dom";
 import {DownloadCenter} from "./DownloadCenter";
-import {useState, type ReactNode} from "react";
+import {useState} from "react";
 import {Alert, Box, Button, Chip, IconButton, InputAdornment, LinearProgress,
   Paper, Stack, TextField, Tooltip, Typography} from "@mui/material";
 import {Bot, Check, Cpu, Download, FlaskConical, Map, PackageOpen, RefreshCw, Search} from "lucide-react";
@@ -19,7 +19,7 @@ const states = {
 const size = (n:number) => n >= 1024**3 ? (n/1024**3).toFixed(2)+" GB" :
   n >= 1024**2 ? (n/1024**2).toFixed(1)+" MB" : Math.ceil(n/1024)+" KB";
 
-export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
+export default function ResourceCenter() {
   const [params,setParams] = useSearchParams();
   const account=useAccount();
   if(account){
@@ -32,19 +32,19 @@ export default function ResourceCenter({navigation}:{navigation:ReactNode}) {
       <Tab value="local" label="本机资源" iconPosition="start" icon={<HardDrive size={18}/>}/>
       <Tab value="library" label="资源库" iconPosition="start" icon={<Library size={18}/>}/>
     </Tabs>:null;
-    return library?<ResourceLibrary navigation={navigation} switcher={switcher}/>:
-      <DownloadCenter navigation={navigation} switcher={switcher}/>;
+    return library?<ResourceLibrary switcher={switcher}/>:
+      <DownloadCenter switcher={switcher}/>;
   }
   const local = localInstaller(window.location.hostname);
   if (local && params.get('target')==='server') {
-    return <ServerResources navigation={navigation} back={()=>setParams({})}/>;
+    return <ServerResources back={()=>setParams({})}/>;
   }
-  return <DownloadCenter navigation={navigation}
+  return <DownloadCenter
     openServer={local ? ()=>setParams({target:'server'}) : undefined}/>;
 }
 
 const installationChanges = Effect.map(HostInstaller, owner => owner.changes);
-function ServerResources({navigation,back}:{navigation:ReactNode;back:()=>void}) {
+function ServerResources({back}:{back:()=>void}) {
   const [filter,setFilter]=useState("全部");
   const [query,setQuery]=useState("");
   const {state, dispatch} = useService(installerLayer, installationChanges, initialInstallation);
@@ -62,7 +62,6 @@ function ServerResources({navigation,back}:{navigation:ReactNode;back:()=>void})
     (p.name+" "+p.version).toLowerCase().includes(query.trim().toLowerCase()));
   const disabled=state.busy || !catalog?.configured;
   return <Box sx={{display:"flex",height:"100dvh",bgcolor:"#fffbfe"}}>
-    {navigation}
     <Box component="main" sx={{flex:1,minWidth:0,overflowY:"auto"}}>
       <Stack direction="row" spacing={1.5} sx={{alignItems:"center",px:3,height:64}}>
         <PackageOpen/><Typography variant="h6" sx={{flex:1}}>仿真服务资源</Typography>

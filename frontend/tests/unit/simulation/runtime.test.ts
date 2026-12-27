@@ -1,12 +1,16 @@
 import {expect, test, vi} from 'vitest';
-import type {Catalog, SceneDocument, Workspace} from '@/api';
+import type {Catalog, SceneDocument, SceneObject, Workspace} from '@/api';
 import heavy from '../../../../configs/robots/assembly27-1.0.6.json';
 import {browserDocument} from '@/simulation/runtime';
 import {infantryScene} from '../../fixtures/simulation';
 
+const worker = vi.hoisted(() => ({transforms:undefined as 1 | undefined}));
 vi.mock('@/simulation/engine', async () => {
   const {controllers} = await import('@/simulation/site-files');
-  return {controllers, infantryVersion: controllers.infantry};
+  return {
+    controllers:{...controllers, get transforms() { return worker.transforms; }},
+    infantryVersion:controllers.infantry,
+  };
 });
 
 function legacy(revision = '21bba6a2452a45a8') {
@@ -68,6 +72,50 @@ test('robot and geometry IDs share a namespace', () => {
     translation_m: [0, 0, 0], yaw_rad: 0, mass_kg: null, color: '#ffffff',
   }];
   expect(() => browserDocument(saved, workspace, catalog)).toThrow('实例标识');
+});
+
+function sceneWithObject() {
+  const {editor:{saved, workspace}, catalog} = infantryScene();
+  const robot = saved.document.robots[0];
+  robot.programs = ['roboctrl'];
+  const box: SceneObject = {
+    id:'crate', geometry:{kind:'box', size_m:[1, 2, 3]}, color:'#ffffff', mass_kg:null,
+    translation_m:[3, 2, 1], yaw_rad:Math.PI / 2,
+  };
+  saved.document.objects = [box];
+  return {robot, box, compile:() => browserDocument(saved, workspace, catalog).document};
+}
+
+test('older workers accept translation and yaw with omitted or explicit default transforms', () => {
+  const {robot, box, compile} = sceneWithObject();
+  robot.yaw_rad = -.25;
+  expect(compile().robots[0]).toMatchObject(robot);
+  for (const entity of [robot, box]) {
+    entity.roll_rad = 0;
+    entity.pitch_rad = -0;
+    entity.scale = [1, 1, 1];
+  }
+  expect(compile()).toMatchObject({robots:[robot], objects:[box]});
+});
+
+test.each([
+  ['robot', {roll_rad:.25}, 'X 轴旋转'], ['robot', {pitch_rad:-.5}, 'Y 轴旋转'], ['robot', {scale:[2, 2, 2]}, '缩放'],
+  ['box', {roll_rad:-.25}, 'X 轴旋转'], ['box', {pitch_rad:.5}, 'Y 轴旋转'], ['box', {scale:[1, 1, .5]}, '缩放'],
+] as const)('older workers reject an unsupported %s transform %j before startup', (target, transform, field) => {
+  const scene = sceneWithObject();
+  const entity = scene[target];
+  Object.assign(entity, transform);
+  expect(scene.compile).toThrow(new RegExp(entity.id + '.*' + field + '.*升级浏览器仿真模块'));
+});
+
+test('a transform-aware worker receives the full robot and object poses', ({onTestFinished}) => {
+  worker.transforms = 1;
+  onTestFinished(() => { worker.transforms = undefined; });
+  const {robot, box, compile} = sceneWithObject();
+  Object.assign(robot, {roll_rad:.25, pitch_rad:-.2, scale:[2, 2, 2]});
+  Object.assign(box, {roll_rad:-.3, pitch_rad:.5, scale:[.5, 2, 1]});
+  const expected = structuredClone({robots:[robot], objects:[box]});
+  expect(compile()).toMatchObject(expected);
 });
 
 test('a stale assembly cannot silently use the replacement template', () => {

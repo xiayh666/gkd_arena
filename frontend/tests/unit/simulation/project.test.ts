@@ -7,6 +7,7 @@ import {expect, test, vi} from 'vitest';
 import {SimulationHost, SimulationProject, simulationProjectLayer,
   type SimulationPorts, type SimulationRun, type SimulationSnapshot} from '@/simulation/project';
 import {infantryScene} from '../../fixtures/simulation';
+import {SimulationConsole} from '@/simulation/console';
 
 function source(id = 'first') {
   const {editor, catalog} = infantryScene(id);
@@ -50,6 +51,7 @@ function fixture() {
         scene:{id:input.document.id, phase:'running', competition_enabled:false, physics_running:true, robots:[]},
         close() { if (!closed) worker.terminate(); closed = true; },
         response:vi.fn(), check:vi.fn(), togglePause:vi.fn(), subscribe:vi.fn(),
+        logs:new SimulationConsole(), motorFaults:[], motorFault:vi.fn(),
         program:(path, signal) => {
           calls.push(signal!);
           if (path === 'invalid') return Promise.reject(Error('invalid operation'));
@@ -58,11 +60,62 @@ function fixture() {
       };
     },
   };
+  const compile = vi.spyOn(host, 'compile');
   const layer = Layer.provide(simulationProjectLayer, Layer.succeed(SimulationHost, host));
   const run = (action: Effect.Effect<void, never, SimulationProject>) =>
     Effect.runPromise(action.pipe(Effect.provide(layer), Effect.provide(TestClock.layer())));
-  return {run, events, workers, prepareNavigation, close, calls, failed, changed, notify};
+  return {run, events, workers, prepareNavigation, close, calls, failed, changed, notify, compile};
 }
+
+test('compatibility checks wait for the complete source and never acquire a worker', async () => {
+  const f = fixture();
+  await f.run(Effect.gen(function*() {
+    const project = yield* SimulationProject;
+    yield* project.checkCompatibility();
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('尚未就绪'), 'error');
+    expect(f.workers).toHaveLength(0);
+    yield* project.update({...source(), catalog:null});
+    yield* project.checkCompatibility();
+    expect(f.notify).toHaveBeenCalledTimes(2);
+    expect(f.notify).toHaveBeenLastCalledWith(expect.stringContaining('尚未就绪'), 'error');
+    expect(f.compile).not.toHaveBeenCalled();
+    expect(project.running()).toBe(false);
+  }));
+});
+
+test('compatibility checks compile the current edits without replacing the preloaded worker or the run', async () => {
+  const f = fixture();
+  await f.run(Effect.gen(function*() {
+    const project = yield* SimulationProject;
+    const original = source();
+    yield* project.update(original);
+    yield* TestClock.adjust(100);
+    const worker = f.workers[0];
+    const prepared = yield* project.snapshot;
+    const draft = {...original.draft, id:'invalid', robots:original.draft.robots.map(r => ({...r, programs:['custom']}))};
+    yield* project.update({...original, draft});
+    yield* project.checkCompatibility();
+    expect(f.compile).toHaveBeenLastCalledWith({...original.saved, document:draft}, original.workspace, original.catalog);
+    expect(f.notify).toHaveBeenCalledExactlyOnceWith('model unavailable', 'error');
+    expect(yield* project.snapshot).toBe(prepared);
+    expect(project.running()).toBe(false);
+    yield* project.update(original);
+    yield* project.checkCompatibility();
+    expect(f.notify).toHaveBeenLastCalledWith('当前草稿的模型和电控配置与浏览器仿真兼容。', 'success');
+    expect(yield* project.snapshot).toBe(prepared);
+    expect(f.changed).toHaveLength(0);
+    expect(yield* project.start()).toBe(true);
+    const running = yield* project.snapshot;
+    yield* project.checkCompatibility();
+    expect(yield* project.snapshot).toBe(running);
+    expect(project.running()).toBe(true);
+    expect(f.changed).toHaveLength(1);
+    expect(f.workers).toHaveLength(1);
+    expect(worker.postMessage).toHaveBeenCalledOnce();
+    expect(worker.terminate).not.toHaveBeenCalled();
+    expect(f.prepareNavigation).toHaveBeenCalledOnce();
+  }));
+});
 
 test('the layer prepares only the last scene and hands its worker to one explicit start',async()=>{
   const f = fixture();

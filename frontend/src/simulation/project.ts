@@ -10,6 +10,7 @@ import type {Catalog, SceneDocument, SceneDraft, Status, Workspace} from '../api
 import {listen} from '../core/lifetime';
 import {asError, fromPromise} from '../core/tasks';
 import type {browserDocument, BrowserSimulation} from './runtime';
+import type {MotorFaultCommand} from './motorFaults';
 
 export interface SimulationSource {
   draft: SceneDraft | null;
@@ -36,7 +37,7 @@ export interface SimulationPorts {
 export class SimulationHost extends Context.Service<SimulationHost, SimulationPorts>()('arena/SimulationHost') {}
 
 export class SimulationError extends Data.TaggedError('SimulationError')<{
-  readonly stage: 'document' | 'preload' | 'start' | 'runtime' | 'program';
+  readonly stage: 'document' | 'preload' | 'start' | 'runtime' | 'program' | 'motorFault';
   readonly message: string;
 }> {}
 function problem(stage: SimulationError['stage'], reason: unknown) {
@@ -51,6 +52,7 @@ export interface SimulationSnapshot {
   readonly session?: SimulationRun;
   readonly scene?: Status['scene'];
   readonly programPending?: boolean;
+  readonly faultPending?: boolean;
   readonly error?: SimulationError;
 }
 export const idleSimulation: SimulationSnapshot = {suspended:false, preload:'idle'};
@@ -65,6 +67,7 @@ const makeProject = Effect.gen(function*() {
   const preload = yield* FiberHandle.makeRuntime<never>();
   const prepare = yield* FiberHandle.makeRuntime<never>();
   const command = yield* FiberHandle.makeRuntime<never>();
+  const faultCommand = yield* FiberHandle.makeRuntime<never>();
   let modules: SimulationModules | undefined;
   let idle: Worker | undefined;
   let active: SimulationRun | undefined;
@@ -77,6 +80,16 @@ const makeProject = Effect.gen(function*() {
     return yield* Effect.try({
       try: () => host.compile({...saved, document:draft}, workspace, catalog),
       catch: reason => problem('document', reason),
+    });
+  });
+  const checkCompatibility = Effect.fn('Simulation.checkCompatibility')(function*() {
+    if (disposed) return;
+    const check = source && !current().suspended ? compile(source) : Effect.succeed(undefined);
+    yield* Effect.match(check, {
+      onFailure: error => host.notify(error.message, 'error'),
+      onSuccess: input => input
+        ? host.notify('当前草稿的模型和电控配置与浏览器仿真兼容。', 'success')
+        : host.notify('场景草稿或机器人资料尚未就绪。', 'error'),
     });
   });
 
@@ -140,6 +153,7 @@ const makeProject = Effect.gen(function*() {
     const previous = active;
     active = undefined;
     command(Effect.void);
+    faultCommand(Effect.void);
     previous?.close();
   }
   function closeProject() {
@@ -150,12 +164,25 @@ const makeProject = Effect.gen(function*() {
     modules = undefined;
   }
 
-  const stop = Effect.fn('Simulation.stop')(function*() {
+  const endRun = Effect.fn('Simulation.endRun')(function*(preloadNext: boolean) {
     if (disposed || current().suspended) return;
     releaseRun();
     yield* SubscriptionRef.set(state, idleSimulation);
-    warm();
+    if (preloadNext) warm();
   });
+  const stop = () => endRun(true);
+  // A prompt may outlive its worker. A previous confirmation must never stop
+  // a replacement run or warm a new worker while leaving the page.
+  function stopForNavigation() {
+    const expected = active;
+    if (!expected || expected.closed) return;
+    return Effect.gen(function*() {
+      if (active && active !== expected && !active.closed)
+        return yield* Effect.fail(Error('仿真已切换，请重新确认。'));
+      if (active === expected && !expected.closed) yield* endRun(false);
+      if (!expected.closed) return yield* Effect.fail(Error('未能停止仿真，请重试。'));
+    });
+  }
   const update = Effect.fn('Simulation.update')(function*(next: SimulationSource) {
     if (disposed) return;
     const projectChanged = source && source.workspace?.id !== next.workspace?.id;
@@ -177,7 +204,8 @@ const makeProject = Effect.gen(function*() {
     const failed = (message: string) => {
       if (!session || active !== session) return;
       command(Effect.void);
-      callback(patch({error:new SimulationError({stage:'runtime', message}), programPending:false}));
+      faultCommand(Effect.void);
+      callback(patch({error:new SimulationError({stage:'runtime', message}), programPending:false, faultPending:false}));
       host.notify(message, 'error');
     };
     session = yield* Effect.try({
@@ -226,6 +254,23 @@ const makeProject = Effect.gen(function*() {
     yield* Fiber.await(command(request));
   });
 
+  const motorFault = Effect.fn('Simulation.motorFault')(function*(session:SimulationRun, request:MotorFaultCommand) {
+    if (active !== session || session.closed || !session.motorFaults || current().faultPending) return;
+    yield* patch(current().error?.stage === 'motorFault' ? {faultPending:true,error:undefined} : {faultPending:true});
+    const send = fromPromise(signal => session.motorFault(request, signal)).pipe(
+      Effect.mapError(reason => problem('motorFault', reason)),
+      Effect.matchEffect({
+        onSuccess: () => active === session && !session.closed ? patch({faultPending:false}) : Effect.void,
+        onFailure: error => {
+          if (active !== session || session.closed) return Effect.void;
+          host.notify(error.message, 'error');
+          return patch({faultPending:false, error});
+        },
+      }),
+    );
+    yield* Fiber.await(faultCommand(send));
+  });
+
   const suspend = Effect.fn('Simulation.suspend')(function*() {
     if (disposed || current().suspended) return;
     closeProject();
@@ -240,7 +285,7 @@ const makeProject = Effect.gen(function*() {
   yield* listen(host.events, 'pagehide', () => { callback(suspend()); });
   yield* listen(host.events, 'pageshow', () => { callback(restore()); });
   const running = () => !!active && !active.closed;
-  return {changes:SubscriptionRef.changes(state), snapshot:SubscriptionRef.get(state), running, update, start, stop, program};
+  return {changes:SubscriptionRef.changes(state), snapshot:SubscriptionRef.get(state), running, update, checkCompatibility, start, stop, stopForNavigation, program, motorFault};
 });
 
 export class SimulationProject extends Context.Service<SimulationProject, Effect.Success<typeof makeProject>>()('arena/SimulationProject') {}

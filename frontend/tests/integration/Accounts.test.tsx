@@ -102,7 +102,7 @@ test('administrator can grant download access without changing workspace permiss
   vi.stubGlobal('fetch', request);
   render(
     <AccountContext.Provider value={owner}>
-      <Members navigation={null} />
+      <Members />
     </AccountContext.Provider>,
   );
   expect(await screen.findByText('本人')).toBeVisible();
@@ -183,6 +183,26 @@ test.each(['view', 'download'] as const)(
       expect(modal.getByRole('button', { name: '下载整包 ZIP' })).toBeVisible();
     }
     expect(request.mock.calls.every(([url]) => url.startsWith('/api/library/resources'))).toBe(true);
+  },
+);
+
+test.each(['view','download','workspace'] as const)(
+  'a direct settings route respects %s access even while the manifest is unavailable',
+  async access => {
+    history.replaceState({}, '', '/settings');
+    render(<AccountContext.Provider value={viewer(access)}><App loading={<p>正在同步清单</p>}/></AccountContext.Provider>);
+    const nav = within(await screen.findByRole('navigation',{name:'主导航'}));
+    if (access === 'view') {
+      await waitFor(() => expect(location.pathname).toBe('/resources'));
+      expect(nav.queryByRole('button',{name:'设置'})).toBeNull();
+      expect(screen.queryByRole('heading',{name:'设置'})).toBeNull();
+      expect(screen.queryByRole('button',{name:'申请持久存储'})).toBeNull();
+      return;
+    }
+    expect(location.pathname).toBe('/settings');
+    expect(nav.getByRole('button',{name:'设置'})).toHaveAttribute('aria-current','page');
+    expect(screen.getByRole('region',{name:'浏览器存储'})).toBeVisible();
+    expect(!!screen.queryByRole('combobox',{name:'日志级别'})).toBe(access === 'workspace');
   },
 );
 

@@ -30,8 +30,8 @@ function Harness({phase='configured', route=null}:{phase?:string; route?:string|
     <ProjectWorkspace selected={selected} activeProjectId="demo" projects={[{id:'demo'},{id:'heavy'}]}
       scene={{id:'demo',phase,robots:[],physics_running:false,competition_enabled:false}}
       catalog={null} disabled={false}
-      onOpen={id=>{open(id);select(id);}} onBack={()=>select(null)} navigation={<nav/>}
-      expanded={!selected} busy={false}/>
+      onOpen={id=>{open(id);select(id);}} onBack={()=>select(null)}
+      busy={false}/>
     <output data-testid="location">{selected ?? 'directory'}</output>
   </Notifications>;
 }

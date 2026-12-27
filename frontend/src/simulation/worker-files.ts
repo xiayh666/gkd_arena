@@ -5,6 +5,7 @@ type Controllers = {
   infantry: string | null;
   revisions: Record<string, string>;
   lidar: string | null;
+  transforms?: 1;
 };
 const local = import.meta.glob<string>('./generated/arena-{mujoco,navigation,planner}.js', {
   query: '?url', import: 'default', eager: true,

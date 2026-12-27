@@ -2,27 +2,27 @@ import * as Deferred from 'effect/Deferred';
 import * as Effect from 'effect/Effect';
 import * as FiberHandle from 'effect/FiberHandle';
 import {latestWrites} from '../core/latestWrites';
-import {missionIdentity, type MissionClient, type MissionReceipt} from './mission';
-import {activeNavigationStates, mppiDefaults, parseTuning, tuningDraft,
+import {missionIdentity, type MissionClient, type MissionReceipt, type StopReceipt} from './mission';
+import {activeNavigationStates, mppiDefaults, parseTuning, tuningDraft, tuningForScale,
   type MppiConfig, type MppiDraft, type MppiKey} from './navigation-tuning';
 import type {NavigationResult} from './navigation-view';
 
 type Phase = '下次导航使用' | '已生效' | '编辑中' | '参数有误' | '保存失败' | '应用中' | '运行参数已更新' | '等待规划器确认' | '应用失败';
-export interface TuningState {draft: MppiDraft; state: Phase; busy: boolean}
-export const initialTuning: TuningState = {draft: tuningDraft(mppiDefaults), state: '下次导航使用', busy: false};
+export interface TuningState {draft: MppiDraft; state: Phase; busy: boolean; scale:number}
+export const initialTuning: TuningState = {draft: tuningDraft(mppiDefaults), scale:1, state: '下次导航使用', busy: false};
 interface Options {
   submit: MissionClient;
-  read(): string | null;
-  save(value: string): void;
+  read(scale: number): string | null;
+  save(value: string, scale: number): void;
   publish(state: TuningState): void;
   error(message: string): void;
 }
 const same = (a: MppiConfig, b: MppiConfig) =>
   Object.keys(mppiDefaults).every(key => a[key as MppiKey] === b[key as MppiKey]);
 
-function load(options: Options) {
+function load(options: Options, scale:number) {
   try {
-    const local = JSON.parse(options.read() || 'null');
+    const local = JSON.parse(options.read(scale) || 'null');
     if (!local) return;
     const parsed = parseTuning(tuningDraft({...mppiDefaults, ...local}));
     if (!Object.keys(parsed.errors).length) return parsed.config;
@@ -31,8 +31,10 @@ function load(options: Options) {
 
 export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: Options) {
   const delay = yield* FiberHandle.makeRuntime<never>();
-  let stored = load(options);
+  let scale = 1;
+  let stored = load(options, scale);
   let draft = tuningDraft(stored ?? mppiDefaults);
+  const current = () => parseTuning(draft, scale);
   let phase: Phase = '下次导航使用';
   // A draft stays visible after a conflict. Each edit authorizes one commit,
   // shared by the debounce and blur handlers, only for its original mission.
@@ -46,11 +48,11 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
   let accepted: (MissionReceipt & {config: MppiConfig}) | undefined;
   const publish = (state: Phase) => {
     phase = state;
-    options.publish({draft, state, busy});
+    options.publish({draft, state, busy, scale});
   };
   const save = (config: MppiConfig) => {
     try {
-      options.save(JSON.stringify(config));
+      options.save(JSON.stringify(config), scale);
       stored = config;
       return true;
     } catch {
@@ -76,12 +78,12 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
           ? revision.config_revision : plan.config_revision ?? 0,
       });
       const result = yield* Effect.raceFirst(request, Deferred.await(owner));
-      if (!result || owner !== retired) return;
+      if (!result || !('id' in result) || owner !== retired) return;
       revision = result;
       accepted = {...result, config};
       busy = false;
       const echo = sample?.snapshot?.planning;
-      if (!same(config, parseTuning(draft).config)) return publish('编辑中');
+      if (!same(config, current().config)) return publish('编辑中');
       publish(echo?.config && echo.config_revision === result.config_revision && same(echo.config, config)
         ? '已生效' : '等待规划器确认');
     }),
@@ -104,6 +106,14 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     revision = accepted = undefined;
   }
   function observe(value: NavigationResult | null) {
+    // A transient feedback gap keeps the current draft. A different physical
+    // scale owns its own recommendations, edits and pending commits.
+    if (value && (value.robot_scale ?? 1) !== scale) {
+      scale = value.robot_scale ?? 1;
+      stored = load(options, scale);
+      draft = tuningDraft(tuningForScale(scale, stored));
+      edited = false;
+    }
     sample = value;
     const plan = value?.available ? value.snapshot?.planning : null;
     const next = missionIdentity(value) + ':' + (plan?.mission_id ?? '');
@@ -122,7 +132,7 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     if (suspended || !plan?.config) return;
     const profile = plan.config;
     if (edited) {
-      const equal = same(profile, parseTuning(draft).config);
+      const equal = same(profile, current().config);
       if (phase === '等待规划器确认' && revision && plan.mission_id === revision.id &&
           plan.config_revision === revision.config_revision && equal) publish('已生效');
       else if (phase === '已生效' && !equal) publish('运行参数已更新');
@@ -131,8 +141,9 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     if (!activeNavigationStates.has(plan.state)) {
       if (!stored || plan.sampling === 'sac_mecanum_pretrained') {
         const {max_speed, acceleration, radius, tolerance} = profile;
-        draft = tuningDraft(plan.sampling === 'mppi_database_profile' ? {...mppiDefaults, ...profile}
-          : {...parseTuning(draft).config, max_speed, acceleration, radius, tolerance});
+        const recommendation = plan.sampling === 'mppi_database_profile' ? {...mppiDefaults, ...profile}
+          : {...current().config, max_speed, acceleration, radius, tolerance};
+        draft = tuningDraft(tuningForScale(scale, recommendation));
       }
       publish('下次导航使用');
     } else if (stored && !same(profile, stored)) publish('运行参数已更新');
@@ -145,7 +156,7 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     delay(Effect.void);
     if (!pending) return;
     pending = false;
-    const {config, errors} = parseTuning(draft);
+    const {config, errors} = current();
     if (Object.keys(errors).length) return publish('参数有误');
     if (!save(config)) return;
     const plan = sample?.available ? sample.snapshot?.planning : null;
@@ -156,7 +167,7 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
   function change(key: MppiKey, value: string) {
     edited = pending = true;
     draft = {...draft, [key]:value};
-    const parsed = parseTuning(draft);
+    const parsed = current();
     delay(Effect.void);
     if (!Object.keys(parsed.errors).length) {
       if (!save(parsed.config)) return;
@@ -173,7 +184,7 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     draft = tuningDraft(plan.config);
     publish('已生效');
   }
-  const reset = () => { edited = pending = true; draft = tuningDraft(mppiDefaults); commit(); };
+  const reset = () => { edited = pending = true; draft = tuningDraft(tuningForScale(scale)); commit(); };
   // A start/stop changes mission ownership. Retire every pending write to
   // the old task before posting the command, including a pending blur.
   function beginCommand() {
@@ -182,7 +193,7 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     suspended = true;
     publish(edited ? '编辑中' : '下次导航使用');
   }
-  function endCommand(reply?: MissionReceipt, enabled = false) {
+  function endCommand(reply?: MissionReceipt | StopReceipt, enabled = false) {
     suspended = false;
     const previous = submitted;
     submitted = undefined;
@@ -190,16 +201,15 @@ export const openTuning = Effect.fn('Navigation.openTuning')(function*(options: 
     retireWrites();
     // The planner can still be echoing a retired mission. Edits made now
     // must never be dispatched as a configuration write to that mission.
-    if (previous.token === token && (!enabled || reply.id !== sample?.snapshot?.planning?.mission_id)) {
+    if (previous.token === token && (!enabled || !('id' in reply) || reply.id !== sample?.snapshot?.planning?.mission_id)) {
       superseded = previous.token;
       sample = null;
     }
-    if (!enabled) return publish('下次导航使用');
+    if (!enabled || !('id' in reply)) return publish('下次导航使用');
     revision = reply;
     edited = previous.draft !== draft;
     publish(edited ? '编辑中' : '等待规划器确认');
   }
-  return {observe, change, commit, readRunning, reset, beginCommand, endCommand,
-    current: () => parseTuning(draft)};
+  return {observe, change, commit, readRunning, reset, beginCommand, endCommand, current};
 });
 export type TuningSession = Effect.Success<ReturnType<typeof openTuning>>;

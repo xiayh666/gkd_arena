@@ -1,3 +1,4 @@
+import {addRobot} from '../scene/hierarchy.mjs';
 // Real Webots + editor verification. Uses only a dedicated infantry runtime on 17902.
 import {firefox,expect} from '@playwright/test';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
@@ -48,7 +49,7 @@ try{
  await page.route('**/api/v1/**',async route=>{const response=await route.fetch({url:backend+new URL(route.request().url()).pathname});await route.fulfill({response});});
  await page.goto('http://127.0.0.1:15173/projects/infantry');
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();
- async function pose(position,yaw){for(const [i,axis]of ['X','Y','Z'].entries())await page.getByLabel(axis+' 位置（米）',{exact:true}).fill(String(position[i]));await page.getByLabel('朝向（弧度）',{exact:true}).fill(String(yaw));}
+ async function pose(position,yaw){for(const [i,axis]of ['X','Y','Z'].entries())await page.getByLabel(axis+' 位置（米）',{exact:true}).fill(String(position[i]));await page.getByLabel('Z 旋转（°）',{exact:true}).fill(String(yaw * 180 / Math.PI));}
  async function run(expected){
   await page.getByRole('button',{name:'启动 Webots',exact:true}).click();
   await expect.poll(async()=>{const s=await api('status');if(s.scene.phase==='failed')throw Error(JSON.stringify(s.scene));return s.scene.phase;},{timeout:120000,intervals:[250,500]}).toBe('running');
@@ -62,7 +63,9 @@ try{
  }
  const first={id:'infantry-1',position:[-3,-1,.02],yaw:.4};await pose(first.position,first.yaw);await run([first]);
  await page.getByRole('button',{name:'infantry-1',exact:true}).click();const next={id:'infantry-1',position:[-2,-2,.02],yaw:-.7};await pose(next.position,next.yaw);
- await page.getByRole('button',{name:'添加机器人',exact:true}).click();await page.getByLabel('实例标识',{exact:true}).fill('infantry-2');const second={id:'infantry-2',position:[2,2,.02],yaw:1.2};await pose(second.position,second.yaw);await run([next,second]);
+ const template=(await api('project')).templates.find(t=>t.key==='infantry');assert(template);
+ await addRobot(page, template);
+ await page.getByLabel('实例标识',{exact:true}).fill('infantry-2');const second={id:'infantry-2',position:[2,2,.02],yaw:1.2};await pose(second.position,second.yaw);await run([next,second]);
  assert.notEqual(report.runs[0].generation,report.runs[1].generation);
  // Linux may recycle namespace inode numbers after a complete stop; generation is the run identity.
  assert.notEqual(report.runs[1].robots[0].namespaces.net,report.runs[1].robots[1].namespaces.net);

@@ -11,6 +11,11 @@ const ShortcutPanel=lazy(()=>import('./ShortcutPanel'));
 const MonitorPanel=lazy(()=>import('./MonitorPanel'));
 
 const MonitorContext=createContext<Monitor|null>(null);
+export function useDebugMonitor() {
+  const monitor = useContext(MonitorContext);
+  if (!monitor) throw Error('Missing DebugProvider');
+  return monitor;
+}
 const DebugContext=createContext<DebugTools|null>(null);
 function Stream({v,children}:{v:DebugTools;children:ReactNode}){
   const monitor=useMonitor(v.capture);
@@ -24,7 +29,7 @@ export function DebugProvider({v,children}:{v:DebugTools;children:ReactNode}){
 
 export function DebugRobotStatus({issues, unavailable}: {issues: RobotIssue[]; unavailable?: string}) {
   const v = useContext(DebugContext)!;
-  const monitor = useContext(MonitorContext)!;
+  const monitor = useDebugMonitor();
   const current = [...issues];
   if (v.status.error && v.ssh) {
     current.push({
@@ -61,7 +66,7 @@ function Connection({v}:{v:DebugTools}){
 }
 
 function MonitorDock({v,motors}:{v:DebugTools;motors:boolean}){
-  const monitor=useContext(MonitorContext)!;
+  const monitor=useDebugMonitor();
   return <Stack sx={{height:'100%',minHeight:380}}>
     <Stack direction="row" sx={{alignItems:'center',gap:1.25,px:1.5,pt:1.5,flexWrap:'wrap'}}>
       <TextField size="small" select label="数据来源" sx={{width:238,maxWidth:'100%'}}
@@ -83,7 +88,7 @@ export function DebugPanel({id}:{id:DebugTool}){
   const v=useContext(DebugContext)!;
   const tool=debugTools.find(t=>t.id===id)!;
   const {layout, link, fromNUC, sourceMatches, stopShortcut}=v;
-  const {stop,stopReplay}=useContext(MonitorContext)!;
+  const {stop,stopReplay}=useDebugMonitor();
   useEffect(() => () => {
     // Closing a tab releases its channel. Merely hiding it or changing
     // focus does not interrupt a live capture shared by both views.

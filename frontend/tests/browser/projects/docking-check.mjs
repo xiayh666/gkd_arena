@@ -28,13 +28,13 @@ try {
  await page.reload();await page.getByRole('tab',{name:'场景视图',exact:true}).waitFor();
  const saved=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);assert.equal(parent(saved.layout,'console'),'right');
  await page.screenshot({path:'/tmp/arena-material-docking.png'});
- await page.getByRole('button',{name:'项目菜单'}).click();
- await page.getByRole('menuitem',{name:'重置布局'}).click();
- const reset=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);assert.equal(parent(reset.layout,'console'),'bottom');
+ await page.getByRole('button',{name:'视图',exact:true}).click();
+ await page.getByRole('menuitem',{name:'恢复默认布局',exact:true}).click();
+ const reset=await page.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);assert.equal(parent(reset.layout,'console'),'center');
  await page.goto('http://127.0.0.1:15173/devices/DJI_GM6020');
  await page.getByText('命令上限',{exact:true}).waitFor();
  await page.reload();await page.getByText('命令上限',{exact:true}).waitFor();
- await page.getByRole('navigation',{name:'面包屑'}).getByRole('button',{name:'设备'}).click();
+ await page.getByRole('button',{name:'返回设备',exact:true}).click();
  assert(new URL(page.url()).pathname==='/devices');
  await page.goBack();await page.getByText('命令上限',{exact:true}).waitFor();
  await page.goForward();await page.getByRole('button',{name:/DJI_GM6020/}).waitFor();

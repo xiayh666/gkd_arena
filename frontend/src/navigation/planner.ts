@@ -47,10 +47,11 @@ const makePlanner = (host: PlannerHost) => Effect.gen(function*() {
   const state = yield* SubscriptionRef.make(initialPlanner);
   const patch = (change: Partial<PlannerState>) => SubscriptionRef.update(state, before => ({...before, ...change}));
   const publish = yield* FiberSet.makeRuntime<never>();
+  const settingsKey = (scale:number) => scale === 1 ? host.storageKey : host.storageKey + ':scale:' + scale;
   const tuning = yield* openTuning({
     submit,
-    read: () => storage.device().getItem(host.storageKey),
-    save: raw => storage.device().setItem(host.storageKey, raw),
+    read: scale => storage.device().getItem(settingsKey(scale)) ?? (scale !== 1 ? storage.device().getItem(host.storageKey) : null),
+    save: (raw, scale) => storage.device().setItem(settingsKey(scale), raw),
     error: message => { publish(notices.post(message, 'error')); },
     publish: value => { publish(patch({tuning:value})); },
   });
@@ -83,7 +84,7 @@ const makePlanner = (host: PlannerHost) => Effect.gen(function*() {
     const {config, errors} = tuning.current();
     const invalid = Object.keys(errors).length > 0;
     if (enabled && invalid)
-      return yield* Effect.fail(new MissionUnavailable({reason:'parameters', message:'请修正参数后再开始导航'}));
+      return yield* Effect.fail(new MissionUnavailable({reason:'parameters', message:errors.radius ?? '请修正参数后再开始导航'}));
 
     const token = owner;
     const request = submit(value, {

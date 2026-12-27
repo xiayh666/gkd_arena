@@ -5,7 +5,7 @@ import {ResourceLink, connectionFor} from '@/downloads/connection';
 import {ResourcePeer} from '@/downloads/peer';
 import {lifetime} from '@/core/lifetime';
 import {run} from '@/core/tasks';
-import {bytes, DownloadService, downloadLayer, readBinary, type Asset, type Pack} from '@/downloads/library';
+import {bytes, DownloadService, downloadLayer, readBinary, type Asset, type DownloadStorage, type Pack} from '@/downloads/library';
 import type {FileStore} from '@/downloads/storage';
 
 const model = {url:'/assets/robots/base.glb', size:3,
@@ -25,9 +25,10 @@ function memory(): FileStore {
   };
 }
 
-async function openLibrary(packs?: Pack[], store = memory(), transfer?: Parameters<typeof downloadLayer>[2]) {
+async function openLibrary(packs?: Pack[], store = memory(), transfer?: Parameters<typeof downloadLayer>[2],
+  persistence?: DownloadStorage['persistence']) {
   const runtime = ManagedRuntime.make(Layer.provide(downloadLayer(packs, {
-    files:name => name.startsWith('arena-card-models') ? memory() : store, watch:() => undefined,
+    files:name => name.startsWith('arena-card-models') ? memory() : store, watch:() => undefined, persistence,
   }, transfer), Layer.succeed(ResourceLink, connectionFor(new ResourcePeer()))));
   onTestFinished(() => runtime.dispose());
   return runtime.runPromise(DownloadService);
@@ -264,4 +265,62 @@ test('a disposed library erases its snapshot and stale actions cannot reopen its
   await expect(run(discard)).rejects.toBeDefined();
   expect(get).not.toHaveBeenCalled();
   expect(remove).not.toHaveBeenCalled();
+});
+
+test('persistence is offered only on download and skipping lasts for the tab visit', async () => {
+  const seen = new Map<string,string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (key:string) => seen.get(key) ?? null,
+    setItem: (key:string, value:string) => seen.set(key, value),
+  });
+  const persisted = vi.fn(async () => false);
+  async function visit() {
+    const runtime = ManagedRuntime.make(Layer.provide(downloadLayer(catalog, {
+      files:() => memory(), watch:() => undefined,
+      persistence:() => ({persisted, persist:async () => false}),
+    }, async () => data()), Layer.succeed(ResourceLink, connectionFor(new ResourcePeer()))));
+    onTestFinished(() => runtime.dispose());
+    return runtime.runPromise(DownloadService);
+  }
+  const first = await visit();
+  expect(persisted).not.toHaveBeenCalled();
+  first.enqueue([model]);
+  await vi.waitFor(() => expect(first.offerPersistence).toBe(true));
+  first.dismissPersistence();
+  const refresh = await visit();
+  refresh.enqueue([model]);
+  expect(refresh.offerPersistence).toBe(false);
+  expect(persisted).toHaveBeenCalledTimes(1);
+  seen.clear();
+  const next = await visit();
+  next.enqueue([model]);
+  await vi.waitFor(() => expect(next.offerPersistence).toBe(true));
+  persisted.mockResolvedValue(true);
+  const granted = await visit();
+  granted.enqueue([model]);
+  await vi.waitFor(() => expect(granted.persistent).toBe(true));
+  expect(granted.offerPersistence).toBe(false);
+});
+
+test('an explicit request wins over a pending first-download check and a stale status read', async () => {
+  const seen = new Map<string,string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem:(key:string) => seen.get(key) ?? null,
+    setItem:(key:string, value:string) => seen.set(key, value),
+  });
+  let finish!: (granted:boolean) => void;
+  const check = new Promise<boolean>(resolve => {finish = resolve;});
+  const persisted = vi.fn(() => check);
+  const persist = vi.fn(async () => true);
+  const library = await openLibrary(catalog, memory(), async () => data(), () => ({persisted, persist}));
+  library.enqueue([model]);
+  await vi.waitFor(() => expect(persisted).toHaveBeenCalledOnce());
+  const status = run(library.persisted);
+  await vi.waitFor(() => expect(persisted).toHaveBeenCalledTimes(2));
+  expect(await run(library.persist)).toBe(true);
+  finish(false);
+  expect(await status).toBe(true);
+  expect(library.persistent).toBe(true);
+  expect(library.offerPersistence).toBe(false);
+  expect(seen.get('arena.storage-prompt.seen')).toBe('1');
 });

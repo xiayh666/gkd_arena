@@ -35,6 +35,12 @@ func TestStartupUsesOnlyTheCurrentSession(t *testing.T) {
 			t.Fatal("entry must not be cached")
 		}
 		html := page.Body.String()
+		for _, path := range []string{"/settings", "/settings/"} {
+			settings := call(t, g, cookie, "GET", path, "", 200)
+			if settings.Body.String() != html || settings.Header().Get("Vary") != "Cookie" {
+				t.Fatal("settings must use the same authorized entry as the workspace")
+			}
+		}
 		if !strings.Contains(html, ">"+strings.TrimSpace(info)+"</script>") || strings.Contains(html, cookie.Value) {
 			t.Fatal("page does not match the session view")
 		}
@@ -44,6 +50,9 @@ func TestStartupUsesOnlyTheCurrentSession(t *testing.T) {
 		call(t, g, cookie, "POST", "/api/account/logout", "{}", 204)
 		for _, m := range []*http.Cookie{nil, cookie} {
 			page := call(t, g, m, "GET", "/", "", 200)
+			if call(t, g, m, "GET", "/settings", "", 200).Body.String() != page.Body.String() {
+				t.Fatal("settings must use the signed-out entry after logout")
+			}
 			_, next, _ := strings.Cut(page.Body.String(), `id="arena-session">`)
 			raw, _, _ := strings.Cut(next, "</script>")
 			var out map[string]any

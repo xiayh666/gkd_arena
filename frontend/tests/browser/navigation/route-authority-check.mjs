@@ -22,8 +22,7 @@ try{
   await expect.poll(async()=>{const v=await page.evaluate(async()=>{const v=await(await fetch('/api/v1/robots/sentry-1/navigation')).json();return v.snapshot?.planning?.control_link;});if(v)report.states.push(v);return v?.control_source;},{timeout:15000}).toBe(source);
  }
  await start.click();await waitSource('navigation');
- await page.getByRole('button',{name:'项目菜单',exact:true}).click();
- await page.getByRole('menuitem',{name:'遥控器',exact:true}).click();
+ await page.getByRole('button',{name:'遥控器',exact:true}).click();
  const remote=page.getByLabel('sentry-1 仿真操控');
  await remote.getByRole('button',{name:'发送解锁手势',exact:true}).click();
  await waitSource('remote');await expect(page.getByText('遥控已接管',{exact:true})).toBeVisible();

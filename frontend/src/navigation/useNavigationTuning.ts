@@ -4,7 +4,7 @@ import {useStorageKey} from '../accounts/account';
 import {useService} from '../ui/useService';
 import type {SimResponse} from '../simulation/runtime';
 import {useNotifications} from '../ui/notifications';
-import {parseTuning, type MppiKey} from './navigation-tuning';
+import {footprint, parseTuning, type MppiKey} from './navigation-tuning';
 import type {NavigationResult} from './navigation-view';
 import {initialPlanner, MissionUnavailable, Planner, plannerLayer} from './planner';
 import type {Point} from './routes';
@@ -38,7 +38,7 @@ export function useNavigationTuning(robot: string, value: NavigationResult | nul
   }
 
   return {
-    ...state.tuning, ...parseTuning(state.tuning.draft),
+    ...state.tuning, ...parseTuning(state.tuning.draft, state.tuning.scale), footprint:footprint(state.tuning.scale),
     command, submitting: !ready || state.busy, accepted: state.accepted,
     change: (key: MppiKey, text: string) => dispatch(Effect.flatMap(Planner, app => app.change(key, text))),
     commit: () => dispatch(Effect.flatMap(Planner, app => app.commit)),

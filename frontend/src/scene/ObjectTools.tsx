@@ -1,38 +1,27 @@
 import {useId, useState, type ReactNode} from 'react';
 import {Box, Button, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Typography} from '@mui/material';
 import {operatorControls} from '../robots/robot-definition';
-import {ExternalLink, Bot, Box as Cube, ChevronDown, Cpu, Crosshair, Gamepad2, Globe, Layers, Move3D, Navigation, Palette, Puzzle, Settings2, SquareTerminal, Weight} from 'lucide-react';
-import {capabilitiesFor, capability, targetsFor, type CapabilityId, type ObjectGraph, type ObjectPanel, type OpenTool, type SceneEntity} from './scene-objects';
+import {ExternalLink, Bot, Box as Cube, ChevronDown, Crosshair, Globe, Layers, Settings2} from 'lucide-react';
+import {capability, targetsFor, type ObjectGraph, type ObjectPanel, type OpenTool, type SceneEntity} from './scene-objects';
 import type {EditorMenuEntry} from '../projects/EditorContextMenu';
 
-const icons = {
-  inspector:Settings2, pose:Move3D, appearance:Palette, physics:Weight, programs:SquareTerminal,
-  devices:Cpu, remote:Gamepad2, teaching:Move3D, navigation:Navigation,
-};
 const entityIcons = {robot:Bot, object:Cube, scene:Layers, world:Globe};
-function ToolIcon({id, size=18}:{id:CapabilityId;size?:number}) {
-  const Icon = icons[id];
-  return <Icon size={size}/>;
-}
 export function ObjectIcon({target}:{target:SceneEntity}) {
   const Icon = entityIcons[target.kind];
   return <Icon size={18}/>;
 }
 
 export function objectMenu(target:SceneEntity, open:OpenTool):EditorMenuEntry[] {
-  const tools:EditorMenuEntry[] = capabilitiesFor(target).map(tool => ({
-    id:'open-'+tool.id, label:tool.label, icon:<ToolIcon id={tool.id}/>, action:() => open(target,tool.id),
-  }));
+  const tools: EditorMenuEntry[] = [
+    {id:'focus', label:'聚焦', shortcut:'F', icon:<Crosshair size={17}/>, action:() => open(target,'locate')},
+    {id:'inspector', label:'属性', icon:<Settings2 size={17}/>, action:() => open(target,'inspector')},
+  ];
   if (target.kind==='robot' && target.definition && capability('teaching').supports(target) &&
       operatorControls(target.definition).realTeaching && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)) {
     tools.push({id:'bench',label:'真车末端示教',dividerBefore:true,icon:<ExternalLink size={17}/>,
       action:()=>{window.open('http://127.0.0.1:17902','_blank','noopener,noreferrer');}});
   }
-  return [
-    {id:'focus', label:'聚焦选中项', shortcut:'F', icon:<Crosshair size={18}/>, action:() => open(target,'locate')},
-    ...tools.filter(t => t.id==='open-inspector'),
-    {id:'tools', label:'对象功能', icon:<Puzzle size={18}/>, children:tools.filter(t => t.id!=='open-inspector')},
-  ];
+  return tools;
 }
 
 export type ObjectContext = {graph:ObjectGraph; target:SceneEntity; open:OpenTool};

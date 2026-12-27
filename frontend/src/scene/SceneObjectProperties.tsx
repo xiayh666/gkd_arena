@@ -1,8 +1,10 @@
-import {Box, Button, Checkbox, FormControlLabel, Stack} from '@mui/material';
+import {Box, Checkbox, FormControlLabel, Stack} from '@mui/material';
 import {useState} from 'react';
 import type {SceneDraft, SceneObject} from '../api';
 import InspectorField from '../ui/InspectorField';
-import PropertySection from '../ui/PropertySection';
+import InspectorGroup from './InspectorGroup';
+import TransformFields from './TransformFields';
+import {Box as Shape, Weight, Component} from 'lucide-react';
 import {identifierIssue, type SceneEdit} from './edits';
 
 type Fields = {draft:SceneDraft; disabled:boolean; apply:(command:SceneEdit) => void};
@@ -29,18 +31,12 @@ export default function SceneObjectProperties({object, draft, apply, disabled}: 
       error={!Number.isFinite(value) || (min !== undefined && value < min)}
       slotProps={{htmlInput:{min, step:'any'}}} onChange={event => change(Number(event.target.value))}/>;
   const dimension = (axis:number | 'height' | 'radius') => (value:number) => apply({type:'dimension', id, axis, value});
-  return <Stack spacing={3}>
-    <PropertySection title="物体配置">
+  return <Stack>
+    <InspectorGroup icon={Component} title="物体配置">
       <SceneIdentifier label="物体标识" draft={draft} id={id} disabled={disabled} apply={apply}/>
-    </PropertySection>
-    <PropertySection title="初始位姿" section="pose">
-      <Stack spacing={1.25}>{['X（m）','Y（m）','Z（m）'].map((label, axis) =>
-        <Box key={label}>{number(label, object.translation_m[axis],
-          value => apply({type:'coordinate', id, axis, value}))}</Box>)}</Stack>
-      {number('朝向（°）', Number((object.yaw_rad * 180 / Math.PI).toFixed(6)),
-        value => apply({type:'pose', id, value:{yaw_rad:value * Math.PI / 180}}))}
-    </PropertySection>
-    <PropertySection title="几何与外观" section="appearance">
+    </InspectorGroup>
+    <TransformFields entity={object} disabled={disabled} apply={apply}/>
+    <InspectorGroup icon={Shape} title="几何与外观" section="appearance">
       {geometry.kind === 'box' ? <Stack spacing={1.25}>{['宽（m）','深（m）','高（m）'].map((label, axis) =>
         <Box key={label}>{number(label, geometry.size_m[axis], dimension(axis), 0.001)}</Box>)}</Stack> : <>
         {number('半径（m）', geometry.radius_m, dimension('radius'), 0.001)}
@@ -49,13 +45,12 @@ export default function SceneObjectProperties({object, draft, apply, disabled}: 
       <InspectorField type="color" label="颜色" value={object.color} disabled={disabled}
         slotProps={{inputLabel:{shrink:true}}}
         onChange={event => apply({type:'object', id, value:{color:event.target.value}})}/>
-    </PropertySection>
-    <PropertySection title="物理" section="physics">
+    </InspectorGroup>
+    <InspectorGroup icon={Weight} title="刚体" section="physics">
       <FormControlLabel label="固定物体" control={<Checkbox checked={object.mass_kg === null} disabled={disabled}
         onChange={(_,checked) => apply({type:'object', id, value:{mass_kg:checked ? null : 1}})}/>}/>
       {object.mass_kg !== null && number('质量（kg）', object.mass_kg,
         mass_kg => apply({type:'object', id, value:{mass_kg}}), 0.001)}
-    </PropertySection>
-    <Button color="error" disabled={disabled} onClick={() => apply({type:'remove', id})}>移除物体</Button>
+    </InspectorGroup>
   </Stack>;
 }

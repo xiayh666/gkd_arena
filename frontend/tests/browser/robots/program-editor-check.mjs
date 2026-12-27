@@ -7,8 +7,13 @@ try{
  await page.route('**/api/v1/**',async route=>{const url=new URL(route.request().url());const response=await route.fetch({url:backend+url.pathname+url.search});await route.fulfill({response});});
  await page.goto('http://127.0.0.1:15173/robots/'+encodeURIComponent('program-fixture:1.0.0'));
  await page.getByRole('tab',{name:'程序',exact:true}).click();
+ const add=page.getByRole('button',{name:'添加程序',exact:true});
+ await expect(add).toBeEnabled();
  await page.getByRole('treeitem',{name:'程序 control',exact:true}).click({button:'right'});
- await page.getByRole('menuitem',{name:'添加程序',exact:true}).click();
+ await expect(page.getByRole('menuitem',{name:'删除程序',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'添加程序',exact:true})).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await add.click();
  await page.getByLabel('程序标识').fill('navigation');
  await page.getByLabel('程序标识').press('Enter');
  if(await page.getByRole('dialog').count())throw Error('inline creation opened a dialog');

@@ -1,4 +1,4 @@
-import {useState,type ReactNode} from 'react';
+import {useState} from 'react';
 import {Alert,AppBar,Box,Button,Card,CardActionArea,CardContent,Dialog,DialogActions,DialogContent,DialogTitle,IconButton,LinearProgress,Stack,TextField,Toolbar,Tooltip,Typography} from '@mui/material';
 import {Cpu,Layers,Plus,Search,Trash2} from 'lucide-react';
 import WorkspaceModes from './WorkspaceModes';
@@ -7,7 +7,7 @@ import {useDevices} from './useDevices';
 import NucDialog from './NucDialog';
 import {AgentInstaller} from './AgentUpdatePanel';
 
-export default function NucDevices({navigation,expanded}:{navigation:ReactNode;expanded:boolean}){
+export default function NucDevices(){
   const registry=useDevices();
   const {devices,scope,error,loading}=registry;
   const [edit,setEdit]=useState<Nuc|null>();
@@ -23,13 +23,11 @@ export default function NucDevices({navigation,expanded}:{navigation:ReactNode;e
     setRemove(undefined);
   };
   const visible=devices.filter(d=>[d.name,d.user,d.host].join(' ').toLowerCase().includes(query.toLowerCase().trim()));
-  const width=expanded?240:80;
   const add=<Button variant="contained" disabled={loading||!!error} startIcon={<Plus size={17}/>} onClick={()=>setEdit(null)}>添加 NUC</Button>;
   return <Box className="app-shell">
-    <AppBar position="fixed" elevation={0} className="app-bar" sx={{width:'calc(100% - '+width+'px)',ml:width+'px'}}>
+    <AppBar position="fixed" elevation={0} className="app-bar">
       <Toolbar><Layers size={24}/><Typography variant="h6" sx={{ml:1.5,flexGrow:1}}>GKD Arena</Typography></Toolbar>
     </AppBar>
-    {navigation}
     <Box component="main" className="main-content">
       <Toolbar/>
       <Box className="page-content">

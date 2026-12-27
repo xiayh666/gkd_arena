@@ -15,7 +15,6 @@ const browser=await chromium.launch({channel:'chromium',headless:true});
 try{
  const page=await browser.newPage({reducedMotion:'reduce'});
  page.on('pageerror',error=>errors.push(error.message));
- await page.route('**/*.glb',route=>route.abort());
  await page.route('**/api/v1/definitions/*/variants**',async route=>{
   const req=route.request();
   if(req.method()==='GET')return route.fulfill({json:variants});

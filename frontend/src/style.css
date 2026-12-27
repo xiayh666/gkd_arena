@@ -11,6 +11,10 @@ body {
   display: flex;
   min-height: 100dvh;
 }
+.workspace-shell .app-bar {
+  width: calc(100% - var(--navigation-width));
+  margin-left: var(--navigation-width);
+}
 .app-bar {
   z-index: 1201 !important;
   border-bottom: 1px solid #e4e0eb;
@@ -98,6 +102,127 @@ code {
 .editor-toolbar {
   padding: 10px 16px;
   border-bottom: 1px solid #cac4d0;
+}
+.project-editor {
+  container: project / inline-size;
+}
+.project-editor .scene-toolbar {
+  padding: 8px 12px;
+  column-gap: 12px;
+  row-gap: 4px;
+  flex-shrink: 0;
+}
+.scene-toolbar .scene-identity {
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+.scene-identity .project-name {
+  max-width: 144px;
+  flex-shrink: 2;
+}
+.scene-separator {
+  flex-shrink: 0;
+  color: #79747e;
+}
+.project-editor .editor-menu-button,
+.editor-tools .editor-control {
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: #49454f;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.project-editor .editor-menu-button .MuiButton-endIcon {
+  margin-left: 2px;
+  margin-right: -2px;
+}
+.project-editor .editor-menu-button[aria-expanded="true"] {
+  color: #6750a4;
+  background: #e8def8;
+}
+.scene-identity .scene-selector {
+  max-width: 228px;
+  color: #1d1b20;
+  background: #e8def880;
+}
+.scene-identity .scene-selector:hover { background: #e8def8; }
+.scene-selector .MuiButton-startIcon {
+  flex-shrink: 0;
+}
+.scene-toolbar .editor-tools {
+  align-items: center;
+  gap: 2px;
+}
+.editor-tools::before {
+  content: "";
+  width: 1px;
+  height: 20px;
+  background-color: #cac4d0;
+  margin-right: 10px;
+}
+.editor-tools .editor-control {
+  gap: 7px;
+  color: #6750a4;
+}
+.scene-toolbar .editor-menu-button:hover,
+.scene-toolbar .editor-control:hover {
+  background-color: rgba(103,80,164,.08);
+}
+.scene-toolbar .MuiButtonBase-root.Mui-focusVisible {
+  outline: 2px solid #6750a4;
+  outline-offset: 1px;
+}
+.simulation-transport {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: auto;
+  align-items: center;
+  gap: 5px;
+  padding: 2px;
+  border: 1px solid #d9d4df;
+  border-radius: 9px;
+  background: #fffbff;
+}
+.simulation-transport > span {
+  display: inline-flex;
+  position: relative;
+}
+.simulation-transport > span + span::before {
+  content: "";
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: -3px;
+  width: 1px;
+  background: #e3dfe7;
+}
+@container project (max-width: 340px) {
+  .simulation-transport .MuiIconButton-root { width: 32px; }
+}
+@container project (max-width: 960px) {
+  .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: none; }
+  .scene-toolbar .editor-control { padding: 8px; }
+  .scene-identity .project-name { max-width: 96px; }
+  .scene-identity .scene-selector { max-width: 172px; }
+}
+@container project (max-width: 785px) {
+  .project-editor .scene-toolbar { column-gap: 6px; padding-inline: 6px; }
+  .scene-identity .project-name, .scene-identity .scene-separator { display: none; }
+  .editor-tools::before { margin-right: 4px; }
+  .scene-toolbar .editor-menu-button { padding-inline: 7px; }
+}
+@container project (max-width: 655px) {
+  .scene-toolbar .editor-tools { order: 1; flex-basis: 100%; }
+  .editor-tools::before { display: none; }
+  .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: inline; }
+  .scene-toolbar .scene-identity { flex: 1 1 120px; }
+}
+@container project (max-width: 340px) {
+  .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: none; }
 }
 .editor-layout {
   display: grid;
@@ -228,9 +353,6 @@ code {
   .editor-panel-body {
     max-height: 370px;
   }
-  .editor-toolbar .MuiTypography-root {
-    flex-basis: 100%;
-  }
 }
 
 .editor-fullscreen {
@@ -345,8 +467,109 @@ code {
 .dock-content-scenes {
   padding: 0;
 }
-.dock-content-viewport {
+.dock-content-viewport,
+.dock-content-console {
   padding: 0;
+}
+.scene-console {
+  height: 100%;
+  min-height: 0;
+  container: console / inline-size;
+}
+.scene-console > [role="tabpanel"]:not([hidden]) {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.console-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding-inline: 6px 10px;
+  border-bottom: 1px solid #e7e2ed;
+}
+.console-header .console-sources {
+  min-height: 38px;
+  max-width: 100%;
+}
+.console-sources .MuiTab-root {
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 12px;
+  gap: 6px;
+  color: #625b71;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  text-transform: none;
+  white-space: nowrap;
+  border-radius: 6px 6px 0 0;
+}
+.console-sources .MuiTab-root .MuiTab-icon { margin: 0; }
+.console-sources .MuiTab-root.Mui-selected { color: #6750a4; font-weight: 600; }
+.console-sources .MuiTab-root:hover, .console-tools .MuiInput-root:hover { background: #6750a40b; }
+.console-sources .MuiTab-root.Mui-focusVisible {
+  outline: 2px solid #6750a4;
+  outline-offset: -3px;
+}
+.console-sources .MuiTabs-indicator {
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: #6750a4;
+}
+.console-count {
+  min-width: 17px;
+  padding-inline: 5px;
+  border-radius: 9px;
+  background: #ffedcc;
+  color: #805100;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.console-count[data-severe="true"] { color: #a52822; background: #ffdad6; }
+.console-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  flex-wrap: wrap;
+  min-width: 0;
+  min-height: 36px;
+  margin-inline-start: auto;
+}
+.console-tools .MuiInput-root {
+  height: 28px;
+  padding-inline-start: 7px;
+  border-radius: 6px;
+  color: #49454f;
+  font-weight: 500;
+}
+.console-tools .MuiSelect-select { display: flex; align-items: center; }
+.console-tools > span:has(button) {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 2px;
+}
+.console-tools > span:has(button)::before {
+  content: "";
+  height: 16px;
+  width: 1px;
+  margin-inline-end: 6px;
+  background: #e4e0eb;
+}
+@container console (max-width: 418px) {
+  .console-header { padding-inline: 0; }
+  .console-header .console-sources { width: 100%; }
+  .console-sources .MuiTab-root { flex: 1 1 auto; padding-inline: 6px; }
+  .console-tools { width: 100%; padding-inline: 8px; border-top: 1px solid #eeeaf2; }
+}
+@container console (max-width: 252px) {
+  .console-sources .MuiTab-root { font-size: 12px; gap: 3px; }
+  .console-sources .MuiTab-root .MuiTab-icon { display: none; }
 }
 .editor-fullscreen .editor-dock {
   height: auto;
@@ -367,6 +590,7 @@ code {
 
 /* Match the original Material tab strip while retaining docking hit targets. */
 .editor-dock .flexlayout__tabset_tabbar_outer {
+  container: panel-tabs / inline-size;
   background: #f7f2fa;
   min-height: 40px;
   padding: 0;
@@ -385,7 +609,8 @@ code {
   position: relative;
   min-height: 40px;
   min-width: 64px;
-  padding: 10px 14px;
+  padding: 10px;
+  gap: 6px;
   margin: 0;
   border: 0;
   border-radius: 0;
@@ -397,11 +622,23 @@ code {
   font-weight: 500;
   justify-content: center;
 }
+.editor-dock .flexlayout__tab_button_leading {
+  pointer-events: none;
+  color: currentColor;
+}
+@container panel-tabs (max-width: 254px) {
+  .editor-dock .flexlayout__tabset_tabbar_inner_tab_container:has(.flexlayout__tab_button ~ .flexlayout__tab_button) .flexlayout__tab_button_leading { display: none; }
+  .editor-dock .flexlayout__tab_button { min-width: 0; padding-inline: 8px; }
+}
+/* White marks each visible tab. Only the active group has the accent. */
 .editor-dock .flexlayout__tab_button--selected {
-  color: #6750a4;
+  color: #1d1b20;
   background: #fff;
 }
-.editor-dock .flexlayout__tab_button--selected::after {
+.editor-dock .flexlayout__tabset-selected .flexlayout__tab_button--selected {
+  color: #6750a4;
+}
+.editor-dock .flexlayout__tabset-selected .flexlayout__tab_button--selected::after {
   content: "";
   position: absolute;
   height: 2px;
@@ -525,12 +762,7 @@ html[data-robot-motion-active="true"] .MuiDrawer-docked { transition: none !impo
   padding: 0;
   overflow: hidden;
 }
-.dock-content-inspector .object-panel-body > * {
-  padding: 16px 20px 24px;
-}
-@container (max-width: 320px) {
-  .dock-content-inspector .object-panel-body > * { padding-inline: 12px; }
-}
+.dock-content-inspector .object-panel-body > * { padding-bottom: 12px; }
 .object-panel-body [data-object-section] {
   scroll-margin-block: 16px;
   outline-offset: 5px;

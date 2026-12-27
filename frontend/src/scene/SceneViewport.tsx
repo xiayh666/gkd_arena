@@ -1,23 +1,39 @@
+import {createLucideIcon, Move, Rotate3d, Scale3d, Magnet, Crosshair, House, type LucideIcon} from 'lucide-react';
 import {useServices} from '../ui/Application';
 import {DownloadGate} from '../downloads/DownloadGate';
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Box,
-  Button,
-  Checkbox,
-  FormControlLabel,
+  IconButton,
+  Tooltip,
   Stack,
-  ToggleButton,
-  ToggleButtonGroup,
-  Typography,
   useTheme,
 } from "@mui/material";
 import {useNotifications} from "../ui/notifications";
-import { SceneView, type Pose } from "./scene-view";
+import { SceneView, type Pose, type TransformMode } from "./scene-view";
 import type { SceneInstance, SceneObject, VisualModel, SceneWorld } from "../api";
 import {PlanView} from '../simulation/PlanView';
-import type {LiveView, SimulationFrame} from '../simulation/runtime';
+import type {LiveView} from '../simulation/runtime';
+import type {FaultPart} from './part-faults';
+
+// Frame two objects together. The top view keeps the current target and
+// looks straight down at the ground plane, independent of object bounds.
+const FrameAll = createLucideIcon('FrameAll', [
+  ['path', {d:'M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4', key:'corners'}],
+  ['circle', {cx:'8', cy:'12', r:'2.5', key:'ball'}],
+  ['rect', {x:'13.5', y:'9.5', width:'5', height:'5', rx:'.5', key:'box'}],
+]);
+const TopView = createLucideIcon('TopView', [
+  ['path', {d:'M12 2v11m-4-4 4 4 4-4', key:'direction'}],
+  ['path', {d:'M7 14H5L2 21h20l-3-7h-2', key:'plane'}],
+]);
+const FollowCamera = createLucideIcon('FollowCamera', [
+  ['rect', {x:'6', y:'6', width:'11', height:'12', rx:'2', key:'body'}],
+  ['path', {d:'m17 10 5-3v10l-5-3M1 10h2m-1 4h1', key:'motion'}],
+]);
+
 interface Props {
+  faultParts?: readonly FaultPart[];
   simulation?:LiveView;
   realtime?:boolean;
   instances: SceneInstance[];
@@ -32,7 +48,7 @@ interface Props {
   onReady?:()=>void;
   onDefer?:()=>void;
   onLoadError?:(message:string)=>void;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, motor?:string) => void;
   onChange: (id: string, pose: Pose) => void;
 }
 export default function SceneViewport(props: Props) {
@@ -56,7 +72,7 @@ function LocalScene(props: Props) {
     else notify(message, "error");
   }, [notify]);
   const worldFailed = useCallback(() => failed("场地加载失败，请检查世界资源"), [failed]);
-  const [mode, setMode] = useState<"translate" | "rotate">("translate"),
+  const [mode, setMode] = useState<TransformMode>("translate"),
     [snap, setSnap] = useState(false),
     [error, setError] = useState("");
   const [follow,setFollow]=useState(false);
@@ -67,7 +83,7 @@ function LocalScene(props: Props) {
     try {
       scene = new SceneView(
         host.current,
-        (id) => current.current.onSelect(id),
+        (...args) => current.current.onSelect(...args),
         (id, pose) => current.current.onChange(id, pose),
         {
           background: theme.palette.background.default,
@@ -102,17 +118,24 @@ function LocalScene(props: Props) {
       view.current = null;
     };
   }, [app, props.realtime, failed, worldFailed]);
+  useEffect(() => {
+    view.current?.setPartFaults(props.faultParts ?? []);
+  }, [app, props.realtime, failed, worldFailed, props.faultParts]);
   // A WebGL failure is recoverable once the 2D fallback is mounted.
   useEffect(() => {
     if (error) current.current.onReady?.();
   }, [error]);
   useEffect(()=>{
     if (!props.simulation) return;
+    // Starting already owns a session. Capture before subscribe can replay a
+    // frame or automatic follow can move the camera. Pause keeps that session.
+    const restore = view.current?.preserveEditorCamera();
     if(current.current.instances.length===1 && current.current.selected)setFollow(true);
     const remove=props.simulation.subscribe(frame=>view.current?.displayFrame(frame));
     return ()=>{
       remove();
       view.current?.displayFrame();
+      restore?.();
       setFollow(false);
     };
   },[props.simulation]);
@@ -131,9 +154,13 @@ function LocalScene(props: Props) {
   useEffect(() => {
     view.current?.mode(mode, snap);
   }, [mode, snap]);
+  const resetCamera = () => {
+    setFollow(false);
+    view.current?.reset();
+  };
   return (
     <Box
-      sx={{ height: "100%", display: "flex", flexDirection: "column" }}
+      sx={{height:"100%", display:"flex", flexDirection:"column", containerType:'inline-size'}}
       onKeyDown={(e) => {
         if (
           (e.target as HTMLElement).matches("input,textarea") ||
@@ -142,76 +169,46 @@ function LocalScene(props: Props) {
         )
           return;
         const key = e.key.toLowerCase();
-        if (["w", "e", "f", "1", "0", "escape"].includes(key))
+        if (error || (props.simulation && ["w", "e", "r"].includes(key))) return;
+        if (["w", "e", "r", "f", "1", "0", "escape"].includes(key))
           e.preventDefault();
         if (key === "w") setMode("translate");
         if (key === "e") setMode("rotate");
-        if (key === "f") view.current?.focus();
+        if (key === "r") setMode("scale");
+        if (key === "f" && props.selected) view.current?.focus();
         if (key === "1") view.current?.top();
-        if (key === "0") view.current?.reset();
+        if (key === "0") resetCamera();
         if (key === "escape") view.current?.cancelDrag();
       }}
     >
-      <Stack
-        direction="row"
-        spacing={1}
-        sx={{
-          alignItems: "center",
-          flexWrap: "wrap",
-          px: 1,
-          py: 0.5,
-          borderBottom: 1,
-          borderColor: "divider",
-        }}
-      >
-        {props.simulation ? <>
-          <LiveReadout simulation={props.simulation} selected={props.selected}/>
-          <ToggleButton size="small" value="follow" disabled={!canFollow} selected={canFollow&&follow}
-            onChange={()=>setFollow(!follow)}>跟随</ToggleButton>
-        </> : error ? <Typography variant="caption">在属性面板编辑位置和朝向</Typography> : <><ToggleButtonGroup
-          size="small"
-          exclusive
-          value={mode}
-          onChange={(_, value) => {
-            if (value) setMode(value);
-          }}
-          aria-label="场景编辑工具"
-        >
-          <ToggleButton value="translate" aria-label="移动工具">
-            移动
-          </ToggleButton>
-          <ToggleButton value="rotate" aria-label="旋转工具">
-            旋转
-          </ToggleButton>
-        </ToggleButtonGroup>
-        <FormControlLabel
-          sx={{ mr: 0 }}
-          control={
-            <Checkbox
-              size="small"
-              checked={snap}
-              onChange={(e) => setSnap(e.target.checked)}
-            />
-          }
-          label="吸附"
-        /></>}
-        {!error && <><Button
-          size="small"
-          onClick={() => view.current?.focus()}
-          disabled={!props.selected}
-        >
-          聚焦
-        </Button>
-        <Button size="small" onClick={() => {setFollow(false);view.current?.focus(true);}}>
-          全景
-        </Button>
-        <Button size="small" onClick={() => view.current?.top()}>
-          俯视
-        </Button>
-        <Button size="small" onClick={() => {setFollow(false);view.current?.reset();}}>
-          重置视角
-        </Button></>}
-      </Stack>
+      {(!error || props.simulation) && <Stack direction="row" role="toolbar" aria-label="场景工具"
+        sx={{alignItems:'center', flexWrap:'wrap', flexShrink:0, columnGap:1, rowGap:.5, px:1, py:.5,
+          bgcolor:'background.paper', borderBottom:1, borderColor:'divider',
+          '@container (max-width: 280px)':{px:.5, columnGap:.5}}}>
+        <Stack direction="row" sx={{gap:.25}}>
+          {props.simulation ? <Tool label="跟随" description={canFollow ? '相机跟随选中的机器人' : '选中机器人后可跟随'}
+            icon={FollowCamera} disabled={!canFollow} active={canFollow&&follow} run={()=>setFollow(!follow)}/> :
+            <>
+              <Tool label="移动工具" hint="W" icon={Move} active={mode==='translate'} run={()=>setMode('translate')}/>
+              <Tool label="旋转工具" hint="E" icon={Rotate3d} active={mode==='rotate'} run={()=>setMode('rotate')}/>
+              <Tool label="缩放工具" hint="R" icon={Scale3d} active={mode==='scale'} run={()=>setMode('scale')}/>
+              <Tool label="吸附" description="移动 0.1 米、旋转 15°、缩放 0.1" icon={Magnet} active={snap} run={()=>setSnap(!snap)}/>
+            </>}
+        </Stack>
+        {!error && <Stack direction="row" role="group" aria-label="相机" sx={{
+          gap:.25, pl:1, position:'relative', '&::before':{content:'""', position:'absolute', left:0, top:6,
+            bottom:6, borderLeft:1, borderColor:'divider'},
+          '@container (max-width: 280px)':{pl:0, '&::before':{display:'none'}},
+        }}>
+          <Tool label="聚焦" description="聚焦选中的对象或部件" hint="F" icon={Crosshair}
+            disabled={!props.selected} run={()=>view.current?.focus()}/>
+          <Tool label="显示全部对象" description="调整视野，显示全部对象和场地" icon={FrameAll} caption="显示全部"
+            run={()=>{setFollow(false);view.current?.focus(true);}}/>
+          <Tool label="顶视图" description="从正上方查看当前目标" hint="1" icon={TopView} caption="顶视图"
+            run={()=>view.current?.top()}/>
+          <Tool label="重置视角" description="恢复默认相机位置和方向" hint="0" icon={House} run={resetCamera}/>
+        </Stack>}
+      </Stack>}
       <Box
         ref={host}
         tabIndex={0}
@@ -227,7 +224,7 @@ function LocalScene(props: Props) {
             outlineOffset: -2,
           },
         }}
-        onPointerDown={() => host.current?.focus()}
+        onPointerDownCapture={() => host.current?.focus({preventScroll:true})}
       >
         {error && <PlanView simulation={props.simulation} instances={props.instances}
           objects={props.objects??[]} field={!!props.world} selected={props.selected}
@@ -238,20 +235,24 @@ function LocalScene(props: Props) {
   );
 }
 
-function LiveReadout({simulation,selected}:{simulation:LiveView;selected:string|null}) {
-  const [frame,record]=useState<SimulationFrame>();
-  useEffect(()=>{
-    let next=0;
-    return simulation.subscribe(value=>{
-      if(value.ms>=next || value.paused){record(value);next=value.ms+120;}
-    });
-  },[simulation]);
-  const pose=frame?.poses.find(row=>row.id===selected);
-  return <Stack direction="row" sx={{alignItems:'center',gap:1.5,flexWrap:'wrap',fontVariantNumeric:'tabular-nums',
-    fontSize:12.5,flex:1,color:'text.secondary'}}>
-    {pose && <span aria-label="仿真位置">{'XYZ  '+pose.base.slice(0,3).map(x=>x.toFixed(3)).join('  ')+' m'}</span>}
-    {pose?.q && <Box component="span" sx={{color:pose.enabled?'success.main':'text.secondary'}}>
-      {pose.program?pose.initializing?'云台回中':pose.enabled?'电控已使能':'待解锁':'电控已停止'}
-    </Box>}
-  </Stack>;
+function Tool({label,description,hint,icon:Icon,caption,active,disabled,run}:{
+  label:string; description?:string; caption?:string; hint?:string; icon:LucideIcon;
+  active?:boolean; disabled?:boolean; run:()=>void;
+}) {
+  const title = description ?? label;
+  return <Tooltip title={hint ? title+' · '+hint : title} describeChild>
+    <span style={{display:'inline-flex'}}>
+      <IconButton aria-label={label} aria-description={description} aria-keyshortcuts={hint} aria-pressed={active}
+        disabled={disabled} onClick={run} sx={{
+          height:32, minWidth:32, px:caption?1:0, gap:.5, fontSize:12, whiteSpace:'nowrap', borderRadius:'8px',
+          color:active?'primary.main':'text.secondary', bgcolor:active?'primary.light':undefined,
+          '&:hover':{bgcolor:active?'primary.light':'action.hover'},
+          '&.Mui-focusVisible':{outline:'2px solid', outlineColor:'primary.main'},
+          '@container (max-width: 390px)':{px:0,'& .tool-caption':{display:'none'}},
+        }}>
+        <Icon aria-hidden size={18} strokeWidth={1.8}/>
+        {caption && <span className="tool-caption">{caption}</span>}
+      </IconButton>
+    </span>
+  </Tooltip>;
 }

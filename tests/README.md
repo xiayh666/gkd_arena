@@ -29,6 +29,13 @@
 - Go 保留同包测试。会启动 Linux 子进程的 Agent 升级回退用例使用 integration 构建标签和临时目录。Rust 持久化用例连接 Actions 临时提供的 PostgreSQL。机器人运行时使用内存报文、匿名套接字、伪终端和临时网格测试，不接触实际设备。
 - tests/python/ci 检查已提交的用例路径和汇总计数，避免文件放错目录后仍显示成功。
 
+## 场景工作台回归用例
+
+- 前端单元用例按业务分在 frontend/tests/unit 下。scene 覆盖变换、拖动与相机，simulation 覆盖姿态、遥控帧时效、日志和 Worker 兼容性，navigation 覆盖导航足迹和取消，application 覆盖设置与离开确认。
+- frontend/tests/components 下的 scene、projects、ui、settings 和 control 目录分别检查属性与控制台、分级菜单、离开对话框、浏览器偏好和按键释放。
+- frontend/tests/integration/App.test.tsx 验证主导航跨页面保持同一按钮和焦点。browserSimulation.test.ts 覆盖运行、暂停、停止、迟到响应、日志、故障和导航任务。私有 Worker 只在边界替换。
+- crates/arena-runtime/tests/postgres_authoring.rs 在 Actions 的独立 PostgreSQL 实例库中检查场景变换升级，不需要真实项目库。
+
 ## 按范围定位失败
 
 推送 main、refactor/effect 或向 main 提交拉取请求后，可在 Actions 运行摘要中查看前端各层与 Python 各套件的通过、失败和跳过数量。具体错误见对应作业的失败步骤。以下命令与 CI 使用同一套入口。

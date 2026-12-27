@@ -1,3 +1,4 @@
+import * as Effect from 'effect/Effect';
 import { act, cleanup, renderHook } from '../fixtures/render';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Navigation } from '@/application/navigation';
@@ -64,18 +65,161 @@ afterEach(() => {
   workers.length = 0;
 });
 
+function faultScene() {
+  const scene = infantryScene();
+  scene.catalog.robots[0].motors.push({name:'left', model:'wheel', joint:'axis', bus:'can0', id:1});
+  return scene;
+}
+
+test('log preferences apply on startup and never post to retired workers', () => {
+  const setItem = vi.fn();
+  vi.stubGlobal('localStorage',{getItem:(key:string) => key === 'arena.console.log-level.v1' ? 'warn' : null, setItem});
+  const {result} = open();
+  act(() => { result.current.start(); });
+  const logs = result.current.session!.logs;
+  expect(logs.snapshot().level).toBe('warn');
+  expect(workers[0].postMessage).toHaveBeenCalledWith(expect.objectContaining({logLevel:'warn'}));
+  const sent = workers[0].postMessage.mock.calls.length;
+  logs.setLogLevel?.('debug');
+  logs.setLogLevel?.('debug');
+  expect(logs.snapshot().level).toBe('debug');
+  expect(workers[0].postMessage).toHaveBeenLastCalledWith({type:'log-level', level:'debug'});
+  expect(workers[0].postMessage).toHaveBeenCalledTimes(sent + 1);
+  expect(setItem).toHaveBeenCalledWith('arena.console.log-level.v1','debug');
+  act(() => { result.current.stop(); });
+  const afterStop = workers[0].postMessage.mock.calls.length;
+  logs.setLogLevel?.('warn');
+  expect(workers[0].postMessage).toHaveBeenCalledTimes(afterStop);
+  act(() => { result.current.start(); });
+  expect(result.current.session!.logs.snapshot().level).toBe('debug');
+  expect(workers[1].postMessage).toHaveBeenCalledWith(expect.objectContaining({logLevel:'debug'}));
+});
+
+test('worker output is delivered during startup and pause, independently of scene updates', async () => {
+  const {result} = open();
+  act(() => { result.current.start(); });
+  const worker = workers[0];
+  const run = result.current.session!;
+  const notify = vi.fn();
+  const unsubscribe = run.logs.subscribe(notify);
+  const packet = {type:'control-log', robot:'infantry-1', stream:'stdout', text:'x'.repeat(4200) + ' end'};
+  const starting = result.current.scene;
+  worker.emit({...packet, robot:'not-in-this-scene'});
+  worker.emit({...packet, stream:'other'});
+  worker.emit({...packet, text:null});
+  worker.emit(packet);
+  await act(() => vi.advanceTimersByTimeAsync(51));
+  expect(notify).toHaveBeenCalledOnce();
+  expect(run.logs.snapshot().output.map(line => line.text)).toEqual([packet.text]);
+  expect(result.current.scene).toBe(starting);
+  worker.firstFrame();
+  act(() => run.togglePause());
+  const paused = result.current.scene;
+  worker.emit({...packet, stream:'warning', text:'expired input'});
+  worker.emit({...packet, stream:'stderr', text:'warning in controller'});
+  await act(() => vi.advanceTimersByTimeAsync(51));
+  expect(notify).toHaveBeenCalledTimes(2);
+  expect(run.logs.snapshot().diagnostics.map(line => line.text)).toEqual(['expired input']);
+  expect(run.logs.snapshot().output.map(line => line.text)).toEqual([packet.text, 'warning in controller']);
+  expect(result.current.scene).toBe(paused);
+  unsubscribe();
+  act(() => { result.current.stop(); });
+  worker.emit(packet);
+  expect(run.logs.snapshot().output).toHaveLength(2);
+});
+
+test('motor faults require a live, capable worker and never route through the robot API', async () => {
+  const {result} = open(faultScene());
+  expect(result.current.motorFaults).toBeUndefined();
+  act(() => { result.current.start(); });
+  workers[0].emit({type:'ready'});
+  workers[0].firstFrame();
+  expect(result.current.motorFaults).toBeUndefined();
+  const session = result.current.session!;
+  const count = workers[0].postMessage.mock.calls.length;
+  await expect(session.motorFault({op:'reset'}, new AbortController().signal)).rejects.toThrow('未提供');
+  await expect(session.response('/api/v1/robots/infantry-1/motor-faults', {method:'POST'})).rejects.toThrow('未提供');
+  expect(workers[0].postMessage).toHaveBeenCalledTimes(count);
+});
+
+test('the fault panel shows acknowledged state only, even while paused, and closes with its session', async () => {
+  const {result} = open(faultScene());
+  act(() => { result.current.start(); });
+  const worker = workers[0];
+  worker.emit({type:'ready', motorFaults:1});
+  expect(result.current.motorFaults).toBeUndefined();
+  worker.firstFrame();
+  act(() => result.current.session!.togglePause());
+  const control = result.current.motorFaults!;
+  const entry = {robot:'infantry-1', motor:'left', fault:'communicationLoss'} as const;
+  let request!:Promise<void>;
+  act(() => { request = control.set(entry.robot, entry.motor, entry.fault); });
+  const message = worker.postMessage.mock.calls.at(-1)![0];
+  expect(message).toMatchObject({type:'motor-faults', body:{op:'set', ...entry}});
+  expect(result.current.motorFaults).toMatchObject({pending:true, states:[]});
+  const sent = worker.postMessage.mock.calls.length;
+  await act(async () => { await control.reset(); });
+  expect(worker.postMessage).toHaveBeenCalledTimes(sent);
+  await act(async () => {
+    worker.emit({type:'motor-faults', seq:message.seq, result:[entry]});
+    await request;
+  });
+  expect(result.current.motorFaults).toMatchObject({pending:false, states:[entry]});
+  act(() => { request = control.reset(); });
+  const reset = worker.postMessage.mock.calls.at(-1)![0];
+  expect(reset).toMatchObject({type:'motor-faults', body:{op:'reset'}});
+  await act(async () => {
+    worker.emit({type:'motor-faults', seq:reset.seq, result:[]});
+    await request;
+  });
+  worker.emit({type:'motor-faults', seq:message.seq, result:[entry]});
+  expect(result.current.motorFaults).toMatchObject({pending:false, states:[]});
+  act(() => { request = control.set(entry.robot, entry.motor, 'powerLoss'); });
+  const last = worker.postMessage.mock.calls.at(-1)![0];
+  await act(async () => { result.current.stop(); await request; });
+  expect(result.current.motorFaults).toBeUndefined();
+  act(() => { result.current.start(); });
+  const replacement = workers[1];
+  replacement.emit({type:'ready', motorFaults:1});
+  replacement.firstFrame();
+  const before = replacement.postMessage.mock.calls.length;
+  worker.emit({type:'motor-faults', seq:last.seq, result:[entry]});
+  await act(async () => { await control.set(entry.robot, entry.motor, 'frameError'); });
+  expect(replacement.postMessage).toHaveBeenCalledTimes(before);
+  expect(result.current.motorFaults).toMatchObject({pending:false, states:[]});
+});
+
+test('fault requests reject unknown motors and inconsistent worker reports', async () => {
+  const {result} = open(faultScene());
+  act(() => { result.current.start(); });
+  const worker = workers[0];
+  worker.emit({type:'ready', motorFaults:1});
+  worker.firstFrame();
+  const session = result.current.session!;
+  const signal = new AbortController().signal;
+  const command = {op:'set', robot:'infantry-1', motor:'left', fault:'powerLoss'} as const;
+  const before = worker.postMessage.mock.calls.length;
+  await expect(session.motorFault({...command, motor:'missing'}, signal)).rejects.toThrow('没有');
+  expect(worker.postMessage).toHaveBeenCalledTimes(before);
+  const failure = expect(session.motorFault(command, signal)).rejects.toThrow('无法确认');
+  const {seq} = worker.postMessage.mock.calls.at(-1)![0];
+  worker.emit({type:'motor-faults', seq, result:[{...command,robot:'missing'}]});
+  await failure;
+  expect(result.current.motorFaults?.states).toEqual([]);
+});
+
 test.each(['stop', 'pagehide'])('navigation locks inside the start action, stays locked while paused and unlocks on %s', release => {
   const {result} = open();
   const {navigation, start, stop} = result.current;
   const path = '/projects/project';
   const leave = () => navigation.blocked(path, '/robots');
-  const reason = '请先停止仿真，再切换页面。';
+  const reason = '停止仿真并离开？';
   expect(leave()).toBeUndefined();
   act(() => {
     expect(start()).toBe(true);
     // No render, timer or worker reply has happened since the button action.
-    expect(leave()).toBe(reason);
-    expect(navigation.blocked(path, '/projects/other')).toBe(reason);
+    expect(leave()?.title).toBe(reason);
+    expect(navigation.blocked(path, '/projects/other')?.title).toBe(reason);
     expect(navigation.blocked(path, path)).toBeUndefined();
   });
   workers[0].firstFrame();
@@ -83,7 +227,7 @@ test.each(['stop', 'pagehide'])('navigation locks inside the start action, stays
   act(() => {
     run.togglePause();
     expect(run.paused).toBe(true);
-    expect(leave()).toBe(reason);
+    expect(leave()?.title).toBe(reason);
     if (release === 'stop') stop();
     else window.dispatchEvent(new Event('pagehide'));
     expect(run.closed).toBe(true);
@@ -130,6 +274,47 @@ test('a retired project cannot lock navigation again or release a replacement gu
   expect(leave()).toBeTruthy();
   unmount();
   expect(leave()).toBeUndefined();
+});
+
+test('navigation reads each running footprint and rejects a forged scale without blocking stop', async () => {
+  const scene = infantryScene('patrol', ['roboctrl', 'navigation']);
+  const robots = scene.editor.draft.robots;
+  robots.push({...robots[0], id:'large', scale:[2,2,2]}, {...robots[0], id:'oversize', scale:[6,6,6]});
+  const {result} = open(scene);
+  act(() => { result.current.start(); });
+  const worker = workers[0];
+  worker.emit({type:'frame', poses:robots.map(({id}) => ({id, program:true, navigation:'running'}))});
+  const run = result.current.session!;
+  const url = (robot:string) => '/api/v1/robots/' + robot + '/navigation';
+  const latest = () => worker.postMessage.mock.calls.at(-1)![0];
+  for (const {id, scale} of robots) {
+    const pending = run.response(url(id));
+    expect(latest()).toMatchObject({type:'navigation', robot:id});
+    worker.emit({seq:latest().seq, result:'{"state":"tracking"}'});
+    const body = await (await pending).json();
+    expect(body).toMatchObject({available:true, runtime_generation:run.generation, snapshot:{state:'tracking'}});
+    if (scale) expect(body.robot_scale).toBe(scale[0]);
+    else expect(body).not.toHaveProperty('robot_scale');
+  }
+
+  const post = (robot:string, enabled:boolean, radius:number, extra = {}) => run.response(url(robot) + '/mission', {
+    method:'POST', body:JSON.stringify({runtime_generation:run.generation, enabled, robot_scale:1,
+      config:{radius, corridor:5}, ...extra}),
+  });
+  const sent = worker.postMessage.mock.calls.length;
+  await expect(post('large', true, .38)).rejects.toThrow('0.76');
+  await expect(post('large', true, .75, {expected_mission_id:'active', expected_config_revision:1})).rejects.toThrow('0.76');
+  await expect(post('oversize', true, 2)).rejects.toThrow('2 m');
+  expect(worker.postMessage).toHaveBeenCalledTimes(sent);
+
+  const accepted = post('large', true, .76);
+  expect(latest()).toMatchObject({type:'mission', robot:'large', body:{enabled:true, config:{radius:.76}}});
+  worker.emit({seq:latest().seq, result:{id:'active', config_revision:0}});
+  await expect((await accepted).json()).resolves.toMatchObject({id:'active'});
+  const stopped = post('oversize', false, 0);
+  expect(latest()).toMatchObject({type:'mission', robot:'oversize', body:{enabled:false}});
+  worker.emit({seq:latest().seq, result:{enabled:false}});
+  await expect((await stopped).json()).resolves.toEqual({enabled:false});
 });
 
 test('prepares only the latest draft and requests navigation only when selected', async () => {
@@ -312,4 +497,22 @@ test('a change of project with the same scene id still retires the previous run'
   expect(modules.close).toHaveBeenCalledOnce();
   await act(() => vi.advanceTimersByTimeAsync(100));
   expect(workers[1].postMessage).toHaveBeenCalledOnce();
+});
+
+test('confirming a blocked route stops exactly the run shown in the dialog', async () => {
+  const {result} = open();
+  const prompt = () => result.current.navigation.blocked('/projects/one','/devices');
+  act(() => {result.current.start();});
+  const stale = prompt()!;
+  expect(result.current.locked).toBe(true);
+  act(() => {result.current.stop(); result.current.start();});
+  await act(async () => {await expect(Effect.runPromise(stale.confirm)).rejects.toThrow('仿真已切换');});
+  expect(result.current.locked).toBe(true);
+  const active = result.current.session!;
+  await act(async () => {await Effect.runPromise(prompt()!.confirm);});
+  expect(active.closed).toBe(true);
+  expect(prompt()).toBeUndefined();
+  expect(result.current.locked).toBe(false);
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  expect(workers).toHaveLength(2);
 });

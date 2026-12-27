@@ -9,8 +9,7 @@ try{
  await page.route('**/api/v1/status',async route=>{const response=await route.fetch();const data=await response.json();data.scene.phase='running';for(const r of data.scene.robots){r.phase='running';r.devices_ready=true;r.environment_running=true;}await route.fulfill({json:data});});
  await page.route('**/api/v1/robots/*/remotes/*',route=>{const b=route.request().postDataJSON();if(b.action!=='send')console.log('remote action',b.action);calls.push({action:b.action,values:b.values});return route.fulfill({json:b.action==='claim'?{lease:'keyboard-fixture'}:{}});});
  await page.goto('http://127.0.0.1:15173/projects/infantry');
- await page.getByRole('button',{name:'项目菜单',exact:true}).click();
- await page.getByRole('menuitem',{name:'遥控器',exact:true}).click();
+ await page.getByRole('button',{name:'遥控器',exact:true}).click();
  await expect(page.getByRole('button',{name:'接管输入',exact:true})).toHaveCount(0);
  await page.getByRole('button',{name:'发送解锁手势',exact:true}).click();
  await expect(page.getByText('再次解锁',{exact:true})).toBeVisible();

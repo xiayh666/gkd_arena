@@ -132,3 +132,10 @@ test('switching missions retires a pending write before admitting edits for the 
   expect(send).toHaveBeenCalledTimes(2);
   expect(view().state).toBe('等待规划器确认');
 });
+
+test('an explicit release acknowledgement is only valid for a stop', async () => {
+  const submit = missionClient(async () => Response.json({enabled:false}), 'robot');
+  const command = {route:[], config:mppiDefaults};
+  await expect(run(submit(current, {...command, enabled:false}))).resolves.toEqual({enabled:false});
+  await expect(run(submit(current, {...command, enabled:true}))).rejects.toThrow('回执');
+});

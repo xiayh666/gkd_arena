@@ -15,17 +15,18 @@ import {openWorkspaceTransport} from '../downloads/workspace';
 import {CatalogUpdates, catalogUpdatesLayer} from './catalog';
 import {DeviceUpdates, deviceUpdatesLayer} from '../vehicle/updates';
 import {Navigation, navigationLayer} from './navigation';
+import {WorkspaceSettings, settingsLayer} from './settings';
 import {WorkbenchAccess, workbenchAccessLayer, WorkbenchHost, type Host} from './workbench';
 
 export type Platform = AccountGateway | StorageAccess | Notices | ResourceHints;
-export type WorkspaceServices = WorkspaceTransport | ResourceServices | WorkbenchHost | WorkbenchAccess | CatalogUpdates | DeviceUpdates | ModelAssets | PreviewFrames | RobotEdits | Navigation;
+export type WorkspaceServices = WorkspaceTransport | ResourceServices | WorkbenchHost | WorkbenchAccess | CatalogUpdates | DeviceUpdates | ModelAssets | PreviewFrames | RobotEdits | Navigation | WorkspaceSettings;
 export type Services = Platform | WorkspaceServices;
 
 // Construct both ports from the same connection. The public site only loads
 // this module after admission. Directory polling is owned by the workbench,
 // so opening account or download pages does not start a workbench.
 const workspacePorts = Layer.provideMerge(Layer.mergeAll(
-  modelAssetsLayer, previewLayer, robotEditsLayer, navigationLayer, catalogUpdatesLayer, deviceUpdatesLayer,
+  modelAssetsLayer, previewLayer, robotEditsLayer, navigationLayer, settingsLayer, catalogUpdatesLayer, deviceUpdatesLayer,
   Layer.effect(WorkspaceTransport, openWorkspaceTransport),
   Layer.effect(WorkbenchHost, Effect.gen(function*() {
     const link = yield* ResourceLink;
