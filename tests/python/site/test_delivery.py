@@ -250,6 +250,57 @@ class DeliveryTests(unittest.TestCase):
             with self.subTest(key=k), patch.dict(d, {k: bad}), self.assertRaises(ValueError):
                 check()
 
+    def test_runtime_waits_for_its_api_after_static_web_is_healthy(self):
+        now = 0
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        slow_start = [ConnectionRefusedError(), publish.HTTPError("localhost", 502, "", {}, None),
+                      b"<html>installer</html>", b'{"status":"ok","service":"other"}',
+                      b'{"service":"arena-runtime","status":"starting"}'] * 3
+        with patch.object(publish.subprocess, "run"), \
+                patch.object(publish.time, "monotonic", side_effect=lambda: now), \
+                patch.object(publish.time, "sleep", side_effect=advance), \
+                patch.object(publish, "http", side_effect=slow_start + [
+                    b'{"service":"arena-runtime","status":"ok","api_version":1}']) as http:
+            publish.restart("arena-runtime")
+            self.assertEqual(now, 15)
+            self.assertEqual(http.call_args_list, [call(publish.RUNTIME_HEALTH, timeout=3)] * 16)
+            publish.restart("arena-accounts")
+            self.assertEqual(http.call_count, 16)
+
+    def test_runtime_wait_uses_a_deadline_and_limits_the_last_request(self):
+        now = 0
+
+        def advance(seconds):
+            nonlocal now
+            now += seconds
+
+        with patch.object(publish.time, "monotonic", side_effect=lambda: now), \
+                patch.object(publish.time, "sleep", side_effect=advance), \
+                patch.object(publish, "http", side_effect=ConnectionResetError()) as http:
+            with self.assertRaises(TimeoutError):
+                publish.wait_for_runtime(timeout=2.5)
+            self.assertEqual(now, 2.5)
+            self.assertEqual(http.call_args_list,
+                             [call(publish.RUNTIME_HEALTH, timeout=t) for t in (2.5, 1.5, .5)])
+
+    @patch.object(publish, "check_inputs")
+    @patch.object(publish, "http", return_value=b'{"scene":{"phase":"configured","physics_running":false}}')
+    @patch.object(publish, "health")
+    @patch.object(publish.subprocess, "run")
+    @patch.object(publish, "wait_for_runtime", side_effect=[TimeoutError(), None])
+    def test_cold_start_timeout_waits_for_restored_runtime_before_returning(self, wait, restart, health, *_):
+        with self.assertRaisesRegex(RuntimeError, "restored"):
+            activate(self.stage, unpack(self.bundle(), self.stage, SHA), SHA)
+        self.assertEqual(wait.call_count, 2)
+        self.assertEqual(restart.call_count, 2)
+        health.assert_called_once_with()
+        for path in [INDEX, *PROGRAMS.values()]:
+            self.assertEqual((self.root / path).read_bytes(), b"previous")
+
     def test_requires_matching_private_workers(self):
         paths = unpack(self.bundle(), self.stage, SHA)
         catalog = self.root / "app/deploy/resources/catalog.json"
