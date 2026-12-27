@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,17 +25,19 @@ type shortcut struct {
 }
 
 type config struct {
-	Listen         string     `json:"listen"`
-	Certificate    string     `json:"certificate"`
-	PrivateKey     string     `json:"privateKey"`
-	BehindTLS      bool       `json:"behindTLS"`
-	Origins        []string   `json:"origins"`
-	Users          []string   `json:"users"`
-	HeavyLeftUsers []string   `json:"heavyLeftUsers,omitempty"`
-	SSHPort        int        `json:"sshPort"`
-	HostPublicKey  string     `json:"hostPublicKey"`
-	Buses          []string   `json:"buses"`
-	Shortcuts      []shortcut `json:"shortcuts"`
+	Listen           string     `json:"listen"`
+	Certificate      string     `json:"certificate"`
+	PrivateKey       string     `json:"privateKey"`
+	BehindTLS        bool       `json:"behindTLS"`
+	Origins          []string   `json:"origins"`
+	Users            []string   `json:"users"`
+	HeavyLeftUsers   []string   `json:"heavyLeftUsers,omitempty"`
+	ProgramUsers     []string   `json:"programUsers,omitempty"`
+	ProgramPublicKey string     `json:"programPublicKey,omitempty"`
+	SSHPort          int        `json:"sshPort"`
+	HostPublicKey    string     `json:"hostPublicKey"`
+	Buses            []string   `json:"buses"`
+	Shortcuts        []shortcut `json:"shortcuts"`
 }
 
 var busPattern = regexp.MustCompile(`^(v?can|slcan)[0-9]{1,4}$`)
@@ -60,6 +64,14 @@ func unique(values []string, validate func(string) bool) bool {
 	return true
 }
 
+func (c config) programKey() ed25519.PublicKey {
+	raw, err := hex.DecodeString(c.ProgramPublicKey)
+	if err != nil || len(raw) != ed25519.PublicKeySize || c.ProgramPublicKey != hex.EncodeToString(raw) || strings.Trim(c.ProgramPublicKey, "0") == "" {
+		return nil
+	}
+	return ed25519.PublicKey(raw)
+}
+
 func (c config) validate() error {
 	host, port, err := net.SplitHostPort(c.Listen)
 	n, e := strconv.Atoi(port)
@@ -81,6 +93,15 @@ func (c config) validate() error {
 	}
 	if !unique(c.HeavyLeftUsers, func(u string) bool { return slices.Contains(c.Users, u) }) {
 		return errors.New("heavyLeftUsers must be a unique subset of users")
+	}
+	if !unique(c.ProgramUsers, func(u string) bool { return slices.Contains(c.Users, u) }) {
+		return errors.New("programUsers must be a unique subset of users")
+	}
+	if (len(c.ProgramUsers) > 0 || c.ProgramPublicKey != "") && c.programKey() == nil {
+		return errors.New("programPublicKey must be a pinned Ed25519 public key (64 lowercase hex digits)")
+	}
+	if c.ProgramPublicKey != "" && c.ProgramPublicKey == trustedKey {
+		return errors.New("program signing and Agent updates require separate keys")
 	}
 	if c.SSHPort < 1 || c.SSHPort > 65535 || c.HostPublicKey == "" {
 		return errors.New("invalid local SSH port or missing public host key")

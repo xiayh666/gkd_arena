@@ -6,6 +6,7 @@ from pathlib import Path
 import pwd
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,8 @@ def arguments():
     mode.add_argument('--tls', nargs=2, metavar=('CERT', 'KEY'), type=Path, help='直接使用受信任的证书和对应私钥')
     mode.add_argument('--upgrade', action='store_true', help='更新已安装的程序和状态目录并重启，保留配置')
     p.add_argument('--user', help='允许登录 NUC 的普通 SSH 用户')
+    p.add_argument('--program-public-key', type=Path, metavar='FILE',
+                   help='授权 --user 管理车载程序，文件只含签发工具导出的程序公钥')
     p.add_argument('--origin', action='append', help='允许打开 Arena 的站点来源，可重复')
     p.add_argument('--ssh-port', type=int, default=22, help='NUC 本机 SSH 端口')
     p.add_argument('--buses', default='can0,can1,can2', help='以逗号分隔的总线名称，空字符串关闭采集')
@@ -52,6 +55,42 @@ def replace_file(dest, data, mode):
             tmp.unlink(missing_ok=True)
 
 
+def program_access(cfg, args):
+    if args.program_public_key is None:
+        return
+    if not args.user or args.user not in cfg['users'] or pwd.getpwnam(args.user).pw_uid == 0:
+        raise ValueError('启用车载程序管理时，--user 必须是已获准的普通 SSH 用户')
+    fd = os.open(args.program_public_key, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size not in (64, 65):
+            raise ValueError('请提供 release public 导出的程序公钥文件')
+        raw = stream.read(66)
+    if not re.fullmatch(rb'[0-9a-f]{64}\n?', raw) or not raw.strip().strip(b'0'):
+        raise ValueError('程序公钥必须是 64 位小写十六进制文本')
+    key = raw.decode('ascii').strip()
+    if cfg.get('programPublicKey') and cfg['programPublicKey'] != key:
+        raise ValueError('现有程序公钥不同，请由管理员单独安排密钥迁移')
+    cfg['programPublicKey'] = key
+    users = cfg.setdefault('programUsers', [])
+    if not isinstance(users, list):
+        raise ValueError('现有 programUsers 格式不正确')
+    if args.user not in users:
+        users.append(args.user)
+
+
+def config_bytes(cfg):
+    return (json.dumps(cfg, indent=2, ensure_ascii=False)+'\n').encode()
+
+
+def validate(source, cfg, *, upgrade=False):
+    with tempfile.TemporaryDirectory() as tmp:
+        temporary = Path(tmp) / 'config.json'
+        temporary.write_bytes(config_bytes(cfg))
+        # Only systemd can supply LoadCredential paths on the installed unit.
+        invoke(source, '--config', temporary, '--check-config' if upgrade else '--check')
+
+
 def configure(args):
     cfg = json.loads((ROOT / 'example.json').read_text())
     if not args.user or not re.fullmatch(r'[a-zA-Z_][a-zA-Z0-9_.-]{0,62}', args.user):
@@ -59,6 +98,7 @@ def configure(args):
     if pwd.getpwnam(args.user).pw_uid == 0:
         raise ValueError('请使用非 root 账号')
     cfg['users'] = [args.user]
+    program_access(cfg, args)
     cfg['sshPort'] = args.ssh_port
     cfg['hostPublicKey'] = str(args.host_public_key.resolve(strict=True))
     cfg['buses'] = [v.strip() for v in args.buses.split(',') if v.strip()]
@@ -87,6 +127,13 @@ def main():
         if not CONFIG.is_file() or not UNIT.is_file():
             raise ValueError('尚未安装 Agent')
         invoke(source, '--version')
+        updated = None
+        if args.program_public_key is not None:
+            original = CONFIG.read_bytes()
+            original_mode = stat.S_IMODE(CONFIG.stat().st_mode)
+            updated = json.loads(original)
+            program_access(updated, args)
+            validate(source, updated, upgrade=True)
         if not args.check:
             # Early installations predate the unprivileged slot directory.
             # A drop-in preserves operator-edited units and TLS credentials.
@@ -97,10 +144,14 @@ def main():
                     replace_file(STATE, b'[Service]\nStateDirectory=arena-agent\nStateDirectoryMode=0700\n', 0o644)
                     invoke('systemctl', 'daemon-reload')
                 replace_file(BIN, source.read_bytes(), 0o755)
+                if updated is not None:
+                    replace_file(CONFIG, config_bytes(updated), original_mode)
                 invoke('systemctl', 'restart', 'arena-agent.service')
                 invoke('systemctl', 'is-active', '--quiet', 'arena-agent.service')
             except (OSError, subprocess.CalledProcessError):
                 replace_file(BIN, previous, 0o755)
+                if updated is not None:
+                    replace_file(CONFIG, original, original_mode)
                 if add_state:
                     STATE.unlink(missing_ok=True)
                     invoke('systemctl', 'daemon-reload')
@@ -114,10 +165,7 @@ def main():
         raise ValueError('未找到 Tailscale。可使用 --tls 接入局域网证书')
     if cfg['buses'] and not shutil.which('candump'):
         print('提示：本机未找到 candump。监测 CAN 前请安装 can-utils。', file=sys.stderr)
-    with tempfile.TemporaryDirectory() as tmp:
-        temporary = Path(tmp) / 'config.json'
-        temporary.write_text(json.dumps(cfg))
-        invoke(source, '--config', temporary, '--check')
+    validate(source, cfg)
     if args.check:
         return
     if args.tls:
@@ -129,7 +177,7 @@ def main():
         replace_file(DROP, drop.encode(), 0o644)
     replace_file(BIN, source.read_bytes(), 0o755)
     replace_file(UNIT, (ROOT / 'arena-agent.service').read_bytes(), 0o644)
-    replace_file(CONFIG, (json.dumps(cfg, indent=2, ensure_ascii=False)+'\n').encode(), 0o644)
+    replace_file(CONFIG, config_bytes(cfg), 0o644)
     invoke('systemctl', 'daemon-reload')
     invoke('systemctl', 'enable', '--now', 'arena-agent.service')
     invoke('systemctl', 'is-active', '--quiet', 'arena-agent.service')

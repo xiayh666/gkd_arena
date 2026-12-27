@@ -30,9 +30,10 @@ const (
 )
 
 var (
-	agentPath  = regexp.MustCompile(`^/agents/arena-agent-linux-(?:amd64|arm64)-[0-9a-f]{64}\.(?:bin|tar\.gz)$`)
-	uploadPath = regexp.MustCompile(`^/api/v1/robot-models/upload/(?:stl/(?:mm|cm|m)|step/mm)$`)
-	workAsset  = regexp.MustCompile(`^/assets/(?:robots|devices|fields?|scenes?|worlds?|models|uploads)/[A-Za-z0-9_./-]+\.(?:glb|stl|bin|json|webp|png|jpg|jpeg)$`)
+	agentPath   = regexp.MustCompile(`^/agents/arena-agent-linux-(?:amd64|arm64)-[0-9a-f]{64}\.(?:bin|tar\.gz)$`)
+	programPath = regexp.MustCompile(`^/programs/[a-z][a-z0-9-]{1,63}-(?:amd64|arm64|any)-[0-9a-f]{64}\.tar\.gz$`)
+	uploadPath  = regexp.MustCompile(`^/api/v1/robot-models/upload/(?:stl/(?:mm|cm|m)|step/mm)$`)
+	workAsset   = regexp.MustCompile(`^/assets/(?:robots|devices|fields?|scenes?|worlds?|models|uploads)/[A-Za-z0-9_./-]+\.(?:glb|stl|bin|json|webp|png|jpg|jpeg)$`)
 )
 
 type resourceRequest struct {
@@ -72,6 +73,8 @@ func (g *gateway) routeResource(req resourceRequest) (resourceRoute, bool) {
 		return resourceRoute{}, false
 	}
 	switch {
+	case (p == "/programs/index.json" || programPath.MatchString(p)) && req.Path == p && req.Offset == 0:
+		return resourceRoute{"vehicle-programs", strings.TrimPrefix(p, "/"), "vehicle-program"}, true
 	case (workerPath.MatchString(p) || agentPath.MatchString(p)) && req.Path == p && req.Offset == 0:
 		return resourceRoute{"workspace", strings.TrimPrefix(p, "/"), "program"}, true
 	case p == "/browser-index" && req.Offset == 0:
@@ -211,6 +214,9 @@ func (s *peerSession) resource(ch datachannel.ReadWriteCloserDeadliner) {
 
 func (s *peerSession) authorized(ctx context.Context, access string) bool {
 	m, err := s.g.sessionByDigest(ctx, s.key)
+	if access == "vehicle-programs" {
+		return err == nil && m.Owner && m.allows("workspace")
+	}
 	return err == nil && m.allows(access)
 }
 
@@ -254,6 +260,10 @@ func (u *uploadReader) Read(dst []byte) (int, error) {
 
 func (s *peerSession) stream(ctx context.Context, ch datachannel.ReadWriteCloserDeadliner, route resourceRoute, req resourceRequest) {
 	p := s.g.peers
+	if route.kind == "vehicle-program" {
+		s.sendVehicleProgram(ctx, ch, route)
+		return
+	}
 	if route.kind == "program" {
 		file, err := s.g.web.Open(route.endpoint)
 		if err != nil {

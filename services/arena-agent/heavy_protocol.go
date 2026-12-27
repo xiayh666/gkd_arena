@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"math"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,53 +18,6 @@ const (
 	benchTicketLife    = 100 * time.Millisecond
 	benchLeaseLife     = 500 * time.Millisecond
 )
-
-// Keep the original bytes for forwarding. Reject ambiguous JSON before either
-// endpoint can interpret duplicate keys, case variants or a second line.
-type benchObject map[string]json.RawMessage
-
-func benchFields(raw []byte, allowed ...string) benchObject {
-	if !utf8.Valid(raw) || bytes.ContainsAny(raw, "\r\n") {
-		return nil
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
-		return nil
-	}
-	fields := benchObject{}
-	for d.More() {
-		name, err := d.Token()
-		key, ok := name.(string)
-		if err != nil || !ok || !slices.Contains(allowed, key) || fields[key] != nil {
-			return nil
-		}
-		var value json.RawMessage
-		if d.Decode(&value) != nil {
-			return nil
-		}
-		fields[key] = value
-	}
-	if tok, err := d.Token(); err != nil || tok != json.Delim('}') {
-		return nil
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return nil
-	}
-	return fields
-}
-
-func (o benchObject) read(key string, dst any) bool {
-	data := o[key]
-	return data != nil && !bytes.Equal(data, []byte("null")) && json.Unmarshal(data, dst) == nil
-}
-
-func (o benchObject) text(key string) string {
-	var s string
-	if !o.read(key, &s) {
-		return ""
-	}
-	return s
-}
 
 func validBenchHex(s string, length int) bool {
 	if len(s) != length {
@@ -85,7 +35,7 @@ func firstBenchMessage(msg wire) string {
 	if msg.kind != websocket.TextFrame || len(msg.data) > benchRequestLimit {
 		return ""
 	}
-	obj := benchFields(msg.data, "type", "request", "id", "ticket")
+	obj := wireFields(msg.data, "type", "request", "id", "ticket")
 	switch obj.text("type") {
 	case "bench":
 		return "bench"
@@ -109,11 +59,11 @@ func readBenchRequest(raw []byte) (benchRequest, bool) {
 	if len(raw) > benchRequestLimit {
 		return q, false
 	}
-	envelope := benchFields(raw, "type", "id", "request", "ticket")
+	envelope := wireFields(raw, "type", "id", "request", "ticket")
 	if envelope.text("type") != "bench" || !envelope.read("id", &q.id) || q.id < 1 || q.id > benchMaxInteger {
 		return q, false
 	}
-	body := benchFields(envelope["request"], "action", "sequence", "lease", "values")
+	body := wireFields(envelope["request"], "action", "sequence", "lease", "values")
 	q.action = body.text("action")
 	if q.action == "claim" || q.action == "send" {
 		q.ticket = envelope.text("ticket")
@@ -168,7 +118,7 @@ var invalidBenchMessage = regexp.MustCompile(`[\x00-\x1f\x7f\x{202a}-\x{202e}\x{
 
 func readBenchSnapshot(raw []byte, now time.Time) (benchSnapshot, bool) {
 	var s benchSnapshot
-	o := benchFields(raw, "protocol", "run", "phase", "limits", "joints", "velocities", "ageMs", "message")
+	o := wireFields(raw, "protocol", "run", "phase", "limits", "joints", "velocities", "ageMs", "message")
 	s.run, s.phase = o.text("run"), o.text("phase")
 	var message string
 	if len(o) != 8 || o.text("protocol") != "heavy-left-v1" || !validBenchHex(s.run, 32) ||
@@ -237,7 +187,7 @@ func readBenchResponse(raw []byte, q benchRequest, now time.Time) (benchResponse
 	if len(raw) > benchResponseLimit {
 		return r, false
 	}
-	o := benchFields(raw, "type", "id", "state", "ticket", "lease", "snapshot", "confirmation")
+	o := wireFields(raw, "type", "id", "state", "ticket", "lease", "snapshot", "confirmation")
 	var id int64
 	if o.text("type") != "bench" || !o.read("id", &id) || id != q.id {
 		return r, false

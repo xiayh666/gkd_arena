@@ -46,6 +46,7 @@ npm test -- --maxWorkers=2 --testTimeout=60000
 ## 下载和部署
 
 - [构建产物和版本发布](doc/ci.md) 包含前端应用、Linux 服务、CLI 和资源客户端。
+- 车载程序使用服务器私有索引 `programs/index.json`。仅站点管理员可在工作空间读取。公开仓库只提供空样例，签发与预置见 doc/ci.md。
 - [资源中心](deploy/resources/README.md#网页资源中心) 可在工作台统一管理本机资源，也可从场景、机器人、设备等预览中按需打开。浏览器校验文件后跨项目复用。仿真主机安装器单独支持依赖补齐和断点续传。
 - [独立资源服务](services/resource-store/README.md) 可以独立部署和升级。内置 Material 资源中心、按部件和型号检索、三维预览、批量下载、版本记录与 OpenAPI 调试。默认端口 8090。
 - [完整仿真部署](deploy/portable/README.md) 适用于已经准备好的私有部署包。公开仓库不包含原生电控、Webots 运行库、业务数据和模型文件，直接克隆后无法仅用 Compose 启动完整仿真。

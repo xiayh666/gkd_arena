@@ -1,9 +1,11 @@
 """Upgrade the simulated unit tree in a temporary directory, without running systemd."""
+import json
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import call, patch
+from types import SimpleNamespace
 
 import install
 
@@ -64,3 +66,82 @@ class UpgradeTests(unittest.TestCase):
         install.main()
         self.assertEqual(install.STATE.read_text(), "operator override")
         self.assertNotIn(call("systemctl", "daemon-reload"), install.invoke.call_args_list)
+
+    def program_options(self):
+        self.public = self.root / "program.pub"
+        self.public.write_text("a" * 64 + "\n")
+        self.account = SimpleNamespace(pw_uid=1001)
+        lookup = patch.object(install.pwd, "getpwnam", return_value=self.account)
+        lookup.start()
+        self.addCleanup(lookup.stop)
+        return ["--user", "fixture", "--program-public-key", str(self.public)]
+
+    def run_with(self, *args):
+        with patch.object(install.sys, "argv", ["install.py", *args]):
+            install.main()
+
+    def test_first_install_requires_explicit_program_grant(self):
+        options = self.program_options()
+        (self.root / "example.json").write_text('{"users":[],"shortcuts":[]}')
+        host = self.root / "host.pub"
+        host.write_text("fixture")
+        args = ["--tailscale", "--host-public-key", str(host)]
+        with patch.object(install.sys, "argv", ["install.py", *args, "--user", "fixture"]):
+            self.assertNotIn("programUsers", install.configure(install.arguments()))
+        with patch.object(install.sys, "argv", ["install.py", *args, *options]):
+            cfg = install.configure(install.arguments())
+        self.assertEqual(cfg["programUsers"], ["fixture"])
+        self.assertEqual(cfg["programPublicKey"], "a" * 64)
+        self.assertNotIn("heavyLeftUsers", cfg)
+
+    def test_program_upgrade_is_explicit_idempotent_and_keeps_other_grants(self):
+        options = self.program_options()
+        cfg = {"users": ["other", "fixture"], "programUsers": ["other"],
+               "programPublicKey": "a" * 64, "heavyLeftUsers": ["other"],
+               "certificate": "/run/credentials/arena-agent.service/cert.pem"}
+        original = json.dumps(cfg)
+        install.CONFIG.write_text(original)
+        install.CONFIG.chmod(0o640)
+        self.run_with("--upgrade", *options, "--check")
+        self.assertEqual(install.CONFIG.read_text(), original)
+        self.assertEqual(install.invoke.call_args.args[-1], "--check-config")
+        self.assertEqual(install.BIN.read_bytes(), b"previous")
+        for _ in range(2):
+            self.run_with("--upgrade", *options)
+        cfg["programUsers"].append("fixture")
+        self.assertEqual(json.loads(install.CONFIG.read_text()), cfg)
+        self.assertEqual(install.CONFIG.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(install.DROP.read_text(), "unchanged")
+
+    def test_program_upgrade_restores_original_config_if_restart_fails(self):
+        options = self.program_options()
+        original = b'{"users":["fixture"]}\n'
+        install.CONFIG.write_bytes(original)
+        def reject(*args):
+            if "is-active" in args:
+                raise subprocess.CalledProcessError(1, "fixture")
+        install.invoke.side_effect = reject
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_with("--upgrade", *options)
+        self.assertEqual(install.CONFIG.read_bytes(), original)
+        self.assertEqual(install.BIN.read_bytes(), b"previous")
+        self.assertFalse(install.STATE.exists())
+
+    def test_invalid_program_grants_cannot_change_the_installation(self):
+        options = self.program_options()
+        for users, uid, key, old_key in [
+            (["other"], 1001, "a" * 64, ""), (["fixture"], 0, "a" * 64, ""),
+            (["fixture"], 1001, "a" * 64, "b" * 64), (["fixture"], 1001, "A" * 64, ""),
+            (["fixture"], 1001, "a" * 32, ""), (["fixture"], 1001, "0" * 64, ""),
+            (["fixture"], 1001, "x" * 64, ""),
+        ]:
+            with self.subTest(users=users, uid=uid, old_key=bool(old_key)):
+                self.public.write_text(key)
+                self.account.pw_uid = uid
+                cfg = json.dumps({"users": users, "programPublicKey": old_key})
+                install.CONFIG.write_text(cfg)
+                with self.assertRaises(ValueError):
+                    self.run_with("--upgrade", *options)
+                self.assertEqual(install.CONFIG.read_text(), cfg)
+                self.assertEqual(install.BIN.read_bytes(), b"previous")
+                self.assertFalse(install.STATE.exists())

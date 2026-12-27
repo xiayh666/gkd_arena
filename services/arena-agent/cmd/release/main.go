@@ -21,7 +21,7 @@ func check(err error) {
 }
 func main() {
 	if len(os.Args) < 3 {
-		check(errors.New("usage: release init|public|sign key [arch executable manifest]"))
+		check(errors.New("usage: release init|public|sign|program-sign key [arguments]"))
 	}
 	path := os.Args[2]
 	if os.Args[1] == "init" {
@@ -60,7 +60,47 @@ func main() {
 		raw, err := json.MarshalIndent(m, "", "  ")
 		check(err)
 		check(os.WriteFile(os.Args[5], append(raw, '\n'), 0644))
+	case "program-sign":
+		if len(os.Args) != 8 {
+			check(errors.New("usage: release program-sign key id arch version archive manifest"))
+		}
+		check(signProgram(key, os.Args[3], os.Args[4], os.Args[5], os.Args[6], os.Args[7]))
 	default:
 		check(errors.New("unknown release command"))
 	}
+}
+
+// Only issue a sidecar for an existing private archive. Never replace an
+// existing file (including the seed, archive or an earlier signed manifest).
+func signProgram(key ed25519.PrivateKey, id, arch, version, archivePath, manifestPath string) error {
+	info, err := os.Lstat(archivePath)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > release.MaxProgramSize {
+		return errors.New("invalid program archive")
+	}
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	m, err := release.SignProgram(key, id, arch, version, f)
+	if err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(manifestPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := out.Write(append(raw, '\n'))
+	if err := errors.Join(writeErr, out.Close()); err != nil {
+		_ = os.Remove(manifestPath)
+		return err
+	}
+	return nil
 }

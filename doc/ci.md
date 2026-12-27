@@ -27,7 +27,20 @@ Compose 检查的是静态安装页，工作空间可能还在加载数据库并
 - frontend 检查测试文件归属，按 Vitest 的 unit、components、integration 三个项目分步执行。单元测试默认使用 Node，组件和工作空间集成使用 jsdom。仿真用例替换 Worker 接口，检查预热、重复启动、切换会话和退出清理。测试源码也参加 TypeScript 类型检查。
 - tools 使用独立 Python 环境执行数据库、启动器、导航、模型预览、机器人和场地工具测试。STEP 与 STL 使用临时几何体，跨圈和限位使用合成读数。tests/private 中的实测数据比对单独保留。
 - services 使用 Go 竞态检查覆盖资源权限、签名验证、独占更新和中断清理。带 integration 构建标签的 TestManagedAgentLifecycle 在临时目录启动两个版本的 Agent 和回环模拟 SSH，检查激活、异常回退与重启保留。它不连接系统 SSH。
+- TestVehicleProgramLifecycle 在临时目录签发、预置并安装合成归档，重启回环 Agent 核对版本，再通过断网容器检查现场准备权限和解包。测试不执行包内程序。
 - services 使用 Python unittest 检查安装器迁移与恢复、安装包内容、网页发行清单、增量还原、下载范围和上线回滚。安装器测试把 systemd 调用替换为模拟对象。
+
+### 车载程序预置
+
+公开仓库的 deploy/site/vehicle-programs.example.json 是空样例。Actions 只检验样例并使用合成数据。实际索引、程序包、签名私钥和私有台架文件均不进入 Git 或 Actions 产物。
+
+1. 在签发工作站用 Agent 签发工具的 `program-sign <key> <id> <arch> <version> <archive> <manifest>` 生成签名清单。为每个版本准备同名前缀的一对文件，例如 `control-1.2.3.json` 和 `control-1.2.3.tar.gz`。
+2. 经管理连接把本次要保留的全部文件对送到服务器独立的私有暂存目录。不要复制私钥。将 stage-programs.py 与 check_programs.py 放在一起，在服务器执行 `python3 deploy/site/stage-programs.py <暂存目录>`。
+3. 脚本按大小和 SHA-256 核对每个包，先写入摘要命名的包，最后原子替换 `~/services/arena/site/web/programs/index.json`。失败时旧索引仍生效。仅发布空索引时，暂存目录只放内容为 `{"schema":1,"releases":[]}` 的 index.json。空目录会被拒绝。
+
+已有工作空间权限的站点管理员可经 arena-file 读取 `/programs/index.json` 和 `/programs/<id>-<arch>-<sha256>.tar.gz`。从索引撤下的包不再提供新下载，无需重新发布网页或重启服务。账号服务控制读取权限，车端 Agent 在安装前独立校验签名。
+
+### 车载 Agent 发布
 
 若要发布车载 Agent，先在签发工作站按 services/arena-agent/README.md 生成已签名的两个架构，再运行 `python3 deploy/site/stage-agents.py <发行目录> --write-manifest`。将两套 .bin、.tar.gz 和 .json 与脚本、publish.py 及生成的 agent.json 经管理连接送到站点私有暂存目录，运行 `python3 deploy/site/stage-agents.py <发行目录>`。将 agent.json 与版本源码一同提交。只有程序摘要、签名和大小等公开元数据进入前端。源码签名密钥、车载安装包和在线升级程序都不进入 Git 仓库。
 

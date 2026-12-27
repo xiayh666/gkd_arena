@@ -8,6 +8,7 @@ import {useDevices} from './useDevices';
 import NucDialog from './NucDialog';
 import ChannelCheck from './ChannelCheck';
 import {AgentUpdate} from './AgentUpdatePanel';
+import ProgramManagerPanel from './ProgramManager';
 
 // The binding follows the robot definition and version, independent of the
 // selected project, active scene, and any read-only PROTO currently on screen.
@@ -52,6 +53,7 @@ export function useRobotNuc(robot:string,active=true){
       {devices.length?'选择已有设备，或点「＋」添加新的 NUC。':'点「＋」添加 NUC，添加后会自动绑定到当前机器人版本。'}
     </Typography>}
     {current&&<AgentUpdate key={JSON.stringify([scope,robot,current.id,current.revision])} scope={scope} device={current}/>}
+    {current&&<ProgramManagerPanel key={JSON.stringify([scope,robot,current.id,current.revision,'programs'])} scope={scope} device={current}/>}
   </Stack>;
   return {detail,properties};
 }

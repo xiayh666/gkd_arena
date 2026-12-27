@@ -20,14 +20,16 @@ import (
 )
 
 type agent struct {
-	updates  *updater
-	updating bool
-	ctx      context.Context
-	cfg      config
-	key      ssh.PublicKey
-	slots    chan struct{}
-	mu       sync.Mutex
-	failures map[string][]time.Time
+	updates     *updater
+	programs    *programStore
+	updating    bool
+	ctx         context.Context
+	cfg         config
+	key         ssh.PublicKey
+	slots       chan struct{}
+	mu          sync.Mutex
+	failures    map[string][]time.Time
+	programBusy bool
 }
 
 func newAgent(ctx context.Context, c config, key ssh.PublicKey) *agent {
@@ -60,7 +62,7 @@ func (a *agent) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.Lock()
-	if a.updating {
+	if a.updating || a.programBusy {
 		a.mu.Unlock()
 		w.WriteHeader(http.StatusServiceUnavailable)
 		return
@@ -200,6 +202,7 @@ func (a *agent) serve(ws *websocket.Conn) {
 	clear(head.data)
 	client, err := a.login(ctx, auth)
 	benchAllowed := slices.Contains(a.cfg.HeavyLeftUsers, auth.User)
+	programAllowed := a.programs != nil && slices.Contains(a.cfg.ProgramUsers, auth.User)
 	auth = login{}
 	if err != nil {
 		s.event("connection", "denied")
@@ -221,6 +224,10 @@ func (a *agent) serve(ws *websocket.Conn) {
 		actions = append(actions, map[string]string{"id": c.ID, "name": c.Name})
 	}
 	ready := map[string]any{"type": "ready", "version": 1, "agent": a.updates.info(), "buses": append([]string{}, a.cfg.Buses...), "shortcuts": actions}
+	if programAllowed {
+		ready["programs"] = true
+		ready["programSigner"] = release.Fingerprint(a.programs.key)
+	}
 	if benchAllowed {
 		ready["heavyLeft"] = true
 	}
@@ -228,23 +235,33 @@ func (a *agent) serve(ws *websocket.Conn) {
 		return
 	}
 	defer s.cancel()
+	first := true
 	for {
 		_ = ws.SetReadDeadline(time.Now().Add(90 * time.Second))
 		var msg wire
 		if input.Receive(ws, &msg) != nil || ctx.Err() != nil {
 			return
 		}
-		// The first non-ping operation permanently chooses the channel, even
-		// when opening a normal tool fails or the tool is later closed.
-		if benchAllowed {
-			switch firstBenchMessage(msg) {
-			case "bench":
+		// Only a strict ping may precede channel selection. Once any other
+		// request has been received this connection cannot change channels.
+		if first {
+			if q, ok := readProgramRequest(msg); ok {
+				if q.Type == "ping" {
+					s.event("connection", "pong")
+					continue
+				}
+				if !programAllowed {
+					s.event("program", "disabled")
+					return
+				}
+				a.servePrograms(s, q)
+				return
+			}
+			if benchAllowed && firstBenchMessage(msg) == "bench" {
 				s.serveBench(msg.data)
 				return
-			case "ping":
-			default:
-				benchAllowed = false
 			}
+			first = false
 		}
 		if msg.kind == websocket.BinaryFrame {
 			if !s.writeTerminal(msg.data) {

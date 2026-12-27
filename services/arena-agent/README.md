@@ -75,6 +75,21 @@ sudo ./install.sh --user robot --tailscale
 
 浏览器通过 WSS 直接连接 NUC，登录信息不会发往 Arena 工作空间服务器。交互终端拥有该 SSH 账户本身的命令权限。监测工具仅通过登录后的 `candump -L` 读取帧。快捷指令只接受 `/etc/arena-agent/config.json` 中定义的 ID，默认提供系统负载、磁盘、内存和 CAN 接口查询。调试工具见 doc/vehicle-debug/README.md。
 
+## 可选的车载程序管理
+
+在「机器人 → 组件 → 车载 NUC → 车载程序」中读取已装版本、从服务器目录或本地签名包安装、选择当前版本和回滚。安装与选择都不会启动程序。程序管理默认关闭。旧版 1.1.1 安装包不具备此功能。先用 `./arena-agent --version` 确认安装包支持 `programs-v1`。
+
+程序维护者单独生成 Ed25519 程序签名密钥，只将 `release public` 导出的公钥文件 program.pub 交给 NUC 管理员。第一次安装时为上述预检和安装指令同时加上 `--program-public-key ./program.pub`。已安装的设备在维护窗口使用以下命令，robot 必须是已经允许登录的普通用户。
+
+```sh
+sudo ./install.sh --upgrade --user robot --program-public-key ./program.pub --check
+sudo ./install.sh --upgrade --user robot --program-public-key ./program.pub
+```
+
+安装器将该用户加入 programUsers，在 programPublicKey 固定公钥。重复升级保留已有用户，不自动轮换公钥。清空 programUsers 并重启服务可禁用管理。保持 DynamicUser=yes 和 StateDirectory=arena-agent。程序安装和版本选择独占 Agent，先退出该设备上的其他调试会话。
+
+在已选版本旁点「现场准备」生成本地命令。管理员在 NUC 现场执行形如 `sudo /usr/local/bin/arena-agent --prepare-program heavy-left@1.0.0 --for-user bench` 的命令。它只复核所选程序、以独立普通账号解包并打印新目录。bench 不能是获准登录的 SSH 账号。回滚也需重新准备文件。网页不能执行这条命令。完整操作见 doc/vehicle-debug/programs.md。
+
 ## 可选的 Heavy 左臂台架
 
 **默认关闭。** 仅支持 NUC 上另行准备的菜单 4 左臂台架，协议见 doc/vehicle-debug/heavy-bench.md。普通 SSH 调试和浏览器仿真都可以跳过此节。旧版 Agent 没有这项能力，添加配置前须确认程序版本支持该字段。
