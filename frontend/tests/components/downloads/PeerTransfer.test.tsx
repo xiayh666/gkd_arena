@@ -35,7 +35,7 @@ test('status and file progress follow the active route without restarting the sa
     overrides:Layer.succeed(ResourceLink, link),
   });
   select({transport:'webrtc', network:'lan'});
-  expect(screen.getByRole('button', {name:'已连接一体机 · 局域网直连'})).toBeInTheDocument();
+  expect(screen.getByRole('button', {name:'已连接服务器 · 局域网直连'})).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', {name:'下载'}));
   expect(await screen.findByTitle('下载通道')).toHaveTextContent('局域网直连');
   select({transport:'webrtc'});

@@ -259,7 +259,7 @@ function Workbench() {
             <Box sx={{ textAlign: "center", py: 8, color: "text.secondary" }}>
               <Activity size={36} />
               <Typography variant="h6" component="h2" sx={{ mt: 2 }}>
-                {offline?"暂时无法连接一体机":"等待运行服务"}
+                {offline?"暂时无法连接服务器":"等待运行服务"}
               </Typography>
               <Typography variant="body2">
                 {offline?offlineMessage:"服务连接后，将显示当前场景及机器人状态。"}

@@ -32,7 +32,7 @@ cd resource-store
 docker compose up -d --build --wait
 ```
 
-浏览器打开 `http://一体机地址:8090/`。首装包带有资源，纯程序包首次打开显示「等待发布」。两个包都可以离线建镜像，启动无需 Go、Node、数据库或外部镜像。内置的 `./resource-store` 也能直接运行，默认只监听本机。
+浏览器打开 `http://服务器地址:8090/`。首装包带有资源，纯程序包首次打开显示「等待发布」。两个包都可以离线建镜像，启动无需 Go、Node、数据库或外部镜像。内置的 `./resource-store` 也能直接运行，默认只监听本机。
 
 ```bash
 ./resource-store serve -data ./store -listen 127.0.0.1:8090

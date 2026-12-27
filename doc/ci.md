@@ -50,7 +50,7 @@ SSH 只经现有 Cloudflare 隧道的 /.well-known/arena-delivery 路径连接�
 
 - 前端使用锁定依赖执行 TypeScript、Vite 和 Vitest。
 - Rust 执行配置、设备、存储、核心、CLI、应用与机器人运行时单元测试及临时 PostgreSQL 16 设备持久化测试。机器人运行时覆盖 CAN 监视、模拟串口、反馈超时、传感器和碰撞几何，完整私有网格的两项比对单独保留。只使用本次作业创建的服务，不连接现有数据库。
-- 资源服务单独构建 React 和 Material UI 网页，执行 Go 格式检查、静态分析、竞态测试和三份 Compose 校验。使用纯程序包内的真实服务在回环地址运行 Playwright、Python 下载器和清单转换测试。测试样例在临时目录生成，CI 不需要真实模型或一体机连接。
+- 资源服务单独构建 React 和 Material UI 网页，执行 Go 格式检查、静态分析、竞态测试和三份 Compose 校验。使用纯程序包内的真实服务在回环地址运行 Playwright、Python 下载器和清单转换测试。测试样例在临时目录生成，CI 不需要真实模型或服务器连接。
 
 全部通过后，main 和 v 开头的版本标签会生成保留 14 天的 arena-linux-x86_64 组件包。在 Actions 对应运行的 Artifacts 中下载，解压外层文件后校验。
 
@@ -61,7 +61,7 @@ tar xzf arena-linux-x86_64.tar.gz
 
 bin 下有 arena 和 arena-runtime。frontend/dist 包含网页入口和编译后的脚本与样式。deploy/resources 包含客户端和固定版本的下载清单。REVISION 记录源码提交。目标环境为 Ubuntu 24.04 x86_64。此包需配套运行配置、静态资源、数据库、Webots 及原生控制器。CI 不执行 Webots、硬件测试或真机部署。
 
-## 一体机独立产物
+## 服务器上的独立资源服务
 
 资源任务通过后，main 和 v 开头的版本标签另生成保留 14 天的 `resource-store-linux-amd64`。它使用提交 SHA 作为程序版本，带内置网页、管理命令、systemd 用户服务模板和离线 Compose 构建文件。程序包中数据目录为空，模型和历史清单由资源管理员单独维护。下载并解压 Actions 外层压缩包后执行下列命令。
 
@@ -76,6 +76,6 @@ docker compose up -d --build --wait
 
 ## 发布版本
 
-维护者在验证过的提交上创建并推送形如 v1.2.3 的标签。工作流重新验证并在 GitHub Releases 分别发布 Arena 组件包、独立资源服务程序包和各自的校验文件。仅发布作业拥有仓库内容写权限。不要把私有部署包、数据库或一体机凭据作为公开产物上传。
+维护者在验证过的提交上创建并推送形如 v1.2.3 的标签。工作流重新验证并在 GitHub Releases 分别发布 Arena 组件包、独立资源服务程序包和各自的校验文件。仅发布作业拥有仓库内容写权限。不要把私有部署包、数据库或服务器凭据作为公开产物上传。
 
 资源包同步、设备升级和数据库迁移由管理员另行安排。

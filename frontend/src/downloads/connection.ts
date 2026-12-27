@@ -36,9 +36,9 @@ export class ResourceLink extends Context.Service<ResourceLink, Connection>()('a
 // WebRTC alone does not tell us whether the selected path is local.
 const labels = {
   wss: {short:'网站转发', status:'已通过网站转发'},
-  webrtc: {short:'WebRTC 直连', status:'已直连一体机 · WebRTC'},
-  lan: {short:'局域网直连', status:'已连接一体机 · 局域网直连'},
-  tailscale: {short:'Tailscale 直连', status:'已连接一体机 · Tailscale'},
+  webrtc: {short:'WebRTC 直连', status:'已直连服务器 · WebRTC'},
+  lan: {short:'局域网直连', status:'已连接服务器 · 局域网直连'},
+  tailscale: {short:'Tailscale 直连', status:'已连接服务器 · Tailscale'},
 };
 export function routeLabels(route: PeerRoute) {
   return labels[route.transport === 'wss' ? 'wss' : route.network ?? 'webrtc'];

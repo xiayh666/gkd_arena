@@ -4,7 +4,7 @@
 
 ## 首装
 
-先核对压缩包的 SHA-256，再解压到临时目录。下列命令适用于首次安装，使用 Bash，在解压出的 `resource-store/` 目录内执行。旧版包缺少 `systemd/` 时，可从源码复制该目录。把示例 IP 换成一体机真实的局域网地址。仅限本机访问时填写 `127.0.0.1`。
+先核对压缩包的 SHA-256，再解压到临时目录。下列命令适用于首次安装，使用 Bash，在解压出的 `resource-store/` 目录内执行。旧版包缺少 `systemd/` 时，可从源码复制该目录。把示例 IP 换成服务器真实的局域网地址。仅限本机访问时填写 `127.0.0.1`。
 
 ```bash
 set -eu
@@ -36,7 +36,7 @@ loginctl show-user "$USER" -p Linger
 
 ## 日常管理
 
-在一体机上执行。当前程序位于 `current/`，资源位于 `store/`，待发布内容位于 `inbox/`。管理命令默认使用当前目录下的 `store/`，更改过预留值时请在发布命令上同步传入 `-reserve-mib`。
+在服务器上执行。当前程序位于 `current/`，资源位于 `store/`，待发布内容位于 `inbox/`。管理命令默认使用当前目录下的 `store/`，更改过预留值时请在发布命令上同步传入 `-reserve-mib`。
 
 ```bash
 cd "$HOME/services/resource-store"
@@ -46,7 +46,7 @@ journalctl --user -u resource-store -n 30 --no-pager
 ./current/resource-store verify -all
 ```
 
-浏览器访问 `http://一体机地址:8090/`，检查 `/readyz` 应为 200。空库在首次发布前会返回 503。把准备好的 `catalog.json` 和 `objects/` 放入 `inbox/release/`，在服务根目录执行以下命令。发布时会保留历史内容，下载服务无需重启。
+浏览器访问 `http://服务器地址:8090/`，检查 `/readyz` 应为 200。空库在首次发布前会返回 503。把准备好的 `catalog.json` 和 `objects/` 放入 `inbox/release/`，在服务根目录执行以下命令。发布时会保留历史内容，下载服务无需重启。
 
 ```bash
 ./current/resource-store publish -from inbox/release -dry-run

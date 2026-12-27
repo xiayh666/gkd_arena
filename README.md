@@ -8,9 +8,9 @@
 
 「设置 → 资源中心」提供资源库和本机资源。单文件和整包 ZIP 可以保存到下载目录。网页预览模型按账号保存在浏览器中。工作空间权限允许编辑共享项目、机器人和设备。托管与升级见[站点运维](deploy/site/README.md)。
 
-资源和工作空间优先用 WebRTC 直连一体机。无法直连时，新版站点通过同域 WSS 传输，继续检查账号权限。悬停在左下角插头上可查看当前路径，点击可重试直连。
+浏览器优先通过局域网直连服务器。即使开启了 Tailscale，同一局域网内也会先尝试物理网卡。无法直连时，网站通过同域 WSS 转发资源和工作空间数据。两条通道都检查账号权限。下载进度旁会显示实际通道，点击左下角插头可重试直连。
 
-站点启动时显示当前步骤和进度，连接停滞时可以重试。设备卡片支持拖动旋转，打开详情时按需下载完整模型。已接入同一 Tailscale 网络的用户可在校园网访问一体机，打开原站点即可。悬停在插头图标上可确认是否使用 Tailscale，部署选项见[站点运维](deploy/site/README.md#校园网与-tailscale)。
+站点启动时显示当前步骤和进度，连接停滞时可以重试。设备卡片支持拖动旋转，打开详情时按需下载完整模型。普通局域网无需安装额外工具。跨网也可以使用 Tailscale，部署选项见[站点运维](deploy/site/README.md#多网卡与校园网)。
 
 [![Arena CI and delivery](https://github.com/xiayh666/gkd_arena/actions/workflows/arena.yml/badge.svg)](https://github.com/xiayh666/gkd_arena/actions/workflows/arena.yml)
 
@@ -47,7 +47,7 @@ npm test -- --maxWorkers=2 --testTimeout=60000
 
 - [构建产物和版本发布](doc/ci.md) 包含前端应用、Linux 服务、CLI 和资源客户端。
 - [资源中心](deploy/resources/README.md#网页资源中心) 可在工作台统一管理本机资源，也可从场景、机器人、设备等预览中按需打开。浏览器校验文件后跨项目复用。仿真主机安装器单独支持依赖补齐和断点续传。
-- [一体机资源服务](services/resource-store/README.md) 可以独立部署和升级。内置 Material 资源中心、按部件和型号检索、三维预览、批量下载、版本记录与 OpenAPI 调试。默认端口 8090。
+- [独立资源服务](services/resource-store/README.md) 可以独立部署和升级。内置 Material 资源中心、按部件和型号检索、三维预览、批量下载、版本记录与 OpenAPI 调试。默认端口 8090。
 - [完整仿真部署](deploy/portable/README.md) 适用于已经准备好的私有部署包。公开仓库不包含原生电控、Webots 运行库、业务数据和模型文件，直接克隆后无法仅用 Compose 启动完整仿真。
 
 ## 目录

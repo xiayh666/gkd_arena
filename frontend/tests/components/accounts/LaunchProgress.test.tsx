@@ -33,7 +33,7 @@ test('launch progress reports real stages with no countdown or duration', () => 
   const meter = screen.getByRole('progressbar', { name: '启动进度' });
   expect(meter).toHaveAttribute('aria-valuenow', '2');
   expect(meter).toHaveAttribute('aria-valuemax', '6');
-  for (const [n, text] of [[3, '正在联系一体机'], [4, '正在建立直连'], [5, '正在读取项目目录']] as const) {
+  for (const [n, text] of [[3, '正在连接服务器'], [4, '正在建立直连'], [5, '正在读取项目目录']] as const) {
     step.mockReturnValue(n);
     rerender(<LaunchProgress embedded label="正在读取项目目录" />);
     expect(screen.getByText(text)).toBeVisible();

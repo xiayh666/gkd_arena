@@ -6,7 +6,7 @@
 
 「设置 → 资源中心」提供资源库和本机资源。下载文件或整包 ZIP 选择「资源库」，供网页预览的模型保存在当前账号的浏览器缓存里。拥有工作空间权限的用户可以编辑共享项目。账号管理、部署和备份见源码仓库的 `deploy/site/README.md`。
 
-新版站点优先通过 WebRTC 直连一体机，失败时使用同域 WSS。在线项目直接在浏览器里运行 MuJoCo 和电控，无需安装 Webots。下文适用于本机独立 Compose 包。
+新版站点优先通过 WebRTC 直连服务器，失败时使用同域 WSS。在线项目直接在浏览器里运行 MuJoCo 和电控，无需安装 Webots。下文适用于本机独立 Compose 包。
 
 ## 本机资源中心
 
@@ -14,7 +14,7 @@
 
 ## 仿真主机资源
 
-精简包首次启动前在解压目录的 .env 写入 `ARENA_RESOURCE_URL=http://一体机地址:8090`，换成实际可达的地址。执行 `docker compose up -d`，打开 http://127.0.0.1:17900/settings/resources?target=server ，点击「一键补齐」。启动依赖安装后服务自动运行，其他资源可按需下载。完整包已有资源可直接离线使用。部署、续传和发布说明见 deploy/resources/README.md。
+精简包首次启动前在解压目录的 .env 写入 `ARENA_RESOURCE_URL=http://服务器地址:8090`，换成实际可达的地址。执行 `docker compose up -d`，打开 http://127.0.0.1:17900/settings/resources?target=server ，点击「一键补齐」。启动依赖安装后服务自动运行，其他资源可按需下载。完整包已有资源可直接离线使用。部署、续传和发布说明见 deploy/resources/README.md。
 
 在 Linux x86_64 上解压，进入 gkd-arena，运行
 

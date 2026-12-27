@@ -10,7 +10,7 @@ import { bytesToHex } from '@noble/hashes/utils.js';
 
 export const hosted = import.meta.env.MODE === 'site';
 export type PeerConfig = NonNullable<Session['peer']>;
-export const offlineMessage = '暂时无法连接一体机，请检查网络后重试。';
+export const offlineMessage = '暂时无法连接服务器，请检查网络后重试。';
 export type PeerState = 'idle' | 'connecting' | 'connected' | 'failed';
 type DirectRoute = {readonly transport: 'webrtc'; readonly network?: 'lan' | 'tailscale'};
 export type PeerRoute = DirectRoute | {readonly transport: 'wss'};
