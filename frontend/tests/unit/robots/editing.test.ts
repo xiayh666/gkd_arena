@@ -2,14 +2,14 @@ import {pendingResponse} from '../../fixtures/http';
 import * as Effect from 'effect/Effect';
 import * as Fiber from 'effect/Fiber';
 import {expect, test, vi} from 'vitest';
-import type {Definition, DeviceModel, ProgramSpec, RobotVariant} from '@/api';
+import type {Definition, DeviceModel, MotorDrive, ProgramSpec, RobotVariant, RobotVariantSpec} from '@/api';
 import {catalogUpdatesLayer, type CatalogUpdates} from '@/application/catalog';
 import {WorkspaceTransport} from '@/core/http';
 import {StorageAccess} from '@/core/storage';
 import {run} from '@/core/tasks';
 import {
   changeProgram, configuredRobot, createVariant, patchVariant, programRules, removeVariant, RobotEdits,
-  robotEditsLayer, variantRules,
+  robotEditsLayer, variantModels, variantRules,
 } from '@/robots/editing';
 
 const robot: Definition = {
@@ -130,4 +130,83 @@ test('freezes each custom motor definition once and derives the visible interfac
     {name:'other', bus:'can0', id:2, model:'old', joint:'right'},
   ]}, custom, {...next, removed_components:['motor:other']});
   expect(definition.motors).toMatchObject([{name:'wheel', model:'drive'}]);
+});
+
+const driveModel: DeviceModel = {
+  name:'CustomDM', command_mode:'velocity', protocol:'float_velocity', command_limit:2, reduction:1,
+  torque_nm_at_limit:null, parameters:{command_base:512, max_id:15}, parameter_source:'test',
+};
+const driveSpec = {...custom.spec, motors:{left:'CustomDM', right:'CustomDM'}, device_models:[driveModel]};
+
+test('base and added motor drives survive save and reload independently of the wire options', async () => {
+  const {execute, send, body} = fixture();
+  const base:MotorDrive = {control_mode:'position_velocity', servo:{position_ki:0}};
+  const extra:MotorDrive = {control_mode:'position_force', servo:{velocity_kp:1.5}};
+  const protocol = {master_id:17, dm_queries:true, velocity_range_rad_s:45};
+  const spec:RobotVariantSpec = {...driveSpec, motor_drives:{left:base}, entries:{
+    extra:{kind:'component', name:'额外电机', component_type:'motor', motor:{
+      name:'extra', model:'CustomDM', bus:'can0', id:4, joint:'axis', ratio:1, direction:1,
+      encoder_offset_rad:0, protocol_config:protocol, drive:extra,
+    }},
+  }};
+  const rules = variantRules('fixture:1', 'custom', [driveModel]);
+  send.mockResolvedValueOnce(Response.json({...custom, revision:'r2', spec}));
+  const saved = await execute(rules.save('r1', spec));
+  expect(body(0)).toEqual({revision:'r1', spec});
+  expect(saved.spec.motor_drives).toEqual({left:base});
+  expect(saved.spec.entries?.extra.motor?.drive).toEqual(extra);
+  expect(saved.spec.entries?.extra.motor?.protocol_config).toEqual(protocol);
+  expect(rules.decode(saved)?.value).toEqual(spec);
+});
+
+test('a drive override follows the base motor identity and its exact snapshot, including after library replacement', () => {
+  const library = [{...driveModel, parameters:{}}, {...driveModel, name:'J6006', parameters:{}}];
+  const drive:MotorDrive = {control_mode:'position_velocity', servo:{velocity_kp:1}};
+  const other:MotorDrive = {control_mode:'position_force'};
+  const next = patchVariant(driveSpec, {motor_drives:{left:drive, right:other}}, library);
+  expect(variantModels(next, library)[0]).toEqual(driveModel);
+  expect(variantRules('fixture', 'v', library).valid(next)).toBe(true);
+  const base: Definition = {...robot, motors:['left','right'].map((name,i) => ({
+    name, model:driveModel.name, bus:'can0', id:i+1, joint:name, drive:{control_mode:'mit' as const},
+  }))};
+  expect(configuredRobot(base, custom, next).motors.map(m => m.drive)).toEqual([drive, other]);
+  const reset = patchVariant(next, {motor_drives:{right:other}}, library);
+  expect(configuredRobot(base, custom, reset).motors.map(m => m.drive)).toEqual([{control_mode:'mit'}, other]);
+  const removed = patchVariant(next, {removed_components:['motor:left']}, library);
+  expect(removed.motor_drives).toEqual({right:other});
+  const changed = patchVariant(removed, {motors:{...next.motors, right:'J6006'}}, library);
+  expect(changed).not.toHaveProperty('motor_drives');
+  expect(next.motor_drives).toEqual({left:drive, right:other});
+  expect(configuredRobot(base, custom, changed, library).motors[0]).not.toHaveProperty('drive');
+  const legacy = {...base, motors:[{...base.motors[0], model:'J6006', drive:undefined}]};
+  expect(configuredRobot(legacy, custom, driveSpec, library).motors[0].drive).toEqual({control_mode:'velocity'});
+});
+
+test('invalid motor overrides and new component tuning stay in the local draft without being submitted', async () => {
+  const {execute, send} = fixture();
+  const rules = variantRules('fixture', 'v', [driveModel]);
+  const invalid:MotorDrive = {control_mode:'velocity', servo:{velocity_kp:0}};
+  const injected = {control_mode:'mit' as const, master_id:17};
+  const patches:Partial<RobotVariantSpec>[] = [
+    {motor_drives:{left:invalid}},
+    {motor_drives:{left:injected}},
+    {motor_drives:{missing:{control_mode:'mit'}}},
+    {entries:{extra:{name:'extra', kind:'component' as const, component_type:'motor' as const, motor:{
+      name:'extra', model:'CustomDM', bus:'can0', id:4, joint:'axis', ratio:1, direction:1,
+      encoder_offset_rad:0, protocol_config:invalid,
+    }}}},
+    {entries:{extra:{name:'extra', kind:'component', component_type:'motor', motor:{
+      name:'extra', model:'CustomDM', bus:'can0', id:4, joint:'axis', ratio:1, direction:1,
+      encoder_offset_rad:0, drive:invalid,
+    }}}},
+  ];
+  for (const patch of patches) {
+    const spec = {...driveSpec, ...patch};
+    expect(rules.valid(spec)).toBe(false);
+    expect(rules.decode({spec, revision:'r1'})?.value).toEqual(spec);
+    await expect(execute(rules.save('r1', spec))).rejects.toMatchObject({_tag:'EditRejected'});
+    await expect(execute(createVariant('fixture', {selected:custom, busy:false, dirty:false}, spec, [driveModel])))
+      .rejects.toMatchObject({_tag:'EditRejected'});
+  }
+  expect(send).not.toHaveBeenCalled();
 });

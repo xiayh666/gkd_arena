@@ -39,7 +39,12 @@ test('assembly reads retain extensions and reject unsafe nested interface and co
     WorkspaceTransport, {send:async () => Response.json([value])}));
   expect(isVariantDraft(variant)).toBe(true);
   await expect(load(variant)).resolves.toEqual([variant]);
+  const motor = {name:'axis', model:'DM_J4310', bus:'can0', id:1, joint:'axis', ratio:1, direction:1, encoder_offset_rad:0};
   for (const malformed of [{entries:{bad:null}}, {interfaces:{...spec.interfaces, can:null}},
+    {motor_drives:{axis:{control_mode:'unknown'}}},
+    {entries:{axis:{name:'axis', kind:'component', component_type:'motor', motor:{
+      ...motor, drive:{control_mode:'velocity', servo:{velocity_kp:'1'}},
+    }}}},
     {entries:{camera:{name:'camera',kind:'component',camera:{mount:null}}}}]) {
     const invalid = {...variant, spec:{...spec, ...malformed}};
     expect(isVariantDraft(invalid)).toBe(false);

@@ -8,6 +8,7 @@ import {Notices} from '../core/notices';
 import type {DraftRules} from '../core/revisions';
 import {saveModel} from './catalog';
 import {modelErrors, parseParameters, sameModel, type DeviceModelEntry, type ProtocolSchema} from './device-models';
+import {isDamiao} from './damiao';
 
 export interface ModelForm {draft: DeviceModel; parameters: string}
 
@@ -36,9 +37,16 @@ export function protocolDefaults(schema: ProtocolSchema, blank: boolean): Partia
   };
 }
 
+function withOutputShaft(draft: DeviceModel) {
+  // The codec reports the output shaft directly. Newly authored models still
+  // require a positive reduction in the shared legacy profile format.
+  return isDamiao(draft) && !(Number.isFinite(draft.reduction) && draft.reduction > 0)
+    ? {...draft, reduction:1} : draft;
+}
+
 export function patchModel(previous: ModelForm, fields: Partial<DeviceModel>): ModelForm {
   return {
-    draft:{...previous.draft, ...fields, name:previous.draft.name},
+    draft:withOutputShaft({...previous.draft, ...fields, name:previous.draft.name}),
     parameters:fields.parameters ? format(fields.parameters) : previous.parameters,
   };
 }
@@ -47,7 +55,7 @@ export function patchModel(previous: ModelForm, fields: Partial<DeviceModel>): M
 // parsed values. Replacing parameters through a field re-synchronizes both.
 export function editParameters(draft: DeviceModel, parameters: string): ModelForm {
   const parsed = parseParameters(parameters);
-  return {parameters, draft:parsed ? {...draft, parameters:parsed} : draft};
+  return {parameters, draft:parsed ? withOutputShaft({...draft, parameters:parsed}) : draft};
 }
 
 export function formErrors({draft, parameters}: ModelForm, schemas: ProtocolSchema[]) {

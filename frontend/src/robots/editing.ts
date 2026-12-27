@@ -9,6 +9,8 @@ import type {WorkspaceTransport} from '../core/http';
 import type {DraftRules} from '../core/revisions';
 import {StorageAccess} from '../core/storage';
 import {attempt} from '../core/tasks';
+import {driveFromConfig, isDamiao, isDriveOverride} from '../devices/damiao';
+import {invalidMotorProtocol} from '../devices/motor-joints';
 import {programValidation, validProgramId} from './program-validation';
 import {isProgramDraft, isVariantDraft, programRepository, variantRepository} from './repository';
 import {resolveInterfaceDefinition} from './robot-interfaces';
@@ -106,15 +108,40 @@ export function validVariantName(name: string) {
   return length > 0 && length <= 64;
 }
 
-export function variantRules(key: string, id: string): Rules<RobotVariant, RobotVariantSpec> {
+// A previously assembled motor keeps its saved model, even after a library
+// update or removal. A model added in this edit is frozen by patchVariant.
+export function variantModels(spec: RobotVariantSpec | null, models: DeviceModel[]) {
+  const frozen = spec?.device_models ?? [];
+  if (!frozen.length) return models;
+  const result = new Map(models.map(model => [model.name, model]));
+  for (const model of frozen) result.set(model.name, model);
+  return [...result.values()];
+}
+
+export function variantIssue(spec: RobotVariantSpec, models: DeviceModel[]) {
+  if (!validVariantName(spec.name)) return '请输入有效的 PROTO 名称。';
+  const available = variantModels(spec, models);
+  for (const [name, settings] of Object.entries(spec.motor_drives ?? {})) {
+    const model = available.find(m => m.name === spec.motors[name]);
+    if (!isDriveOverride(settings) || !Object.hasOwn(spec.motors, name)
+        || spec.removed_components?.includes('motor:' + name) || (model && !isDamiao(model)))
+      return '请检查电机 ' + name + ' 的仿真驱动参数。';
+  }
+  for (const {motor} of Object.values(spec.entries ?? {})) {
+    if (motor && invalidMotorProtocol(motor, available)) return '请检查电机 ' + motor.name + ' 的协议和仿真参数。';
+  }
+}
+
+export function variantRules(key: string, id: string, models: DeviceModel[] = []): Rules<RobotVariant, RobotVariantSpec> {
   return {
     value: variant => variant.spec,
     decode: raw => isVariantDraft(raw) ? {revision:raw.revision, value:raw.spec} : undefined,
     encode: spec => ({spec}),
-    valid: spec => validVariantName(spec.name),
+    valid: spec => !variantIssue(spec, models),
     readOnly:id === 'default',
     save: Effect.fn('Robots.saveAssembly')(function*(revision: string, spec: RobotVariantSpec) {
-      if (!validVariantName(spec.name)) return yield* Effect.fail(new EditRejected({message:'请输入有效的 PROTO 名称。'}));
+      const message = variantIssue(spec, models);
+      if (message) return yield* Effect.fail(new EditRejected({message}));
       return yield* Effect.tap((yield* RobotEdits).assembly(key, id, revision, spec), () => robotChanged);
     }),
   };
@@ -161,16 +188,37 @@ export function patchVariant(previous: RobotVariantSpec, value: Partial<RobotVar
     }
     if (frozen.length) next.device_models = frozen;
   }
+  if (next.motor_drives && (value.motors || value.removed_components || value.motor_drives)) {
+    const available = variantModels(next, models);
+    const overrides = {...next.motor_drives};
+    for (const name of Object.keys(overrides)) {
+      const model = available.find(m => m.name === next.motors[name]);
+      if (!Object.hasOwn(next.motors, name) || next.removed_components?.includes('motor:' + name) || (model && !isDamiao(model)))
+        delete overrides[name];
+    }
+    if (Object.keys(overrides).length) next.motor_drives = overrides;
+    else delete next.motor_drives;
+  }
   return next;
 }
 
-export function configuredRobot(definition: Definition, selected: RobotVariant | undefined, draft: RobotVariantSpec | null) {
+export function configuredRobot(definition: Definition, selected: RobotVariant | undefined, draft: RobotVariantSpec | null, models:DeviceModel[] = []) {
   const removed = new Set(draft?.removed_components);
+  const available = variantModels(draft, models);
   return resolveInterfaceDefinition({
     ...definition, programs:draft?.programs ?? definition.programs,
     visual:selected?.visual ? {...definition.visual, ...selected.visual} : definition.visual,
-    motors:definition.motors.filter(m => !removed.has('motor:' + m.name))
-      .map(m => ({...m, model:draft?.motors[m.name] || m.model})),
+    motors:definition.motors.filter(m => !removed.has('motor:' + m.name)).map(m => {
+      const model = draft?.motors[m.name] || m.model;
+      const motor = {...m, model};
+      const next = available.find(item => item.name === model);
+      if (next && !isDamiao(next)) delete motor.drive;
+      else if (draft?.motor_drives && Object.hasOwn(draft.motor_drives, m.name))
+        motor.drive = driveFromConfig(draft.motor_drives[m.name]);
+      else if (model !== m.model && !motor.drive && isDamiao(next))
+        motor.drive = {control_mode:'velocity'};
+      return motor;
+    }),
     imus:definition.imus.filter(m => !removed.has('imu:' + m.name)),
     remotes:definition.remotes.filter(m => !removed.has('remote:' + m.name)),
   }, draft);
@@ -187,10 +235,11 @@ export function canLeaveVariant({selected, dirty, busy}: Selection) {
 const pending = () => Effect.fail(new EditRejected({message:'当前 PROTO 有待保存的修改'}));
 
 export const createVariant = Effect.fn('Robots.createVariant')(function*(
-  key: string, selection: Selection, spec: RobotVariantSpec,
+  key: string, selection: Selection, spec: RobotVariantSpec, models: DeviceModel[] = [],
 ) {
   if (!canLeaveVariant(selection)) return yield* pending();
-  if (!validVariantName(spec.name)) return yield* Effect.fail(new EditRejected({message:'请输入有效的 PROTO 名称。'}));
+  const message = variantIssue(spec, models);
+  if (message) return yield* Effect.fail(new EditRejected({message}));
   const id = yield* attempt(() => 'variant-' + crypto.randomUUID());
   return yield* Effect.tap(variantRepository(key).save(id, null, {...spec, name:spec.name.trim()}), () => robotChanged);
 });

@@ -1,7 +1,8 @@
 import {afterEach,expect,test,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
-import ComponentDialog from '@/robots/ComponentDialog';
-import type {Definition,DeviceModel} from '@/api';
+import ComponentDialog,{ComponentFields} from '@/robots/ComponentDialog';
+import type {ComponentEntry,Definition,DeviceModel} from '@/api';
+import builtins from '../../../../crates/arena-devices/src/models.json';
 const definition={definition_id:'fixture',can_buses:['can0'],joints:['wheel'],motors:[]} as unknown as Definition;
 const models=[{name:'DJI_M3508'},{name:'DJI_M2006'}] as DeviceModel[];
 afterEach(cleanup);
@@ -88,4 +89,83 @@ test('two unbound drives require a choice or an exact motor identifier',()=>{
  fireEvent.change(screen.getByLabelText('电机标识'),{target:{value:'b_motor'}});
  fireEvent.click(screen.getByRole('button',{name:'创建'}));
  expect(create).toHaveBeenCalledWith(expect.objectContaining({motor:expect.objectContaining({joint:'b'})}));
+});
+
+const dm = builtins.find(m=>m.name==='DM_J4310')!;
+const legacy = builtins.find(m=>m.name==='J6006')!;
+const choose = async (field:string, option:string) => {
+ fireEvent.mouseDown(screen.getByRole('combobox',{name:field}));
+ fireEvent.click(await screen.findByRole('option',{name:option}));
+};
+
+test('editing a legacy component migrates only the mode and keeps its CAN address and feedback scale', async () => {
+ const wire={master_id:17,dm_queries:true,position_range_rad:12.5,velocity_range_rad_s:45};
+ const original:ComponentEntry={name:'肘部',kind:'component',component_type:'motor',motor:{
+  name:'elbow',model:dm.name,bus:'can0',id:1,joint:'wheel',ratio:1,direction:1,encoder_offset_rad:0,
+  protocol_config:{...wire,mit:true},
+ }};
+ const update=vi.fn();
+ const fields=(entry:ComponentEntry)=><ComponentFields definition={definition} models={[dm,legacy]} entry={entry} onChange={update}/>;
+ const view=render(fields(original));
+ expect(screen.getByRole('combobox',{name:'指令模式'})).toHaveTextContent('MIT');
+ expect(update).not.toHaveBeenCalled();
+ await choose('指令模式','位置速度');
+ const changed=update.mock.calls[0][0];
+ expect(changed.motor.protocol_config).toEqual(wire);
+ expect(changed.motor.drive).toEqual({control_mode:'position_velocity'});
+ view.rerender(fields(changed));
+ expect(screen.getByRole('combobox',{name:'指令模式'})).toHaveTextContent('位置速度');
+ fireEvent.click(screen.getByRole('button',{name:/仿真伺服参数/}));
+ fireEvent.change(await screen.findByLabelText(/位置环 Kp/),{target:{value:'5'}});
+ expect(update.mock.calls[1][0].motor.drive).toEqual({control_mode:'position_velocity',servo:{position_kp:5}});
+ expect(update.mock.calls[1][0].motor.protocol_config).toEqual(wire);
+ expect(original.motor?.protocol_config).toHaveProperty('mit',true);
+});
+
+test('new Damiao motors expose only relevant servo parameters and reject invalid tuning or device addresses', async () => {
+ const create=vi.fn();
+ render(<ComponentDialog definition={definition} models={[dm,legacy]} names={[]} onClose={()=>{}} onCreate={create}/>);
+ fireEvent.change(screen.getByLabelText('组件名称'),{target:{value:'关节'}});
+ fireEvent.click(screen.getByRole('tab',{name:'电机'}));
+ const submit=screen.getByRole('button',{name:'创建'});
+ const id=screen.getByLabelText('设备地址');
+ fireEvent.change(id,{target:{value:'16'}});
+ expect(submit).toBeDisabled();
+ fireEvent.change(id,{target:{value:'1'}});
+ expect(screen.getByRole('combobox',{name:'指令模式'})).toHaveTextContent('速度');
+ expect(screen.getByText(/不会切换电控发帧模式/)).toBeVisible();
+ fireEvent.click(screen.getByRole('button',{name:/仿真伺服参数/}));
+ const gain=await screen.findByLabelText(/速度环 Kp/);
+ expect(screen.queryByLabelText(/位置环 Kp/)).toBeNull();
+ fireEvent.change(gain,{target:{value:'0'}});
+ expect(submit).toBeDisabled();
+ expect(gain).toHaveAttribute('aria-invalid','true');
+ fireEvent.change(gain,{target:{value:'1.5'}});
+ fireEvent.change(screen.getByLabelText(/速度环 Ki/),{target:{value:'0'}});
+ await choose('指令模式','位置速度');
+ fireEvent.change(screen.getByLabelText(/位置环 Kp/),{target:{value:'2'}});
+ fireEvent.change(screen.getByLabelText(/减速度/),{target:{value:'100001'}});
+ expect(submit).toBeDisabled();
+ fireEvent.change(screen.getByLabelText(/减速度/),{target:{value:''}});
+ await choose('指令模式','力位混控');
+ fireEvent.click(submit);
+ expect(create.mock.calls[0][0].motor.drive).toEqual({
+   control_mode:'position_force', servo:{velocity_kp:1.5, velocity_ki:0, position_kp:2},
+ });
+ expect(create.mock.calls[0][0].motor.protocol_config).toBeUndefined();
+});
+
+test('MIT receives frame gains. Switching to J6006 removes Damiao settings despite the shared base codec', async () => {
+ const create=vi.fn();
+ render(<ComponentDialog definition={definition} models={[dm,legacy]} names={[]} onClose={()=>{}} onCreate={create}/>);
+ fireEvent.change(screen.getByLabelText('组件名称'),{target:{value:'关节'}});
+ fireEvent.click(screen.getByRole('tab',{name:'电机'}));
+ await choose('指令模式','MIT');
+ expect(screen.getByText(/Kp、Kd 和前馈力矩/)).toBeVisible();
+ expect(screen.queryByRole('button',{name:/仿真伺服参数/})).toBeNull();
+ await choose('电机型号','J6006');
+ expect(screen.queryByRole('combobox',{name:'指令模式'})).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'创建'}));
+ expect(create.mock.calls[0][0].motor).toMatchObject({model:'J6006',protocol_config:null});
+ expect(create.mock.calls[0][0].motor).not.toHaveProperty('drive');
 });

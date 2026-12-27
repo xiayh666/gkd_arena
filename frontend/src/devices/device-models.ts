@@ -22,6 +22,8 @@ export function modelErrors(model:DeviceModel,schema:ProtocolSchema|undefined,ra
  const parsed = parseParameters(raw);
  if (!parsed) return {...errors, parameters:'JSON 格式不完整'};
  if (!sameModel(parsed, model.parameters)) return {...errors, parameters:'协议参数与表单不一致'};
+ if(model.protocol==='float_velocity' && ['drive','control_mode','mit','servo'].some(key=>Object.hasOwn(parsed,key)))
+  errors.parameters='请在机器人组件中设置单台电机的指令模式和仿真伺服参数。';
  for(const field of schema?.fields||[]){
   const value=model.parameters[field.key]===undefined?field.default:model.parameters[field.key],values=field.kind==='can_ids'?(Array.isArray(value)?value:[]):[value];
   if(!values.length||values.some(v=>typeof v!=='number'||!Number.isFinite(v)||(field.kind!=='number'&&!Number.isInteger(v))||(field.exclusive_min?v<=field.min:v<field.min)||(field.max!==undefined&&v>field.max)))errors[field.key]='参数超出范围';

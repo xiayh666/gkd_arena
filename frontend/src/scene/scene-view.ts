@@ -434,6 +434,14 @@ export class SceneView {
       }
       const modelKey=primitive?JSON.stringify([primitive.geometry,primitive.color]):visual?.url || '';
       group.userData.modelRevision=visual?.model_revision;
+      // Drive-only copies share the decoded mesh, even if the selected
+      // assembly changed while this group was loading.
+      if (visual && group.userData.loadedModel && group.userData.modelKey === modelKey &&
+          (selected === instance.id || instances.length === 1)) {
+        const canvas = this.renderer.domElement;
+        canvas.dataset.modelSource = visual.url;
+        canvas.dataset.modelRevision = visual.model_revision || '';
+      }
       if(group.userData.modelKey!==modelKey){
         this.modelLoads.drop(group);
         this.poseBindings.delete(group);
@@ -626,7 +634,7 @@ export class SceneView {
       group.userData.visualBounds=bounds.getSize(new T.Vector3()).toArray();
       canvas.dataset.loadedModels=String([...this.objects.values()].filter(object=>object.userData.loadedModel).length);
       canvas.dataset.modelSource=visual.url;
-      canvas.dataset.modelRevision=visual.model_revision || '';
+      canvas.dataset.modelRevision=group.userData.modelRevision || '';
       canvas.dataset.modelKind=visual.source_kind || 'legacy_preview';
       canvas.dataset.modelBounds=JSON.stringify(group.userData.visualBounds);
       focus();

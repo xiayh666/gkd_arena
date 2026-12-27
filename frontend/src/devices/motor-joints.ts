@@ -1,4 +1,19 @@
 import type {Definition,DeviceModel,MotorConfiguration,RobotVariantSpec} from '../api';
+import {isDamiao, isDriveOverride, motorDriveFor} from './damiao';
+
+export function invalidMotorProtocol(motor:MotorConfiguration,models:DeviceModel[]){
+ const model=models.find(m=>m.name===motor.model);
+ const value=motor.protocol_config as Record<string,unknown> | null | undefined;
+ if(value && ['drive','servo','control_mode'].some(key=>Object.hasOwn(value,key)))return true;
+ if(motor.drive!==undefined && (!isDriveOverride(motor.drive) || (model && !isDamiao(model))))return true;
+ if(isDamiao(model))return !motorDriveFor(motor) || !Number.isInteger(motor.id)
+   || (value?.master_id!==undefined && (typeof value.master_id!=='number' || !Number.isInteger(value.master_id)
+     || value.master_id<0 || value.master_id>=0x7ff))
+   || motor.id<1 || motor.id>Number(model?.parameters.max_id ?? 15);
+ if(model?.protocol!=='a0_current')return false;
+ const speed=value?.speed_rad_per_count,counts=value?.encoder_counts_per_turn??65535;
+ return typeof speed!=='number'||!Number.isFinite(speed)||speed<=0||typeof counts!=='number'||!Number.isInteger(counts)||counts<1||counts>65536;
+}
 
 export function driveJoints(d:Definition){
  const hinges=d.visual?.hinges??[];
@@ -26,5 +41,6 @@ export function newMotor(d:Definition,models:DeviceModel[]):MotorConfiguration{
  let id=1;
  while(used.has(id))id++;
  const name=joint&&/^[\w-]{1,58}$/.test(joint)?joint+'_motor':'motor_'+crypto.randomUUID().slice(0,8);
- return {name,model:models[0]?.name??'',bus,id,joint,ratio:1,direction:1,encoder_offset_rad:0};
+ return {name,model:models[0]?.name??'',bus,id,joint,ratio:1,direction:1,encoder_offset_rad:0,
+  ...(isDamiao(models[0]) ? {drive:{control_mode:'velocity'}} : {})};
 }

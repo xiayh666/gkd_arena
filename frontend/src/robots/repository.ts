@@ -1,7 +1,7 @@
 import * as Effect from 'effect/Effect';
 import * as S from 'effect/Schema';
 import type {ProgramDocument, ProgramSpec, RobotVariant, RobotVariantSpec, VisualModel} from '../api';
-import {deviceModel} from '../application/contracts';
+import {deviceModel, motorDrive, visualModel} from '../application/contracts';
 import {contract, list} from '../core/contract';
 import {exchange} from '../core/http';
 import {fromPromise} from '../core/tasks';
@@ -60,6 +60,7 @@ const component = S.Struct({
   motor:S.optional(S.NullOr(S.Struct({
     name:S.String, model:S.String, bus:S.String, id:S.Finite, joint:S.String,
     ratio:S.Finite, direction:S.Finite, encoder_offset_rad:S.Finite,
+    protocol_config:S.optional(S.NullOr(S.Record(S.String, S.Unknown))), drive:S.optional(motorDrive),
   }))),
   camera:S.optional(S.Struct({
     enabled:S.optional(S.Boolean), mount:S.optional(mount), width:S.Finite, height:S.Finite, fps:S.Finite, fov_deg:S.Finite,
@@ -72,15 +73,13 @@ const component = S.Struct({
 });
 const variantSpec = S.Struct({
   name: S.String, colors: labels, motors: labels, parts: S.optional(S.Record(S.String, names)),
+  motor_drives:S.optional(S.Record(S.String, motorDrive)),
   programs: S.optional(list(program)), device_models: S.optional(list(deviceModel)),
   interfaces: S.optional(interfaces), component_names:S.optional(labels), removed_components:S.optional(names),
   mesh_colors:S.optional(labels), entries:S.optional(S.Record(S.String, component)),
 }) satisfies S.Schema<RobotVariantSpec>;
 export const isVariantDraft = S.is(S.Struct({revision: id, spec: variantSpec}));
-const visual = S.Struct({
-  url: S.String, poster: S.optional(S.String), triangles: S.Finite, up_axis: S.String, nodes: names,
-}) satisfies S.Schema<VisualModel>;
-const variant = S.Struct({id, revision: id, spec: variantSpec, prototype: S.String, visual: S.NullOr(visual)});
+const variant = S.Struct({id, revision: id, spec: variantSpec, prototype: S.String, visual: S.NullOr(visualModel)});
 const variantsResponse = contract<RobotVariant[]>(list(variant), '装配目录响应无效');
 const variantResponse = contract<RobotVariant>(variant, '装配保存响应无效');
 const usage = S.Struct({revision: id, loaded: S.Boolean,
@@ -128,7 +127,7 @@ export function createRobot(name: string, version: string, source?: {model: stri
   return exchange('robots', 'POST', {body: {name, version, ...source}});
 }
 
-const choice = S.Struct({id, drives: S.Int, visual});
+const choice = S.Struct({id, drives: S.Int, visual:visualModel});
 export type Choice = {id: string; drives: number; filename?: string; visual: VisualModel};
 export const modelChoices = Effect.flatMap(exchange('robot-models'),
   contract<Choice[]>(list(choice), '请更新 Arena 服务'));

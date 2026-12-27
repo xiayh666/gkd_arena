@@ -62,8 +62,17 @@ export function sceneObjects({draft, workspace, sceneKey, applied, dirty, live, 
     const runtime = bound && compatible
       ? unique(live.robots.filter(r => r.instance_id === id && r.definition_id === template.definition_id))
       : undefined;
-    const endpoint = runtime && catalog?.scene_id === live.id ? exact : undefined;
-    const definition = exact ?? unique(matches);
+    const endpoint = runtime && catalog?.scene_id === live.id &&
+      (!template?.visual?.geometry_revision || exact?.visual?.model_revision === template.model_revision)
+      ? exact : undefined;
+    // Before launch, the directory may contain only the base definition or
+    // several live instances of it. Display the selected snapshot's axes.
+    // Only the applied instance can provide an endpoint or runtime defaults.
+    const metadata = exact ?? unique(matches) ?? (template?.motors && matches.find(r =>
+      (r.visual?.geometry_revision ?? r.visual?.model_revision) === (template.visual?.geometry_revision ?? template.model_revision)));
+    const definition = !endpoint && metadata && template?.motors
+      ? {...metadata, instance_id:id, motors:template.motors, visual:template.visual ?? metadata.visual}
+      : metadata;
     const programs = instance.programs ?? template?.programs ?? runtime?.programs.map(p => p.id) ?? [];
     const visual = template?.visual ?? definition?.visual;
     const parts:Record<string,string[]> = Object.create(null);

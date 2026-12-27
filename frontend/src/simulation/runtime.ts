@@ -4,7 +4,7 @@ import {poll} from '../core/tasks';
 import type {Catalog, Definition, SceneDocument, SceneTransform, Status, Workspace} from '../api';
 import {controllers,infantryVersion,navigationWorkers} from './engine';
 import {parseTuning,tuningDraft} from '../navigation/navigation-tuning';
-import {feedbackDefaults} from '../vehicle/feedback';
+import {sharedGeometrySource, simulationMotors} from './assembly';
 import {SimulationConsole, type ConsoleFeed, type LogLevel} from './console';
 import {checkMotorFaultCommand, readMotorFaults, type MotorFaultCommand, type MotorFaultState} from './motorFaults';
 
@@ -40,6 +40,7 @@ export function browserDocument(doc:SceneDocument, workspace:Workspace, catalog:
       throw Error('当前版本不支持 ' + id + ' 的' + unsupported.join('、') + '，请升级浏览器仿真模块后重试。');
   }
   const definitions:Definition[] = [];
+  let requiresDamiaoDrives = false;
   const robots = doc.document.robots.map(instance=>{
     add(instance);
     const template = workspace.templates.find(t=>t.key===instance.template);
@@ -54,34 +55,35 @@ export function browserDocument(doc:SceneDocument, workspace:Workspace, catalog:
     const control=infantry?'roboctrl':'heavyctrl';
     const revision=template.model_revision??template.visual?.model_revision;
     const model=definition_id+'@'+version;
-    const lidar=infantry && !!controllers?.lidar && (revision===controllers.lidar||revision===sentryDenoise);
-    if(!lidar && (!revision || (controllers?.revisions[model]!==revision && !compatible.get(model)?.has(revision))))
-      throw Error(instance.id+' 使用的 '+definition_id+' '+version+' 装配（'+(revision||'缺少修订号')+'）尚未适配浏览器仿真。');
+    const published = controllers?.revisions[model];
+    const shared = template.visual?.geometry_revision !== undefined;
+    const geometry = template.visual?.geometry_revision ?? revision;
     const matches = catalog.robots.filter(r=>r.definition_id===definition_id && r.version===version);
-    const source = matches.find(r=>r.instance_id===instance.id && r.visual?.model_revision===revision)
-      ?? matches.find(r=>r.visual?.model_revision===revision)
+    const source = shared
+      ? sharedGeometrySource(template, workspace.templates, matches, instance.model_revision, published)
+      : matches.find(r=>r.instance_id===instance.id && r.visual?.model_revision===geometry)
+      ?? matches.find(r=>r.visual?.model_revision===geometry)
       ?? matches.find(r=>r.instance_id===instance.id) ?? matches[0];
+    const lidar=infantry && !!controllers?.lidar && (geometry===controllers.lidar||geometry===sentryDenoise);
+    if (!geometry || (shared && !source) ||
+      (!lidar && published !== geometry && !compatible.get(model)?.has(geometry)))
+      throw Error(instance.id+' 使用的 '+definition_id+' '+version+' 装配（'+(revision||'缺少修订号')+'）尚未适配浏览器仿真。');
     if (!source?.remotes.some(r=>r.name==='operator' && r.serial_port===(infantry?'serial1':'operator')))
       throw Error(instance.id+' 缺少对应版本的遥控器定义，请刷新项目。');
-    // Older catalogs list only master_id. Keep the operator's address but
-    // decode the simulated frames using the same ranges as the virtual drive.
-    const motors = !heavy ? source.motors : source.motors.map(m=>{
-      const defaults=feedbackDefaults(source,m);
-      if(!defaults)return m;
-      const master_id = m.feedback?.master_id ?? (revision==='21bba6a2452a45a8' ? 16+m.id : defaults.master_id);
-      return {...m,feedback:{...defaults,...m.feedback,master_id}};
-    });
+    const {motors, requiresDrives} = simulationMotors(template, source, geometry);
+    requiresDamiaoDrives ||= requiresDrives;
     definitions.push({...source, motors, instance_id:instance.id, visual:template.visual ?? source.visual});
     const programs = instance.programs ?? template.programs;
     if (programs.some(name=>name!==control && name!=='observer' && !(lidar&&name==='navigation')))
       throw Error(instance.id+' 含浏览器尚未支持的程序，请在实例程序中取消选择后重试。');
     return {...instance, programs, control, definition:definition_id, version,lidar,
       denoise:lidar && (revision===sentryDenoise || template.key.includes('denoise')||doc.document.id==='navigation-denoise'),
-      motors:motors.map(({name,bus,id,joint,model,feedback})=>({name,bus,id,joint,model,feedback}))};
+      motors};
   });
   for (const object of doc.document.objects??[]) add(object);
   const extras = catalog.robots.filter(r=>!definitions.some(d=>r.definition_id===d.definition_id && r.version===d.version));
-  return {document:{...doc.document,robots},catalog:{...catalog,scene_id:doc.document.id,robots:[...definitions,...extras]}};
+  return {document:{...doc.document,robots},catalog:{...catalog,scene_id:doc.document.id,robots:[...definitions,...extras]},
+    ...(requiresDamiaoDrives ? {requiresDamiaoDrives:true} : {})};
 }
 
 let generation = 0;
@@ -121,6 +123,7 @@ export class BrowserSimulation implements LiveView {
       this.fail(event.message || '仿真模块加载失败，请刷新后重试。');
     };
     this.worker.onmessageerror = ()=>this.fail('浏览器无法读取仿真数据。');
+    let needsDriveSupport = !!input.requiresDamiaoDrives;
     this.worker.onmessage = ({data})=>{
       if (this.closed) return;
       if (data.type==='control-log') {
@@ -130,6 +133,11 @@ export class BrowserSimulation implements LiveView {
         return;
       }
       if (data.type==='error') return this.fail(data.error);
+      if (needsDriveSupport && (data.type === 'ready' || data.type === 'frame')) {
+        if (data.type !== 'ready' || data.damiaoDrives !== true)
+          return this.fail('当前仿真模块不支持这套达妙驱动配置，请升级浏览器仿真模块后重试。');
+        needsDriveSupport = false;
+      }
       if (data.type==='prepared') {
         this.lastUpdate = performance.now();
       } else if (data.type==='ready') {

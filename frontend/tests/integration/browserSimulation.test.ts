@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Navigation } from '@/application/navigation';
 import { useBrowserSimulation } from '@/simulation/useBrowserSimulation';
 import { useServices } from '@/ui/Application';
-import { infantryScene } from '../fixtures/simulation';
+import { driveScene, infantryScene, registeredDriveScene } from '../fixtures/simulation';
 
 // Only the Worker boundary is fake. The hook builds the real document and
 // starts BrowserSimulation, including its command queue and lifetime rules.
@@ -70,6 +70,52 @@ function faultScene() {
   scene.catalog.robots[0].motors.push({name:'left', model:'wheel', joint:'axis', bus:'can0', id:1});
   return scene;
 }
+
+test.each([{type:'ready'}, {type:'ready', damiaoDrives:1}, {type:'frame', poses:[]}])(
+  'a drive copy cannot run if the worker omits the drive capability (%j)', first => {
+    const {result} = open(driveScene());
+    act(() => { expect(result.current.start()).toBe(true); });
+    const worker = workers[0];
+    worker.emit(first);
+    expect(worker.terminate).toHaveBeenCalledOnce();
+    expect(result.current.session?.error).toContain('达妙驱动配置');
+    expect(result.current.scene.phase).toBe('failed');
+    expect(result.current.locked).toBe(false);
+    expect(result.current.navigation.blocked('/projects/project', '/robots')).toBeUndefined();
+    worker.emit({type:'ready', damiaoDrives:true});
+    worker.firstFrame();
+    expect(result.current.scene.phase).toBe('failed');
+  },
+);
+
+const heavyScenes = [{source:'published', makeScene:driveScene}, {source:'registered', makeScene:registeredDriveScene}];
+test.each(heavyScenes)('$source Heavy drive settings survive preloading, launch and an acknowledged first frame', async ({makeScene}) => {
+  const scene = makeScene();
+  const {result} = open(scene);
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  const worker = workers[0];
+  const prepared = worker.postMessage.mock.calls[0][0].document;
+  expect(prepared.robots[0].motors[0].drive.control_mode).toBe('mit');
+  expect(prepared.robots[1].motors[0].drive).toEqual({control_mode:'position_force', servo:{position_kp:12, velocity_ki:0}});
+  act(() => { expect(result.current.start()).toBe(true); });
+  expect(worker.postMessage.mock.calls[1][0].robots).toEqual(prepared.robots);
+  worker.emit({type:'ready', damiaoDrives:true, motorFaults:1});
+  expect(result.current.scene.phase).toBe('starting');
+  worker.emit({type:'frame', poses:[{id:'base', program:true}, {id:'copy', program:true}]});
+  expect(result.current.scene.phase).toBe('running');
+  expect(result.current.motorFaults).toBeDefined();
+  expect(worker.terminate).not.toHaveBeenCalled();
+});
+
+test.each(heavyScenes)('a legacy worker still starts an unmodified $source Heavy with its original MIT mode', ({makeScene}) => {
+  const scene = makeScene();
+  scene.editor.draft.robots.splice(1);
+  const {result} = open(scene);
+  act(() => { expect(result.current.start()).toBe(true); });
+  workers[0].emit({type:'ready'});
+  workers[0].emit({type:'frame', poses:[{id:'base', program:true}]});
+  expect(result.current.scene.phase).toBe('running');
+});
 
 test('log preferences apply on startup and never post to retired workers', () => {
   const setItem = vi.fn();

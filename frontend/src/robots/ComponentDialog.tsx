@@ -1,4 +1,5 @@
 import {driveJoints,newMotor,suggestJoint} from '../devices/motor-joints';
+import {isDamiao, switchMotorModel} from '../devices/damiao';
 import {PropertyTextField as TextField} from '../ui/InspectorContext';
 import LidarFields,{defaultLidar,invalidLidar} from '../devices/LidarFields';
 import CameraCaptureFields from '../devices/CameraCaptureFields';
@@ -13,6 +14,9 @@ export const componentKinds={camera:'相机',lidar:'激光雷达',video:'图传'
 export function ComponentFields({entry,onChange,definition,models,disabled=false,showTypeSelector=true}:{showTypeSelector?:boolean;entry:ComponentEntry;onChange:(entry:ComponentEntry)=>void;definition:Definition;models:DeviceModel[];disabled?:boolean}){
  const [manualJoint,setManualJoint]=useState(false);
  const motor=entry.motor;
+ const model=models.find(item=>item.name===motor?.model);
+ const maxId=isDamiao(model) ? Number(model?.parameters.max_id ?? 15) : 255;
+ const badId=!!motor&&(!Number.isInteger(motor.id)||motor.id<1||motor.id>maxId);
  const joints=driveJoints(definition);
  const hinge=definition.visual?.hinges?.find(h=>!h.passive&&h.name===motor?.joint);
  const setMotor=(value:Partial<MotorConfiguration>)=>onChange({...entry,motor:{...motor!,...value}});
@@ -22,11 +26,11 @@ export function ComponentFields({entry,onChange,definition,models,disabled=false
   </TextField>}
   {entry.component_type==='motor'&&motor?<>
    <TextField label="电机标识" value={motor.name} disabled={disabled} onChange={e=>setMotor({name:e.target.value,joint:!showTypeSelector&&!manualJoint?suggestJoint(definition,e.target.value):motor.joint})}/>
-   <TextField select label="电机型号" value={motor.model} disabled={disabled} onChange={e=>setMotor({model:e.target.value,...(models.find(m=>m.name===motor.model)?.protocol!==models.find(m=>m.name===e.target.value)?.protocol?{protocol_config:null}:{})})}>{models.map(m=><MenuItem key={m.name} value={m.name}>{m.name}</MenuItem>)}</TextField>
+   <TextField select label="电机型号" value={motor.model} disabled={disabled} onChange={e=>onChange({...entry,motor:switchMotorModel(motor,e.target.value,models)})}>{models.map(m=><MenuItem key={m.name} value={m.name}>{m.name}</MenuItem>)}</TextField>
    {!showTypeSelector&&<Typography sx={{fontSize:12,fontWeight:700,color:'text.secondary',pt:1.5,pb:0.5,borderTop:1,borderColor:'divider'}}>设备连接</Typography>}
    <Box data-parameter-pair sx={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:2}}>
     <TextField select label="CAN 总线" value={motor.bus} disabled={disabled} onChange={e=>setMotor({bus:e.target.value})}>{definition.can_buses.map(bus=><MenuItem key={bus} value={bus}>{bus}</MenuItem>)}</TextField>
-    <TextField type="number" label="设备地址" value={motor.id} disabled={disabled} onChange={e=>setMotor({id:Number(e.target.value)})} slotProps={{htmlInput:{min:1,max:255}}}/>
+    <TextField type="number" label="设备地址" value={motor.id} disabled={disabled} onChange={e=>setMotor({id:Number(e.target.value)})} slotProps={{htmlInput:{min:1,max:maxId}}} error={badId} helperText={badId?'请输入 1 至 '+maxId+' 的整数':undefined}/>
    </Box>
    {!showTypeSelector&&<Typography sx={{fontSize:12,fontWeight:700,color:'text.secondary',pt:1.5,pb:0.5,borderTop:1,borderColor:'divider'}}>机械映射</Typography>}
    {!motor.joint&&<Typography variant="caption">{joints.length?'有多个候选或已绑定的关节，请选择驱动轴。':'未发现驱动轴，请检查模型中的电机和位置传感器。'}</Typography>}
@@ -36,8 +40,8 @@ export function ComponentFields({entry,onChange,definition,models,disabled=false
     <TextField label="传动比" type="number" value={motor.ratio} disabled={disabled} onChange={e=>setMotor({ratio:Number(e.target.value)})}/>
     <TextField select label="方向" value={motor.direction} disabled={disabled} onChange={e=>setMotor({direction:Number(e.target.value)})}><MenuItem value={1}>正向</MenuItem><MenuItem value={-1}>反向</MenuItem></TextField>
    </Box>
-   <MotorProtocolFields motor={motor} models={models} disabled={disabled} onChange={motor=>onChange({...entry,motor})}/>
    <TextField label="编码器零偏（弧度）" type="number" value={motor.encoder_offset_rad} disabled={disabled} onChange={e=>setMotor({encoder_offset_rad:Number(e.target.value)})}/>
+   <MotorProtocolFields motor={motor} models={models} disabled={disabled} onChange={motor=>onChange({...entry,motor})}/>
   </>:<>
    <TextField label="型号" value={entry.model||''} disabled={disabled} onChange={e=>onChange({...entry,model:e.target.value})}/>
    {entry.component_type==='camera'&&<>

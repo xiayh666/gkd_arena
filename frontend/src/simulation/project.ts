@@ -88,7 +88,9 @@ const makeProject = Effect.gen(function*() {
     yield* Effect.match(check, {
       onFailure: error => host.notify(error.message, 'error'),
       onSuccess: input => input
-        ? host.notify('当前草稿的模型和电控配置与浏览器仿真兼容。', 'success')
+        ? host.notify(input.requiresDamiaoDrives
+          ? '装配检查通过，启动时将确认仿真模块是否支持达妙驱动配置。'
+          : '当前草稿的模型和电控配置与浏览器仿真兼容。', 'success')
         : host.notify('场景草稿或机器人资料尚未就绪。', 'error'),
     });
   });
