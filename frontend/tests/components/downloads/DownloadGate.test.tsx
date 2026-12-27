@@ -34,7 +34,9 @@ test('resource views show a single route during transfer and none while queued o
   const file = library.asset('/assets/devices/dji-m3508.glb')!;
   const jobs = new Map<string, Job>([[file.sha256, {state:'queued', done:0}]]);
   vi.spyOn(library, 'jobs', 'get').mockReturnValue(jobs);
-  const link = {...connectionFor(new ResourcePeer()), route: () => ({transport:'webrtc', network:'lan'} as const)};
+  // Like ResourcePeer.route, keep the same snapshot until the route changes.
+  const route = {transport:'webrtc', network:'lan'} as const;
+  const link = {...connectionFor(new ResourcePeer()), route: () => route};
   const overrides = Layer.merge(Layer.succeed(DownloadService, library), Layer.succeed(ResourceLink, link));
   const {rerender} = render(<DownloadCenter/>, {overrides});
   expect(screen.queryByTitle('下载通道')).toBeNull();
