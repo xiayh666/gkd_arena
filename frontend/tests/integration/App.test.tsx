@@ -55,12 +55,14 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-test('settings can open from the workspace even while the resource manifest is unavailable', async () => {
+test('settings keeps the same navigation and scopes manifest loading to the resource section', async () => {
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
   render(<App loading={<div>清单暂不可用</div>}/>);
   const nav = await screen.findByRole('navigation',{name:'主导航'});
   const settings = within(nav).getByRole('button',{name:'设置'});
+  expect(within(nav).queryByRole('button',{name:/下载中心|资源中心/})).toBeNull();
+  expect(screen.getByRole('button',{name:'收起导航'})).toBeVisible();
   act(() => settings.focus());
   fireEvent.mouseDown(settings);
   fireEvent.mouseUp(settings);
@@ -71,13 +73,51 @@ test('settings can open from the workspace even while the resource manifest is u
   expect(within(nav).getByRole('button',{name:'设置'})).toBe(settings);
   expect(settings).toHaveAttribute('aria-current','page');
   expect(settings).toHaveFocus();
+  const categories = within(screen.getByLabelText('设置分类'));
+  const storage = categories.getByRole('button',{name:'浏览器存储'});
+  const consoleSettings = categories.getByRole('button',{name:'仿真控制台'});
+  expect(storage).toHaveAttribute('aria-current','page');
+  expect(screen.queryByRole('combobox',{name:'日志级别'})).toBeNull();
+  expect(screen.queryByText('清单暂不可用')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'展开导航'}));
+  fireEvent.click(consoleSettings);
+  expect(window.location.pathname).toBe('/settings/console');
+  expect(consoleSettings).toHaveAttribute('aria-current','page');
+  expect(screen.getByRole('button',{name:'收起导航'})).toBeVisible();
   expect(screen.getByRole('combobox',{name:'日志级别'})).toBeVisible();
-  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button',{name:'管理本机资源'})).toBeNull();
+  fireEvent.click(storage);
   fireEvent.click(screen.getByRole('button',{name:'管理本机资源'}));
-  await waitFor(() => expect(window.location.pathname + window.location.search).toBe('/resources?tab=local'));
+  await waitFor(() => expect(window.location.pathname + window.location.search).toBe('/settings/resources?tab=local'));
+  expect(categories.getByRole('button',{name:'资源中心'})).toHaveAttribute('aria-current','page');
+  expect(screen.getByText('清单暂不可用')).toBeVisible();
   expect(screen.getByRole('navigation',{name:'主导航'})).toBe(nav);
+  expect(settings).toHaveAttribute('aria-current','page');
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(within(nav).getByRole('button',{name:'项目'}));
+  expect(window.location.pathname).toBe('/projects');
   expect(settings).not.toHaveAttribute('aria-current');
-  expect(within(nav).getByRole('button',{name:'下载中心'})).toHaveAttribute('aria-current','page');
+  fireEvent.click(settings);
+  expect(screen.getByRole('button',{name:'展开导航'})).toBeVisible();
+});
+
+test.each([
+  ['/resources','?tab=library#packs'],
+  ['/resources/','?target=server&tab=local&filter=a%20b#download'],
+])('legacy resource entry %s replaces its history entry without losing search or hash', async (path, suffix) => {
+  window.history.replaceState(null, '', path + suffix);
+  const push = vi.spyOn(window.history, 'pushState');
+  render(<App loading={<div>清单加载中</div>}/>);
+  await screen.findByText('清单加载中');
+  expect(location.pathname + location.search + location.hash).toBe('/settings/resources' + suffix);
+  expect(push).not.toHaveBeenCalled();
+  const nav = within(screen.getByRole('navigation',{name:'主导航'}));
+  expect(nav.getByRole('button',{name:'设置'})).toHaveAttribute('aria-current','page');
+  const categories = within(screen.getByLabelText('设置分类'));
+  expect(categories.getByRole('button',{name:'资源中心'})).toHaveAttribute('aria-current','page');
+  fireEvent.click(categories.getByRole('button',{name:'仿真控制台'}));
+  expect(location.pathname + location.search + location.hash).toBe('/settings/console');
+  expect(screen.getByRole('combobox',{name:'日志级别'})).toBeVisible();
 });
 
 // Share the port fixture, not the router, DOM or progress of another scenario.

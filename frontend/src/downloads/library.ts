@@ -477,7 +477,7 @@ class DownloadLibrary {
     const installed = new Set(this.installed);
     installed.delete(file.sha256);
     this.publish({installed});
-    return yield* Effect.fail(new LocalAssetError({reason:'missing', message:'本机缺少该资源，请从下载中心补齐'}));
+    return yield* Effect.fail(new LocalAssetError({reason:'missing', message:'本机缺少该资源，请在设置的资源中心补齐'}));
   });
 }
 

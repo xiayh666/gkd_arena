@@ -1,12 +1,11 @@
 import {useQuery} from '../ui/useQuery';
 import {assets, libraryPath, packs, type Pack} from './library';
-import { Suspense, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardActionArea,
+  ButtonBase,
   Chip,
   Dialog,
   DialogActions,
@@ -33,14 +32,14 @@ import {
   Download,
   File,
   FlaskConical,
-  FolderOpen,
+  ChevronRight,
   Map,
   PackageOpen,
-  RefreshCw,
   Search,
   X,
 } from 'lucide-react';
 import { formatSize } from '../downloads/library';
+import {ResourceContent, ResourceFilters, ResourceList} from '../downloads/DownloadCenter';
 import {useDownloads} from '../downloads/DownloadGate';
 import {useScoped} from '../ui/useScoped';
 import { useCovers } from '../downloads/useCovers';
@@ -64,47 +63,13 @@ function Cover({ pack }: { pack: Pack }) {
     ({ map: Map, boxes: Boxes, flask: FlaskConical } as Record<string, typeof Cube>)[pack.icon] ??
     PackageOpen;
   return (
-    <Box
-      sx={{
-        display: 'grid',
-        placeItems: 'center',
-        height: 144,
-        position: 'relative',
-        bgcolor: '#f5f1fa',
-        color: 'primary.main',
-        overflow: 'hidden',
-        backgroundImage: 'radial-gradient(#bdb0d152 0.8px, transparent 0.8px)',
-        backgroundSize: '14px 14px',
-      }}
-    >
-      {image ? (
-        <Box
-          component="img"
-          alt=""
-          src={image}
-          sx={{
-            width: '100%',
-            height: 144,
-            objectFit: 'contain',
-            mixBlendMode: 'multiply',
-            p: pack.id === 'devices' ? 2 : 0,
-          }}
-        />
-      ) : (
-        <Box
-          sx={{
-            display: 'grid',
-            placeItems: 'center',
-            width: 80,
-            height: 80,
-            borderRadius: '24px',
-            backgroundColor: '#e8dff7',
-            border: '1px solid #d6c8ef',
-          }}
-        >
-          <Icon size={42} strokeWidth={1.45} />
-        </Box>
-      )}
+    <Box component="span" sx={{display:'grid', placeItems:'center', flexShrink:0,
+      width:62, height:52, color:'text.secondary', bgcolor:'#f7f8fa', borderRadius:'8px',
+      '@container (max-width: 420px)':{width:36, height:36}}}>
+      {image
+        ? <Box component="img" alt="" src={image}
+            sx={{width:'100%', height:'100%', minWidth:0, minHeight:0, objectFit:'contain', mixBlendMode:'multiply'}}/>
+        : <Icon size={23} strokeWidth={1.6}/>}
     </Box>
   );
 }
@@ -190,6 +155,8 @@ function PackDetails({ pack, close, download }: { pack: Pack; close: () => void;
             maxWidth: 'calc(100vw - 24px)',
             maxHeight: 'calc(100dvh - 24px)',
             borderRadius: '12px',
+            bgcolor: '#fff',
+            overflowWrap: 'anywhere',
             '& .MuiButton-root,& .MuiOutlinedInput-root': { borderRadius: '8px' },
           },
         },
@@ -281,8 +248,8 @@ function PackDetails({ pack, close, download }: { pack: Pack; close: () => void;
                           width: 38,
                           height: 38,
                           borderRadius: '8px',
-                          bgcolor: '#f4eefb',
-                          color: 'primary.main',
+                          bgcolor: '#f7f8fa',
+                          color: 'text.secondary',
                         }}
                       >
                         <File size={19} />
@@ -337,12 +304,12 @@ function PackDetails({ pack, close, download }: { pack: Pack; close: () => void;
           </DialogContent>
         </>
       )}
-      <DialogActions sx={{ px: { xs: 1.5, sm: 3 }, py: 1.5, flexWrap: 'wrap', gap: 1 }}>
+      <DialogActions disableSpacing sx={{ px: { xs: 1.5, sm: 3 }, py: 1.5, flexWrap: 'wrap', gap: 1 }}>
         {model ? (
           <Button onClick={closePreview}>返回文件列表</Button>
         ) : (
           <>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box sx={{ flex: '1 1 216px', minWidth: 0 }}>
               {data && data.total > 20 ? (
                 <Pagination
                   count={Math.ceil(data.total / 20)}
@@ -376,7 +343,7 @@ function PackDetails({ pack, close, download }: { pack: Pack; close: () => void;
   );
 }
 
-export function ResourceLibrary({ switcher }: { switcher: ReactNode }) {
+export function ResourceLibrary() {
   const { user } = useAccount()!;
   const download = canDownload(user);
   const save = useSaveResource();
@@ -396,176 +363,70 @@ export function ResourceLibrary({ switcher }: { switcher: ReactNode }) {
     else reload();
   }
   const error = failure?.message;
-  const [categories, setCategories] = useState<string[]>([]);
+  const [categories, setCategories] = useState<string[]>();
+  const opening = !categories && !data && !error && !query && !category && !revision;
   useEffect(() => {
     if (data && !loading && !category && !query) setCategories(data.facets.categories ?? []);
   }, [data, loading, category, query]);
   return (
-    <Box sx={{ display: 'flex', height: '100dvh', bgcolor: 'background.default' }}>
-      <Box
-        component="main"
-        sx={{ flex: 1, minWidth: 0, overflowY: 'auto', '& .MuiButton-root': { borderRadius: '8px' } }}
-      >
-        <Stack
-          direction="row"
-          sx={{
-            alignItems: 'center',
-            gap: 1.25,
-            minHeight: 64,
-            borderBottom: 1,
-            borderColor: 'divider',
-            px: { xs: 2, md: 3 },
-            flexWrap: 'wrap',
-          }}
-        >
-          <PackageOpen size={21} />
-          <Typography component="h1" variant="h6" sx={{ flex: 1 }}>
-            下载中心
-          </Typography>
-          {!download && <Chip size="small" label="仅浏览" sx={{ borderRadius: '6px' }} />}
-          <Tooltip title="刷新资源库">
-            <IconButton aria-label="刷新资源库" onClick={refresh}>
-              <RefreshCw size={19} />
-            </IconButton>
-          </Tooltip>
-        </Stack>
-        <Stack spacing={2.5} sx={{ maxWidth: 1180, mx: 'auto', p: { xs: 2, md: 4 } }}>
-          {switcher}
-          {error && (
-            <Alert severity="error" action={<Button onClick={refresh}>重试</Button>}>
-              {error}
-            </Alert>
-          )}
-          <Stack direction={{ xs: 'column', lg: 'row' }} sx={{ alignItems: { lg: 'center' }, gap: 1.75 }}>
-            <SearchBox
-              label="搜索资源包、型号或标签"
-              query={query}
-              onChange={(q) => {
-                setQuery(q);
-                setCursor({page:1, revision:''});
-              }}
-            />
-            <Stack direction="row" sx={{ gap: 0.75, flexWrap: 'wrap' }}>
-              {['', ...categories].map((value) => (
-                <Chip
-                  key={value}
-                  label={value || '全部'}
-                  aria-pressed={category === value}
-                  variant={category === value ? 'filled' : 'outlined'}
-                  onClick={() => {
-                    setCategory(value);
-                    setCursor({page:1, revision:''});
-                  }}
-                  sx={{
-                    borderRadius: '8px',
-                    height: 34,
-                    ...(category === value ? { bgcolor: 'primary.light', color: 'primary.dark' } : {}),
-                  }}
-                />
-              ))}
-            </Stack>
+    <ResourceContent refreshLabel="刷新资源库" refresh={refresh}
+      status={!download && <Chip size="small" label="仅浏览" variant="outlined"/>}>
+      {error && <Alert severity="error" action={<Button onClick={refresh}>重试</Button>}>{error}</Alert>}
+      <ResourceFilters label="搜索资源包、型号或标签" query={query} setQuery={value => {
+        setQuery(value);
+        setCursor({page:1, revision:''});
+      }} filters={['', ...(categories ?? [])]} filter={category} setFilter={value => {
+        setCategory(value);
+        setCursor({page:1, revision:''});
+      }}/>
+      {loading && opening && (
+        <Box sx={{'& .arena-opening.embedded':{minHeight:162, gap:2}, '& .arena-meter':{width:'min(312px, 100%)'}}}>
+          <LaunchProgress embedded label="正在读取资源目录" action={<Button variant="outlined" onClick={refresh}>重试</Button>}/>
+        </Box>
+      )}
+      {loading && !opening && <LinearProgress aria-label="正在更新资源目录"/>}
+      {!!data?.items.length && <ResourceList>
+        {data.items.map(pack => (
+          <Stack key={pack.id} component="article" direction="row"
+            sx={{alignItems:'center', pl:2, pr:1, py:1, gap:.5,
+              '@container (max-width: 420px)':{pl:1.25, pr:.5}}}>
+            <ButtonBase onClick={() => setSelected(pack)} aria-label={'查看文件 ' + pack.name + ' ' + pack.version}
+              sx={{flex:1, minWidth:0, textAlign:'left', gap:1.5, py:.5, borderRadius:'8px',
+                '&:hover':{bgcolor:'action.hover'},
+                '&.Mui-focusVisible':{outline:'2px solid', outlineColor:'primary.main'},
+                '@container (max-width: 420px)':{gap:1, '& > .lucide-chevron-right':{display:'none'}}}}>
+              <Cover pack={pack}/>
+              <Box component="span" sx={{flex:1, minWidth:0, overflowWrap:'anywhere'}}>
+                <Typography component="span" sx={{display:'block', fontWeight:500, fontSize:15}}>
+                  {pack.name} <Typography component="span" variant="body2" color="text.secondary">v{pack.version}</Typography>
+                </Typography>
+                {pack.description && <Typography component="span" variant="body2" color="text.secondary"
+                  sx={{display:'block', mt:.25}}>{pack.description}</Typography>}
+                <Typography component="span" variant="caption" color="text.secondary">
+                  {pack.file_count} 个文件 · {formatSize(pack.size)}
+                </Typography>
+              </Box>
+              <ChevronRight size={18} aria-hidden/>
+            </ButtonBase>
+            {download && (
+              <Tooltip title="下载整包 ZIP">
+                <IconButton color="primary" aria-label={'下载整包 ' + pack.name + ' ' + pack.version}
+                  onClick={() => save(archive(pack))}>
+                  <Download size={19}/>
+                </IconButton>
+              </Tooltip>
+            )}
           </Stack>
-          {loading && !data && !error && <LaunchProgress embedded label="正在读取资源目录" action={<Button variant="outlined" onClick={refresh}>重试</Button>} />}
-          {loading && !!data && <LinearProgress aria-label="正在更新资源目录" />}
-          <Box
-            sx={{
-              display: 'grid',
-              gap: 2,
-              gridTemplateColumns: 'repeat(auto-fill,minmax(min(100%,294px),1fr))',
-            }}
-          >
-            {data?.items.map((pack) => (
-              <Card
-                variant="outlined"
-                key={pack.id}
-                sx={{
-                  borderRadius: '12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  bgcolor: 'white',
-                  transition: 'border-color .18s,box-shadow .18s',
-                  '&:hover': { borderColor: '#c4b2df', boxShadow: '0 4px 16px #4731640a' },
-                }}
-              >
-                <CardActionArea
-                  onClick={() => setSelected(pack)}
-                  aria-label={pack.name + ' v' + pack.version + ' 文件列表'}
-                  sx={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'stretch',
-                    justifyContent: 'flex-start',
-                    flex: 1,
-                  }}
-                >
-                  <Cover pack={pack} />
-                  <Box sx={{ p: 2, pb: 1.5 }}>
-                    <Stack direction="row" sx={{ alignItems: 'baseline', gap: 1, flexWrap: 'wrap' }}>
-                      <Typography
-                        component="h2"
-                        variant="subtitle1"
-                        sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}
-                      >
-                        {pack.name}
-                      </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        v{pack.version}
-                      </Typography>
-                    </Stack>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, lineHeight: 1.6 }}>
-                      {pack.description}
-                    </Typography>
-                  </Box>
-                </CardActionArea>
-                <Stack
-                  direction="row"
-                  sx={{
-                    pl: 2,
-                    pr: 1,
-                    py: 1,
-                    gap: 0.75,
-                    alignItems: 'center',
-                    borderTop: 1,
-                    borderColor: 'divider',
-                  }}
-                >
-                  <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
-                    {pack.file_count} 个文件 · {formatSize(pack.size)}
-                  </Typography>
-                  <Tooltip title="查看文件">
-                    <IconButton
-                      aria-label={'查看文件 ' + pack.name + ' ' + pack.version}
-                      onClick={() => setSelected(pack)}
-                    >
-                      <FolderOpen size={19} />
-                    </IconButton>
-                  </Tooltip>
-                  {download && (
-                    <Tooltip title="下载整包 ZIP">
-                      <IconButton
-                        color="primary"
-                        aria-label={'下载整包 ' + pack.name + ' ' + pack.version}
-                        onClick={() => save(archive(pack))}
-                      >
-                        <Download size={19} />
-                      </IconButton>
-                    </Tooltip>
-                  )}
-                </Stack>
-              </Card>
-            ))}
-          </Box>
-          {!loading && !error && !data?.total && (
-            <Typography color="text.secondary" sx={{ py: 5, textAlign: 'center' }}>
-              没有符合条件的资源包
-            </Typography>
-          )}
-          {data && data.total > 24 && (
-            <Pagination count={Math.ceil(data.total / 24)} page={page} onChange={(_, p) => setCursor({page:p, revision:data.revision})} />
-          )}
-        </Stack>
-      </Box>
-      {selected && <PackDetails pack={selected} close={() => setSelected(undefined)} download={download} />}
-    </Box>
+        ))}
+      </ResourceList>}
+      {!loading && !error && !data?.total && (
+        <Typography color="text.secondary" sx={{py:5, textAlign:'center'}}>没有符合条件的资源包</Typography>
+      )}
+      {data && data.total > 24 && (
+        <Pagination count={Math.ceil(data.total / 24)} page={page} size="small" siblingCount={0}
+          onChange={(_, page) => setCursor({page, revision:data.revision})}/>
+      )}
+      {selected && <PackDetails pack={selected} close={() => setSelected(undefined)} download={download}/>}
+    </ResourceContent>
   );
 }

@@ -8,19 +8,26 @@ import type {Snapshot} from './workbench';
 
 export const sections = ['projects', 'robots', 'devices'] as const;
 export type Section = typeof sections[number];
-export type Page = Section | 'resources' | 'users' | 'settings';
+export type Page = Section | 'users' | 'settings';
+export const settingsPaths = {
+  storage:'/settings',
+  console:'/settings/console',
+  resources:'/settings/resources',
+} as const;
+export type SettingsSection = keyof typeof settingsPaths;
 
 // UI access is derived from the same policy for menus, links and redirects.
 // Server-side authorization remains authoritative for each request.
 export function routesFor(user?: Pick<Member, 'access' | 'owner' | 'disabled'>) {
   const admitted = !user || (!user.disabled && user.access !== 'pending');
   const workspace = admitted && (!user || user.access === 'workspace');
+  const storage = workspace || (admitted && user?.access === 'download');
   const users = admitted && !!user?.owner;
   const pages: Page[] = workspace ? [...sections] : [];
   if (users) pages.push('users');
-  if (workspace || (admitted && user?.access === 'download')) pages.push('settings');
-  if (admitted) pages.push('resources');
-  return {workspace, users, pages, home:workspace ? '/projects' : admitted ? '/resources' : '/login'};
+  if (admitted) pages.push('settings');
+  const home = workspace ? '/projects' : admitted ? settingsPaths.resources : '/login';
+  return {admitted, workspace, storage, users, pages, home};
 }
 
 export function missingSelection(directory: Snapshot['directory'], page: Section, selected: string | null) {

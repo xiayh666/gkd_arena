@@ -50,7 +50,7 @@ export function FileRow({file, action}: {file: Asset; action?: ReactNode}) {
   const library = useServices().read(DownloadService);
   const {installed, job, state, running} = itemStatus(file, library);
   const Icon = installed ? Check : job?.error ? TriangleAlert : running ? LoaderCircle : Cube;
-  return <Stack direction="row" spacing={1.5} sx={{alignItems:'center', py:1.25}}>
+  return <Stack direction="row" spacing={1.5} sx={{alignItems:'center', py:1.25, overflowWrap:'anywhere'}}>
     <Box sx={{display:'grid', color:installed?'success.main':job?.error?'error.main':'text.secondary'}}>
       <Icon size={19}/>
     </Box>
@@ -106,12 +106,12 @@ function RequiredFiles({subject, onDefer, items, missing}: {
       <HardDriveDownload size={28}/>
       <Typography variant="body2">{subject}需要 {missing.length} 项本机资源</Typography>
       <Button variant="outlined" size="small" sx={{borderRadius:'8px'}}
-        onClick={()=>setExpanded(true)}>{busy?'查看下载进度':'打开下载中心'}</Button>
+        onClick={()=>setExpanded(true)}>{busy?'查看下载进度':'打开资源中心'}</Button>
     </Stack>
     <Dialog open={!!onDefer||expanded} onClose={close} maxWidth="xs" fullWidth
-      aria-labelledby="required-download-title" slotProps={{paper:{sx:{borderRadius:'12px'}}}}>
+      aria-labelledby="required-download-title" slotProps={{paper:{sx:{borderRadius:'12px', bgcolor:'#fff', overflowWrap:'anywhere'}}}}>
       <DialogTitle id="required-download-title" sx={{display:'flex',alignItems:'center',gap:1.25}}>
-        <HardDriveDownload size={22}/>下载中心
+        <HardDriveDownload size={22}/>资源中心
       </DialogTitle>
       <DialogContent dividers sx={{py:2}}>
         <Typography sx={{fontWeight:500}}>{subject}需要的资源</Typography>
@@ -121,7 +121,7 @@ function RequiredFiles({subject, onDefer, items, missing}: {
         {library.error && <Alert severity="error">{library.error}</Alert>}
         {items.map(item=><FileRow key={item.sha256} file={item}/>)}
       </DialogContent>
-      <DialogActions sx={{px:3,py:2,'& button':{borderRadius:'8px'}}}>
+      <DialogActions disableSpacing sx={{px:{xs:1.5, sm:3}, py:2, flexWrap:'wrap', gap:1, '& button':{borderRadius:'8px'}}}>
         <Button onClick={close}>{busy?'转入后台':'暂不下载'}</Button>
         {busy ? <Button onClick={()=>library.cancel(missing)} color="error"
           startIcon={<CircularProgress color="inherit" size={15}/>}>取消下载</Button> :

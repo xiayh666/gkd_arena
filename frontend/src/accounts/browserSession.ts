@@ -68,12 +68,13 @@ export function browserSite(initial?: Session) {
     const index = yield* BrowserIndex;
     const posters = yield* PosterService;
     const warm: SessionHost['warm'] = ({user, peer:config}, preconnect) => Effect.gen(function*() {
-      if (!user || user.access === 'pending' || !config) return;
+      if (!user || user.disabled || user.access === 'pending' || !config) return;
       link.configure(user.id, config);
       if (hosted) yield* posters.prepare(user.id, config);
       const queue = [];
       if (config.index) queue.push(Effect.ignore(index.read(user.id, config.index)));
-      if (preconnect && user.access === 'workspace' && !['/users', '/resources', '/settings'].includes(location.pathname))
+      const section = location.pathname.split('/')[1]?.toLowerCase();
+      if (preconnect && user.access === 'workspace' && !['users', 'resources', 'settings'].includes(section))
         queue.push(Effect.ignore(link.connect));
       // Both hints are optional. Admission joins the same manifest fiber.
       yield* Effect.all(queue, {concurrency:'unbounded', discard:true});
