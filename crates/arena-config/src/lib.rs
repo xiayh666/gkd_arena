@@ -5,6 +5,7 @@ pub use interfaces::{
     CanInterface, Connection, InterfaceConfiguration, NetworkEndpoint, SerialInterface,
 };
 mod scene_object;
+pub mod transform;
 use anyhow::{Context, Result, bail, ensure};
 use arena_core::{
     API_VERSION, CONFIG_VERSION, RobotStatus, RuntimeStatus, ScenePhase, SceneStatus,
@@ -127,6 +128,15 @@ pub struct RobotInstance {
     pub translation_m: [f64; 3],
     #[serde(default)]
     pub yaw_rad: f64,
+    #[serde(default, skip_serializing_if = "transform::is_zero")]
+    pub roll_rad: f64,
+    #[serde(default, skip_serializing_if = "transform::is_zero")]
+    pub pitch_rad: f64,
+    #[serde(
+        default = "transform::unit_scale",
+        skip_serializing_if = "transform::is_unit_scale"
+    )]
+    pub scale: [f64; 3],
 }
 
 /// Channel layout understood by the operator panel. Independent of model identity.
@@ -847,6 +857,7 @@ fn load_resolved(
             "robot {}: non-finite position",
             instance.id
         );
+        transform::validate(instance.roll_rad, instance.pitch_rad, instance.scale, None)?;
         let definition_path = if platform.project.is_some() || platform.catalog.is_some() {
             ensure!(
                 instance.definition.as_os_str().is_empty(),

@@ -1,7 +1,7 @@
 //! Relational authoring aggregates. JSON values are transport DTOs, decomposed into typed rows.
 use crate::{Postgres, StorageError, write_lock};
 use anyhow::{Context, Result, ensure};
-use postgres::Transaction;
+use postgres::{Row, Transaction};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -144,14 +144,14 @@ impl Postgres {
     if e.get::<_,&str>("kind")=="robot" {
      let r=t.query_one("SELECT * FROM arena_catalog.scene_robot WHERE scene_revision_id=$1 AND entity_key=$2",&[&id,&key]).map_err(StorageError::from)?;
      let selection:Value=if r.get::<_,&str>("program_selection")=="inherit" {Value::Null}else{json!(t.query("SELECT program_key FROM arena_catalog.scene_robot_program WHERE scene_revision_id=$1 AND entity_key=$2 ORDER BY position",&[&id,&key]).map_err(StorageError::from)?.iter().map(|r|r.get::<_,String>(0)).collect::<Vec<_>>())};
-     robots.push(json!({"id":key,"template":r.get::<_,String>("template_key"),"model_revision":r.get::<_,Option<String>>("model_revision"),"translation_m":pose,"yaw_rad":yaw,"programs":selection}));
+     robots.push(with_transform(&e, json!({"id":key,"template":r.get::<_,String>("template_key"),"model_revision":r.get::<_,Option<String>>("model_revision"),"translation_m":pose,"yaw_rad":yaw,"programs":selection})));
     }else{
      let o=t.query_one("SELECT * FROM arena_catalog.scene_object WHERE scene_revision_id=$1 AND entity_key=$2",&[&id,&key]).map_err(StorageError::from)?;
      let geometry=match o.get::<_,&str>("geometry") {
       "box"=>json!({"kind":"box","size_m":[o.get::<_,f64>("size_x_m"),o.get::<_,f64>("size_y_m"),o.get::<_,f64>("size_z_m")]}),
       "sphere"=>json!({"kind":"sphere","radius_m":o.get::<_,f64>("radius_m")}),
       _=>json!({"kind":"cylinder","radius_m":o.get::<_,f64>("radius_m"),"height_m":o.get::<_,f64>("height_m")})};
-     objects.push(json!({"id":key,"geometry":geometry,"translation_m":pose,"yaw_rad":yaw,"color":o.get::<_,String>("color"),"mass_kg":o.get::<_,Option<f64>>("mass_kg")}));
+     objects.push(with_transform(&e, json!({"id":key,"geometry":geometry,"translation_m":pose,"yaw_rad":yaw,"color":o.get::<_,String>("color"),"mass_kg":o.get::<_,Option<f64>>("mass_kg")})));
     }
    }
    let doc=json!({"id":r.get::<_,String>("display_name"),"world":world,"robots":robots,"objects":objects,"ground_friction":r.get::<_,Option<f64>>("ground_friction"),"ground_rolling_resistance":r.get::<_,Option<f64>>("ground_rolling_resistance")});t.commit().map_err(StorageError::from)?;Ok(Some((revision,doc)))
@@ -164,6 +164,15 @@ impl Postgres {
    let scene:i64=t.query_one("INSERT INTO arena_catalog.scene(project_id,scene_key) VALUES($1,$2) ON CONFLICT(project_id,scene_key) DO UPDATE SET scene_key=excluded.scene_key RETURNING id",&[&project,&input.key]).map_err(StorageError::from)?.get(0);
    let current=t.query_one("SELECT r.revision FROM arena_catalog.scene s LEFT JOIN arena_catalog.scene_revision r ON r.id=s.head_revision_id WHERE s.id=$1 FOR UPDATE OF s",&[&scene]).map_err(StorageError::from)?.get::<_,Option<String>>(0);
    ensure!(current==expected,StorageError::Conflict);
+   // Check after the migration/write lock, even for a reused revision.
+   let transforms=t.query_one("SELECT EXISTS(SELECT 1 FROM public.arena_schema_migration WHERE version=10)",&[]).map_err(StorageError::from)?.get::<_,bool>(0);
+   if !transforms {
+       for entity in array(&input.document,"robots").iter().chain(array(&input.document,"objects")) {
+           let (roll,pitch,scale)=transform_values(entity)?;
+           ensure!(roll.is_none() && pitch.is_none() && scale.is_none(),
+                   "scene transforms require database migration 0010");
+       }
+   }
    if let Some(r)=t.query_opt("SELECT id FROM arena_catalog.scene_revision WHERE scene_id=$1 AND revision=$2",&[&scene,&input.revision]).map_err(StorageError::from)? {
     let id:i64=r.get(0);t.execute("UPDATE arena_catalog.scene SET head_revision_id=$2 WHERE id=$1",&[&scene,&id]).map_err(StorageError::from)?;
    }else{
@@ -173,8 +182,10 @@ impl Postgres {
     let friction=d["ground_friction"].as_f64();let rolling=d["ground_rolling_resistance"].as_f64();
     let id:i64=t.query_one("INSERT INTO arena_catalog.scene_revision(scene_id,revision,display_name,world_asset_id,world_key,world_mesh_url,ground_friction,ground_rolling_resistance) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id",&[&scene,&input.revision,&text(d,"id")?,&world,&wk,&wm,&friction,&rolling]).map_err(StorageError::from)?.get(0);
     for (position,e) in array(d,"robots").iter().chain(array(d,"objects")).enumerate() {
-     let key=text(e,"id")?;let robot=e.get("template").is_some();let kind=if robot{"robot"}else{"object"};let pos=position as i32;
-     t.execute("INSERT INTO arena_catalog.scene_entity(scene_revision_id,entity_key,kind,x_m,y_m,z_m,yaw_rad,position) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",&[&id,&key,&kind,&number(&e["translation_m"][0])?,&number(&e["translation_m"][1])?,&number(&e["translation_m"][2])?,&number(&e["yaw_rad"])?,&pos]).map_err(StorageError::from)?;
+     let key=text(e,"id")?;
+     let robot=e.get("template").is_some();
+     let kind=if robot {"robot"} else {"object"};
+     insert_entity(&mut t, id, key, kind, position as i32, e, transforms)?;
      if robot {
       let (_,version,proto,revision)=input.robots.iter().find(|r|r.0==key).context("missing scene PROTO reference")?;
       let pinned:i64=t.query_one("SELECT r.id FROM arena_catalog.proto p JOIN arena_catalog.proto_revision r ON r.proto_id=p.id WHERE p.robot_version_id=$1 AND p.proto_key=$2 AND r.revision=$3 AND r.state='published' ORDER BY (p.head_revision_id=r.id) DESC,r.id DESC LIMIT 1",&[version,proto,revision]).map_err(StorageError::from)?.get(0);
@@ -195,6 +206,97 @@ impl Postgres {
   })
     }
 }
+fn with_transform(row: &Row, mut entity: Value) -> Value {
+    // SELECT * reflects the columns actually installed for this read,
+    // including a migration completed while the connection was alive.
+    if !row.columns().iter().any(|c| c.name() == "roll_rad") {
+        return entity;
+    }
+    for key in ["roll_rad", "pitch_rad"] {
+        if let Some(angle) = row.get::<_, Option<f64>>(key).filter(|a| *a != 0.) {
+            entity[key] = json!(angle);
+        }
+    }
+    if let Some(x) = row.get::<_, Option<f64>>("scale_x") {
+        let scale = [x, row.get("scale_y"), row.get("scale_z")];
+        if scale != [1.; 3] {
+            entity["scale"] = json!(scale);
+        }
+    }
+    entity
+}
+
+fn transform_values(entity: &Value) -> Result<(Option<f64>, Option<f64>, Option<[f64; 3]>)> {
+    let angle = |key: &str| -> Result<Option<f64>> {
+        Ok(entity
+            .get(key)
+            .map(number)
+            .transpose()?
+            .filter(|a| *a != 0.))
+    };
+    let scale = entity
+        .get("scale")
+        .map(|v| serde_json::from_value::<[f64; 3]>(v.clone()))
+        .transpose()?
+        .filter(|s| *s != [1.; 3]);
+    Ok((angle("roll_rad")?, angle("pitch_rad")?, scale))
+}
+
+fn insert_entity(
+    tx: &mut Transaction<'_>,
+    scene: i64,
+    key: &str,
+    kind: &str,
+    position: i32,
+    entity: &Value,
+    transforms: bool,
+) -> Result<()> {
+    let translation = &entity["translation_m"];
+    if !transforms {
+        tx.execute(
+            "INSERT INTO arena_catalog.scene_entity
+                (scene_revision_id,entity_key,kind,x_m,y_m,z_m,yaw_rad,position)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+            &[
+                &scene,
+                &key,
+                &kind,
+                &number(&translation[0])?,
+                &number(&translation[1])?,
+                &number(&translation[2])?,
+                &number(&entity["yaw_rad"])?,
+                &position,
+            ],
+        )
+        .map_err(StorageError::from)?;
+        return Ok(());
+    }
+    let (roll, pitch, scale) = transform_values(entity)?;
+    tx.execute(
+        "INSERT INTO arena_catalog.scene_entity
+            (scene_revision_id,entity_key,kind,x_m,y_m,z_m,yaw_rad,position,
+             roll_rad,pitch_rad,scale_x,scale_y,scale_z)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)",
+        &[
+            &scene,
+            &key,
+            &kind,
+            &number(&translation[0])?,
+            &number(&translation[1])?,
+            &number(&translation[2])?,
+            &number(&entity["yaw_rad"])?,
+            &position,
+            &roll,
+            &pitch,
+            &scale.map(|s| s[0]),
+            &scale.map(|s| s[1]),
+            &scale.map(|s| s[2]),
+        ],
+    )
+    .map_err(StorageError::from)?;
+    Ok(())
+}
+
 pub(crate) fn text<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     v[key]
         .as_str()

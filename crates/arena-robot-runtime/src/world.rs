@@ -1,7 +1,7 @@
 //! One owned Webots world per scene. This is explicitly Webots-specific orchestration.
 use crate::{SharedStatus, secure_directory};
 use anyhow::{Context, Result, ensure};
-use arena_config::{LoadedPlatform, WebotsSettings};
+use arena_config::{LoadedPlatform, WebotsSettings, transform};
 use arena_core::{RobotPhase, ScenePhase};
 use arena_devices::link::ControllerConfig;
 use std::{
@@ -34,6 +34,19 @@ pub struct World {
 }
 impl World {
     pub fn prepare(config: &LoadedPlatform, directory: &Path) -> Result<Self> {
+        // The native world writer and its pose readback support yaw only.
+        // Reject at launch, never while saving or loading a browser scene.
+        ensure!(
+            config.robots.iter().all(|r| {
+                let p = &r.instance;
+                transform::is_identity(p.roll_rad, p.pitch_rad, p.scale)
+            }) && config
+                .scene
+                .objects
+                .iter()
+                .all(|p| { transform::is_identity(p.roll_rad, p.pitch_rad, p.scale) }),
+            "Webots 不支持此场景的横滚、俯仰或缩放，请使用浏览器仿真。"
+        );
         let settings = config
             .platform
             .webots

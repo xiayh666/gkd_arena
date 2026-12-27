@@ -1,6 +1,6 @@
 //! Saved scene drafts are portable public data, separate from live runtime ownership.
 use anyhow::{Context, Result, ensure};
-use arena_config::{LoadedPlatform, Project, RobotInstance, Scene};
+use arena_config::{LoadedPlatform, Project, RobotInstance, Scene, transform};
 use serde::{Deserialize, Serialize};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::{
@@ -19,6 +19,15 @@ pub struct Instance {
     pub model_revision: Option<String>,
     pub translation_m: [f64; 3],
     pub yaw_rad: f64,
+    #[serde(default, skip_serializing_if = "transform::is_zero")]
+    pub roll_rad: f64,
+    #[serde(default, skip_serializing_if = "transform::is_zero")]
+    pub pitch_rad: f64,
+    #[serde(
+        default = "transform::unit_scale",
+        skip_serializing_if = "transform::is_unit_scale"
+    )]
+    pub scale: [f64; 3],
     pub programs: Option<Vec<String>>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -393,6 +402,9 @@ impl ProjectStore {
                         template,
                         translation_m: r.translation_m,
                         yaw_rad: r.yaw_rad,
+                        roll_rad: r.roll_rad,
+                        pitch_rad: r.pitch_rad,
+                        scale: r.scale,
                         programs: r.programs.clone(),
                     }
                 })
@@ -817,6 +829,9 @@ impl ProjectStore {
                 instance.id = edit.id.clone();
                 instance.translation_m = edit.translation_m;
                 instance.yaw_rad = edit.yaw_rad;
+                instance.roll_rad = edit.roll_rad;
+                instance.pitch_rad = edit.pitch_rad;
+                instance.scale = edit.scale;
                 // Source validation precedes immutable PROTO application; defer its private program IDs.
                 instance.programs = if metadata.variant_id != "default" {
                     let key = arena_config::definition_key(
@@ -981,6 +996,18 @@ impl ProjectStore {
 #[cfg(test)]
 mod world_tests {
     use super::*;
+    #[test]
+    fn identity_transform_preserves_scene_bytes() {
+        let original = concat!(
+            r##"{"objects":[{"id":"box","geometry":{"kind":"box","size_m":[1.0,2.0,3.0]},"##,
+            r##""translation_m":[0.0,0.0,0.0],"yaw_rad":0.0,"color":"#ffffff","mass_kg":null}],"##,
+            r#""id":"scene","world":null,"robots":[{"id":"a","template":"rig","model_revision":null,"#,
+            r#""translation_m":[0.0,0.0,0.0],"yaw_rad":0.0,"programs":null}]}"#,
+        );
+        let document: Document = serde_json::from_str(original).unwrap();
+        assert_eq!(serde_json::to_string(&document).unwrap(), original);
+    }
+
     #[test]
     fn preview_tracks_world_and_collision_mesh_bytes() {
         let root = std::env::temp_dir().join(format!(

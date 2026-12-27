@@ -480,6 +480,18 @@ impl ProjectStore {
         Ok(v)
     }
     pub(super) fn scene_input(&self, key: &str, document: &Document) -> Result<SceneInput> {
+        // Bootstrap imports also enter here, without a preceding editor validation.
+        for robot in &document.robots {
+            transform::validate(robot.roll_rad, robot.pitch_rad, robot.scale, None)?;
+        }
+        for object in &document.objects {
+            transform::validate(
+                object.roll_rad,
+                object.pitch_rad,
+                object.scale,
+                Some(&object.geometry),
+            )?;
+        }
         let expanded = self.expanded_templates()?;
         let mut robots = Vec::new();
         for robot in &document.robots {
