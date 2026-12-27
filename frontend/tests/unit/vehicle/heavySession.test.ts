@@ -66,7 +66,7 @@ function fixture() {
   function reply(snapshot:HeavySnapshot, request = requests.at(-1)!) {
     const {id, request:{action}} = request;
     receive({type:'bench', id, state:'ok', snapshot,
-      ...(action === 'release' ? {} : {ticket:ticket(id)}), ...(action === 'claim' ? {lease} : {})});
+      ...(action === 'release' ? {} : {ticket:ticket(id)}), ...(action === 'claim' ? {lease, confirmation:'b2c3d4'} : {})});
   }
   const last = () => requests.at(-1)!;
   const actions = () => requests.map(m => m.request.action);
@@ -92,6 +92,7 @@ function fixture() {
     await admission();
     reply(reserved);
     await phase('leased','reserved');
+    expect((await current()).confirmation).toBe('b2c3d4');
   };
   const activate = async () => {
     await reserve();
@@ -99,6 +100,7 @@ function fixture() {
     expect(last().request).toMatchObject({action:'send', sequence:1, values:[0,0,0,0,0,2,2,0,0,0,0,0,0]});
     reply(active);
     await phase('leased','active');
+    expect((await current()).confirmation).toBeUndefined();
   };
   const send = (run = runId, target = [1,-2,3,-4]) => Effect.runPromise(session.send(run, target.map(n => n * jointStep)));
   const release = () => Effect.runPromise(session.release);
@@ -152,6 +154,7 @@ test('one deliberate preview sends once, a pending pulse drops clicks, and relea
     expect(JSON.stringify(await f.current())).not.toContain(lease);
     expect(JSON.stringify(await f.current())).not.toContain(ticket(4));
     expect(await f.send(nextRun)).toBe(false);
+    expect(await f.send(runId, [0,0,0,0])).toBe(false);
     expect(await f.send(runId, [11,0,0,0])).toBe(false);
     expect(f.requests).toHaveLength(4);
     expect(await f.send()).toBe(true);

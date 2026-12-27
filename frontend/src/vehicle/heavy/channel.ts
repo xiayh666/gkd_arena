@@ -10,6 +10,7 @@ export interface Receipt {
   readonly sentAt: number;
   readonly snapshot: HeavySnapshot;
   readonly lease?: string;
+  readonly confirmation?: string;
 }
 const refusal = {
   unavailable:'车载 NUC 没有可用的左臂台架。',
@@ -69,7 +70,7 @@ export function benchChannel(link: AgentLink, clock: BenchClock, lost: (reason: 
         if (reply.ticket && now < sentAt + ticketLifetime)
           ticket = {value:reply.ticket, deadline:sentAt + ticketLifetime};
         finish();
-        resolve({snapshot:reply.snapshot, sentAt, lease:reply.lease});
+        resolve({snapshot:reply.snapshot, sentAt, lease:reply.lease, confirmation:reply.confirmation});
       }
       const slot = pending = {receive:accept, reject:fail};
       try {

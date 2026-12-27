@@ -28,11 +28,12 @@ def exercise(outcome):
         encoded = json.dumps(reply, allow_nan=False, separators=(",", ":")).encode()
         sys.stdout.buffer.write(encoded + b"\n")
         sys.stdout.buffer.flush()
+        return reply
 
     try:
         exchange()       # Inspect, then wait longer than the first ticket lifetime.
         exchange(1000)   # Refresh before the explicit reservation.
-        exchange()       # Claim alone must not allow local confirmation.
+        claim = exchange()  # Claim alone must not allow local confirmation.
         assert terminal.reservation() is None
         exchange()       # First neutral frame.
         run = terminal.reservation()
@@ -43,7 +44,7 @@ def exercise(outcome):
             return
 
         # Simulate the separate local console entirely in this test process.
-        assert terminal.approve(run, run[-6:])
+        assert terminal.approve(run, claim["confirmation"])
         exchange()       # Neutral while starting.
         sample = (0.02, -0.03, 0.01, 0.0)
         assert terminal.observe(elapsed_ms / 1000, sample, (0,) * 4, True, "恢复中")

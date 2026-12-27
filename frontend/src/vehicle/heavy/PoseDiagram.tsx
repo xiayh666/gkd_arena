@@ -14,7 +14,7 @@ function project(q:JointVector, top:boolean):Point[] {
   return [[0,0], ...links];
 }
 
-type Props = {actual?:JointVector; target?:JointVector};
+type Props = {actual?:JointVector; target?:JointVector; hideTitle?:boolean};
 function Projection({top, actual, target}:Props & {top:boolean}) {
   const id = useId();
   const measured = actual ? project(actual,top) : [];
@@ -56,7 +56,7 @@ function Projection({top, actual, target}:Props & {top:boolean}) {
 export default function PoseDiagram(props:Props) {
   return <Stack sx={{gap:1}}>
     <Stack direction="row" sx={{gap:1.5,flexWrap:'wrap',alignItems:'center'}}>
-      <Typography variant="subtitle2">左臂姿态</Typography>
+      {!props.hideTitle && <Typography variant="subtitle2">左臂姿态</Typography>}
       {props.target && <Typography variant="caption" color="primary.main">○ 目标</Typography>}
       {props.actual && <Typography variant="caption" color="success.main">● 反馈</Typography>}
       <Typography variant="caption" color="text.secondary" sx={{ml:'auto'}}>每格 100 mm</Typography>

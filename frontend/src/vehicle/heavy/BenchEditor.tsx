@@ -1,12 +1,17 @@
-import {Fragment, useMemo, useState, type KeyboardEvent, type ReactNode} from 'react';
+import {Fragment, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ComponentType, type ReactNode} from 'react';
 import {Box, Button, Slider, Stack, Tab, Tabs, Typography} from '@mui/material';
-import {Move3d, Play, RotateCcw, SlidersHorizontal, Square} from 'lucide-react';
-import {rad} from '../../teaching/arm-se3';
+import {Box as Cube, ChartNoAxesCombined, Move3d, Play, RotateCcw, SlidersHorizontal, Square} from 'lucide-react';
+import {fk, rad, type Pose} from '../../teaching/arm-se3';
 import {jointStep, quantizeFeedback, type HeavySnapshot, type JointVector} from './protocol';
 import {axes, draft, illustration, point, preview, referenceLimits, xyz, type Mode, type Travel} from './preview';
 import PoseDiagram from './PoseDiagram';
+import type {ArmViewProps} from '../../teaching/ArmView';
 
 type Props = {
+  draftKey:string;
+  scene?:ComponentType<ArmViewProps>;
+  embedded?:boolean;
+  allowScene?:boolean;
   children:ReactNode; feedback?:HeavySnapshot; limits?:Travel;
   execute?:(q:JointVector) => boolean; stop?:() => void; releasing:boolean;
 };
@@ -32,13 +37,37 @@ const read = (x:number|undefined, digits = 2) => x == null ? '—' : x.toFixed(d
 
 // The parent keys the editor by run, feedback availability and limits. Keep
 // the preview still while fresh readings arrive, until the operator resyncs.
-export default function BenchEditor({children, feedback, limits, execute, stop, releasing}:Props) {
+export default function BenchEditor({children, feedback, limits, execute, stop, releasing, draftKey, scene:Scene,
+  allowScene=true, embedded=false}:Props) {
   const actual = feedback?.joints ?? undefined;
-  const [ranges] = useState(limits ?? referenceLimits);
+  const ranges = limits ?? referenceLimits;
   const measured = actual && quantizeFeedback(actual, ranges);
   const [input, setInput] = useState(() => draft('joints', measured ?? actual ?? illustration(ranges)));
   const [edited, setEdited] = useState(false);
-  const {target, issue, residual} = useMemo(() => preview(input, ranges), [input, ranges]);
+  const [three, setThree] = useState(embedded);
+  const [sceneState, setSceneState] = useState<'loading'|'ready'|'unavailable'>('loading');
+  const availability = useCallback((state:typeof sceneState) => {
+    setSceneState(previous => state === 'loading' && previous === 'unavailable' ? previous : state);
+    if (state === 'unavailable') setThree(false);
+  }, []);
+  // Start 3D work only by request and before a lease. Keep a prepared
+  // viewport, otherwise return to projections without delaying control.
+  if (three && !allowScene && sceneState !== 'ready') setThree(false);
+  const generation = useMemo(() => ({}), [draftKey, input.mode, three]);
+  const live = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    live.current = generation;
+    return () => { live.current = null; };
+  }, [generation]);
+  const [previous, setPrevious] = useState(draftKey);
+  // Reset the draft before committing another run, while keeping the
+  // viewport and decoded geometry mounted across feedback transitions.
+  if (previous !== draftKey) {
+    setPrevious(draftKey);
+    setInput(draft('joints', measured ?? actual ?? illustration(ranges)));
+    setEdited(false);
+  }
+  const {target, issue, residual} = useMemo(() => preview(input, ranges), [input, draftKey]);
   // Measurements can lie just outside the terminal's motion grid. Compare
   // channels without modifying readings or extending command limits.
   const distinct = target && measured && target.some((x,i) => x !== measured[i]);
@@ -56,16 +85,25 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
     if (execute(target)) setEdited(false);
   }
   const positions = actual && point(actual), goal = target && point(target);
+  const shown = target ?? input.seed;
+  const marker = fk(shown);
+  if (input.mode === 'xyz' && target) marker.p.fromArray(input.fields.map(Number)).multiplyScalar(.001);
+  function move({p}:Pose) {
+    if (live.current !== generation || input.mode !== 'xyz' || (feedback && !execute)) return;
+    const fields = p.toArray().map(x => (x*1000).toFixed(2));
+    setInput(before => ({...before, fields}));
+    setEdited(true);
+  }
   const section = (mode:Mode) => {
     const editable = input.mode === mode, joint = mode === 'joints';
     const labels = joint ? axes : xyz;
     return <Box component="section" aria-label={joint?'关节角度':'基座坐标系'}
       sx={{display:'grid',gap:.75,alignItems:'center',fontSize:13,textAlign:'right',
-        gridTemplateColumns:'auto '+(editable?'minmax(58px,1.3fr) ':'')+'minmax(0,1fr) minmax(0,1fr)'}}>
+        gridTemplateColumns:'auto '+(editable?'minmax(58px,1.3fr) ':'')+'minmax(0,1fr)'+(embedded?'':' minmax(0,1fr)')}}>
       <Typography variant="caption" align="left" color="text.secondary">{joint?'轴 / °':'轴 / mm'}</Typography>
       {editable && <Typography variant="caption" color="text.secondary">输入</Typography>}
       <Typography variant="caption" color="primary.main">量化目标</Typography>
-      <Typography variant="caption" color="text.secondary">反馈</Typography>
+      {!embedded && <Typography variant="caption" color="text.secondary">反馈</Typography>}
       {labels.map((label,i) => {
         const [lo,hi] = ranges[i];
         const value = Number(input.fields[i]) * rad;
@@ -77,7 +115,7 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
           <Box component="output" aria-label={label+'量化目标'} sx={{color:'primary.main',fontWeight:600}}>
             {read(joint ? target && target[i]/rad : goal?.[i])}
           </Box>
-          <span>{read(joint ? actual && actual[i]/rad : positions?.[i])}</span>
+          {!embedded && <span>{read(joint ? actual && actual[i]/rad : positions?.[i])}</span>}
           {editable && joint && <Stack direction="row" sx={{gridColumn:'1/-1',alignItems:'center',gap:1.5,
             fontSize:11,color:'text.secondary',mb:.25}}>
             <span>{(lo/rad).toFixed(2)}°</span>
@@ -98,8 +136,26 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
       <Box sx={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:2,p:1.75,
         '@container (min-width: 660px)':{gridTemplateColumns:'minmax(0,1fr) minmax(312px,.92fr)'}}}>
         <Stack sx={{gap:1.5,minWidth:0}}>
-          <PoseDiagram actual={actual} target={target}/>
-          <Stack sx={{gap:.5}}>
+          {Scene && <Stack direction="row" sx={{alignItems:'center',gap:1}}>
+            <Typography variant="subtitle2" sx={{mr:'auto'}}>{three?'三维姿态':'左臂姿态'}</Typography>
+            <Button size="small" disabled={!allowScene && !three}
+              startIcon={three?<ChartNoAxesCombined size={16}/>:<Cube size={16}/>}
+              onClick={() => {setSceneState('loading'); setThree(value => !value);}}>
+              {three?'查看投影':'查看三维'}
+            </Button>
+          </Stack>}
+          {three && Scene ? <>
+            <Box sx={{height:embedded?'clamp(250px,50vh,396px)':'clamp(238px,42vh,420px)',position:'relative',isolation:'isolate'}}>
+              <Scene referenceOnly onAvailability={availability} realtime={!embedded} side={0} actual={[actual ?? shown,[0,0,0,0]]}
+                solution={shown} goal={marker} mode="translate" disabled={input.mode !== 'xyz' || (!!feedback && !execute)}
+                onMove={move}/>
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              {actual ? '实心为反馈，青色为预览。' : '仅展示左臂参考姿态。'}
+              {input.mode === 'xyz' ? '拖动坐标轴可调整末端预览。' : '拖动旋转视角，滚轮缩放。'}
+            </Typography>
+          </> : <PoseDiagram actual={actual} target={target} hideTitle={!!Scene}/>}
+          {!embedded && <Stack sx={{gap:.5}}>
             <Typography variant="caption" color="text.secondary">编码器速度 · rad/s</Typography>
             <Box sx={{display:'grid',gridTemplateColumns:'repeat(4, minmax(0,1fr))',gap:.5}}>
               {axes.map((name,i) => <Stack key={name}>
@@ -107,10 +163,12 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
                 <Typography variant="body2">{read(feedback?.velocities?.[i],3)}</Typography>
               </Stack>)}
             </Box>
-          </Stack>
+          </Stack>}
+          {sceneState === 'unavailable' && <Typography variant="caption" color="text.secondary">
+            三维视图不可用，已切换到投影。
+          </Typography>}
           <Typography variant="caption" color="text.secondary">
-            {actual ? '实车反馈' : '参考姿态'} · {limits ? '终端限位' : '内置限位'}　
-            固定速度 0.10 rad/s，加速度 0.40 rad/s²。预览未检查碰撞。
+            {limits ? '终端限位' : '内置限位'} · {embedded ? '仅预览，' : '编码器限速 0.10 rad/s，加速度 0.40 rad/s²。'}未检查碰撞。
           </Typography>
         </Stack>
         <Stack sx={{minWidth:0,gap:1.25}}>
@@ -140,12 +198,12 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
       <Stack direction="row" sx={{alignItems:'center',gap:1,flexWrap:'wrap',justifyContent:'flex-end'}}>
         <Button size="small" startIcon={<RotateCcw size={15}/>} sx={{mr:'auto'}}
           onClick={() => reset(input.mode, measured ?? actual ?? illustration(ranges))}>{actual?'同步反馈':'重置预览'}</Button>
-        <Button variant="contained" size="small" disabled={!eligible} onClick={send}
+        {!embedded && <><Button variant="contained" size="small" disabled={!eligible} onClick={send}
           onKeyDown={blockActivationKey} onKeyUp={blockActivationKey}
           startIcon={<Play size={15}/>}>执行目标</Button>
         <Button variant="contained" color="error" size="small" disabled={!stop} onClick={stop}
           sx={{'@container (max-width: 340px)':{order:-1}}}
-          startIcon={<Square size={14}/>}>{releasing?'正在释放':'停止并释放'}</Button>
+          startIcon={<Square size={14}/>}>{releasing?'正在释放':'停止并释放'}</Button></>}
       </Stack>
     </Stack>
   </Stack>;

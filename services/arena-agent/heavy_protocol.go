@@ -237,7 +237,7 @@ func readBenchResponse(raw []byte, q benchRequest, now time.Time) (benchResponse
 	if len(raw) > benchResponseLimit {
 		return r, false
 	}
-	o := benchFields(raw, "type", "id", "state", "ticket", "lease", "snapshot")
+	o := benchFields(raw, "type", "id", "state", "ticket", "lease", "snapshot", "confirmation")
 	var id int64
 	if o.text("type") != "bench" || !o.read("id", &id) || id != q.id {
 		return r, false
@@ -249,6 +249,9 @@ func readBenchResponse(raw []byte, q benchRequest, now time.Time) (benchResponse
 		}
 	}
 	r.state = o.text("state")
+	if o["confirmation"] != nil && (q.action != "claim" || r.state != "ok") {
+		return r, false
+	}
 	switch r.state {
 	case "unavailable", "busy", "expired", "rejected":
 		return r, o["ticket"] == nil && o["lease"] == nil
@@ -270,7 +273,8 @@ func readBenchResponse(raw []byte, q benchRequest, now time.Time) (benchResponse
 	switch q.action {
 	case "claim":
 		r.lease = o.text("lease")
-		return r, validBenchHex(r.lease, 64) && r.lease != r.ticket && r.snapshot.phase == "reserved"
+		return r, validBenchHex(r.lease, 64) && r.lease != r.ticket && r.snapshot.phase == "reserved" &&
+			validBenchHex(o.text("confirmation"), 6)
 	case "send":
 		switch r.snapshot.phase {
 		case "reserved", "starting", "active", "recovering":

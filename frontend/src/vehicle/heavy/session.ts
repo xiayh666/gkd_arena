@@ -23,6 +23,7 @@ export interface HeavyHost extends BenchClock {
 export interface HeavyState {
   readonly phase: 'idle' | 'checking' | 'checked' | 'claiming' | 'leased' | 'releasing' | 'closed';
   readonly snapshot?: HeavySnapshot;
+  readonly confirmation?: string;
   readonly error?: string;
 }
 export const idleHeavy: HeavyState = {phase:'idle'};
@@ -94,7 +95,7 @@ function operation(host: HeavyHost, publish: (state: HeavyState) => void) {
     }
   }
 
-  function acknowledge({snapshot, sentAt}: Receipt) {
+  function acknowledge({snapshot, sentAt, confirmation}: Receipt) {
     if (cancelled) return;
     if (!host.foreground()) return stop(revoked);
     if (!current(snapshot)) return stop(changed);
@@ -114,7 +115,8 @@ function operation(host: HeavyHost, publish: (state: HeavyState) => void) {
     if (now >= expires) return stop(stale);
     pending = false;
     cancelTimer = host.schedule(() => transmit(), Math.min(expires - now, Math.max(0, sentAt + pulseInterval - now)));
-    update({phase:'leased', snapshot, error:state.error});
+    update({phase:'leased', snapshot, error:state.error,
+      confirmation:phase === 'reserved' ? confirmation ?? state.confirmation : undefined});
   }
 
   function transmit(target?: JointVector) {
@@ -139,8 +141,13 @@ function operation(host: HeavyHost, publish: (state: HeavyState) => void) {
       return false;
     }
     const target = quantizeTarget(joints, s.limits);
-    if (!target || !s.joints || !quantizeFeedback(s.joints, s.limits)) {
+    const measured = s.joints && quantizeFeedback(s.joints, s.limits);
+    if (!target || !measured) {
       update({...state, error:'目标或反馈不在四轴限位内，未发送。'});
+      return false;
+    }
+    if (target.every((angle, i) => angle === measured[i])) {
+      update({...state, error:'当前四轴已在目标刻度，未发送。'});
       return false;
     }
     return transmit(target);

@@ -103,6 +103,7 @@ func testBenchReply(id int64, phase, ticket string) []byte {
 	}
 	if phase == "reserved" {
 		r["lease"] = testLease
+		r["confirmation"] = "b2c3d4"
 	}
 	data, _ := json.Marshal(r)
 	return data
@@ -116,6 +117,7 @@ func TestHeavyRejectsInvalidTerminalReplies(t *testing.T) {
 		{`"id":1`, `"id":2`}, {`"state":"ok"`, `"state":"busy"`},
 		{`"ageMs":150`, `"ageMs":200`}, {`"ageMs":150`, `"ageMs":null`},
 		{`"ageMs":150`, `"ageMs":150,"operator":"bad"`},
+		{`"id":1`, `"id":1,"confirmation":"123abc"`},
 		{"active", "disabled"}, {"active", "unknown"},
 		{`"velocities":[0,0,0,0]`, `"velocities":null`}, {"[0,0,0,0]", "[0,null,0,0]"},
 		{"fixture", strings.Repeat("测", 161)}, {"fixture", testLease}, {"fixture", `\u202e`},
@@ -127,6 +129,16 @@ func TestHeavyRejectsInvalidTerminalReplies(t *testing.T) {
 		}
 		if _, ok := readBenchResponse([]byte(bad), q, time.Time{}); ok {
 			t.Fatal("accepted an invalid terminal reply")
+		}
+	}
+}
+
+func TestHeavyClaimNeedsIndependentConfirmation(t *testing.T) {
+	q := benchRequest{id: 1, action: "claim"}
+	reply := string(testBenchReply(1, "reserved", testTicket))
+	for _, code := range []string{"", "b2c3d", "b2c3d4e", "ghijkl"} {
+		if _, ok := readBenchResponse([]byte(strings.Replace(reply, "b2c3d4", code, 1)), q, time.Now()); ok {
+			t.Fatal("claim receipt with invalid confirmation accepted")
 		}
 	}
 }

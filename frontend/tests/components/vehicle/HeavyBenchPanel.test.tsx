@@ -21,7 +21,7 @@ const another = {id:'heavy:1.0.7', robot:{definition_id:'heavy',version:'1.0.7'}
 const infantry = {...heavy,id:'infantry:1',robot:{definition_id:'infantry',version:'1'}};
 const configured = [infantry, another, heavy];
 const waiting:HeavySnapshot = {
-  protocol:'heavy-left-v1', run:'a'.repeat(26)+'b2c3d4', phase:'waiting', message:'',
+  protocol:'heavy-left-v1', run:'a'.repeat(32), phase:'waiting', message:'',
   limits:[[-100*jointStep,100*jointStep],[0,400*jointStep],[0,500*jointStep],[-200*jointStep,100*jointStep]],
   joints:null, velocities:null, ageMs:null,
 };
@@ -42,7 +42,8 @@ function fixture() {
     <HeavyBenchPanel layout={layout} scope="local" configured={choices} blocked={blocked}/>;
   const view = render(panel());
   const update = (snapshot?:HeavySnapshot, phase:HeavyBench['phase']='leased', blocked?:string) => {
-    state = {...idle, phase, snapshot, canClaim:phase === 'checked', canSend:phase === 'leased'};
+    state = {...idle, phase, snapshot, confirmation:snapshot?.phase === 'reserved'?'b2c3d4':undefined,
+      canClaim:phase === 'checked', canSend:phase === 'leased'};
     view.rerender(panel(blocked));
   };
   const select = async () => {
@@ -98,7 +99,8 @@ test('check, confirmation, live edit, execution and release require separate act
   fireEvent.click(button('检查台架'));
   expect(check).toHaveBeenCalledOnce();
   update(waiting,'checked');
-  expect(screen.getByText('B2C3D4')).toBeVisible();
+  expect(screen.queryByText('现场核对码')).toBeNull();
+  expect(screen.queryByText('B2C3D4')).toBeNull();
   expect(document.body.textContent).not.toContain(waiting.run);
   expect(button('确认申请')).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox'));
@@ -106,11 +108,15 @@ test('check, confirmation, live edit, execution and release require separate act
   expect(claim).not.toHaveBeenCalled();
   fireEvent.click(button('确认申请'));
   expect(claim).toHaveBeenCalledOnce();
+  update(waiting,'claiming');
+  expect(screen.queryByText('B2C3D4')).toBeNull();
   update({...waiting,phase:'reserved'});
+  expect(screen.getByText('B2C3D4')).toBeVisible();
   expect(screen.getByText(/车载 NUC 台架终端输入核对码/)).toBeVisible();
   setBase('15');
   expect(button('执行目标')).toBeDisabled();
   update(active);
+  expect(screen.queryByText('B2C3D4')).toBeNull();
   expect(screen.getByLabelText('基座目标（度）')).toHaveValue(0);
   expect(button('执行目标')).toBeDisabled();
   setBase('5');

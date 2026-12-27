@@ -1,6 +1,6 @@
-import {useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
 import {
-  Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography,
+  Alert, Box, Button, Checkbox, LinearProgress, FormControlLabel, MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
 import {TabNode, type Model} from 'flexlayout-react';
 import {KeyRound, Plug, Unplug} from 'lucide-react';
@@ -9,6 +9,13 @@ import type {Nuc} from '../registry';
 import {feedbackLifetime, quantizeFeedback} from './protocol';
 import {useHeavyBench, type HeavyBench, type HeavySnapshot} from './useHeavyBench';
 import BenchEditor, {blockActivationKey} from './BenchEditor';
+
+import type {ArmViewProps} from '../../teaching/ArmView';
+
+const LazyArm = lazy(() => import('../../teaching/ArmPoseScene'));
+function BenchModel(props:ArmViewProps) {
+  return <Suspense fallback={<LinearProgress/>}><LazyArm {...props}/></Suspense>;
+}
 
 type Binding = {id:string; robot:Pick<Definition, 'definition_id'|'version'>; device:Nuc};
 type Props = {layout:Model; scope:string; configured:readonly Binding[]; blocked?:string};
@@ -61,7 +68,6 @@ function BenchStatus({bench, enabled}:{bench:HeavyBench; enabled:boolean}) {
   const {snapshot, phase, error} = bench;
   const waiting = enabled && phase === 'checked' && snapshot?.phase === 'waiting';
   const reserved = enabled && phase === 'leased' && snapshot?.phase === 'reserved';
-  const showCode = snapshot && (waiting || reserved || phase === 'claiming');
   const closed = phase === 'closed' && snapshot && snapshot.phase !== 'disabled' && snapshot.phase !== 'waiting';
   const status = phase === 'idle' ? '离线预览'
     : phase === 'checking' ? '正在检查台架…' : phase === 'claiming' ? '正在申请…'
@@ -74,9 +80,9 @@ function BenchStatus({bench, enabled}:{bench:HeavyBench; enabled:boolean}) {
     <Stack direction="row" sx={{alignItems:'center',flexWrap:'wrap',gap:1.5}}>
       <Typography role="status" variant="subtitle2"
         color={closed || snapshot?.phase === 'unconfirmed' ? 'error.main' : 'text.primary'}>{status}</Typography>
-      {showCode && <Typography variant="body2">现场核对码　
+      {reserved && bench.confirmation && <Typography variant="body2">现场核对码　
         <Box component="strong" sx={{userSelect:'all',fontFamily:'monospace',letterSpacing:1.4,fontSize:16}}>
-          {snapshot.run.slice(-6).toUpperCase()}
+          {bench.confirmation.toUpperCase()}
         </Box>
       </Typography>}
       {phase==='leased' && snapshot?.ageMs != null && <Typography variant="caption"
@@ -121,7 +127,7 @@ function Session({scope, blocked, visible, choices, binding, choose, removed}:Se
   // illustration, a stale sample or another operator's run can never execute.
   const withinTravel = feedback?.joints && quantizeFeedback(feedback.joints, feedback.limits);
   const editorKey = JSON.stringify([enabled, phase, snapshot?.run, snapshot?.phase, limits, !!feedback, !!withinTravel]);
-  return <BenchEditor key={editorKey} limits={limits} feedback={feedback}
+  return <BenchEditor draftKey={editorKey} scene={BenchModel} allowScene={!leased} limits={limits} feedback={feedback}
     execute={enabled && bench.canSend && feedback?.phase === 'active' ? bench.send : undefined}
     stop={enabled && leased && phase !== 'releasing' ? bench.release : undefined} releasing={phase === 'releasing'}>
     <Stack direction="row" sx={{alignItems:'center',gap:1.25,flexWrap:'wrap'}}>

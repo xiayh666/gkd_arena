@@ -24,6 +24,7 @@ const decode = S.decodeUnknownOption(S.Struct({
   type:S.Literal('bench'), id:integer,
   state:S.Literals(['ok','unavailable','busy','expired','rejected']),
   snapshot:S.optionalKey(snapshot), ticket:S.optionalKey(secret), lease:S.optionalKey(secret),
+  confirmation:S.optionalKey(S.String.check(S.isPattern(/^[a-f0-9]{6}$/))),
 }), {onExcessProperty:'error'});
 export type BenchReply = Option.Option.Value<ReturnType<typeof decode>>;
 
@@ -48,6 +49,7 @@ export function decodeBenchReply(input: unknown): BenchReply | undefined {
   if (!reply || !Number.isSafeInteger(reply.id)) return;
   if (reply.state !== 'ok' && (reply.ticket || reply.lease)) return;
   const s = reply.snapshot;
+  if (!!reply.confirmation !== !!reply.lease || (reply.lease && s?.phase !== 'reserved')) return;
   if (!s) return reply.state === 'ok' ? undefined : reply;
   if (s.limits.some(([lo, hi]) => lo < -Math.PI || hi > Math.PI || !onGrid(lo) || !onGrid(hi)
       || channel(lo) >= channel(hi))) return;
@@ -78,9 +80,9 @@ export function quantizeTarget(joints: readonly number[], limits: HeavySnapshot[
   const result: JointVector = [0,0,0,0];
   for (let i = 0; i < 4; i++) {
     const angle = joints[i], [lo, hi] = limits[i];
-    if (!Number.isFinite(angle) || angle < lo - 1e-12 || angle > hi + 1e-12) return;
+    if (!Number.isFinite(angle) || angle < lo || angle > hi) return;
     const value = channel(angle);
-    if (value * jointStep < lo - 1e-12 || value * jointStep > hi + 1e-12 || Math.abs(value) > 660) return;
+    if (value * jointStep < lo || value * jointStep > hi || Math.abs(value) > 660) return;
     result[i] = value * jointStep;
   }
   return result;

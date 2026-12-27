@@ -11,6 +11,7 @@ import sys
 import termios
 import threading
 import time
+import tty
 
 from .terminal import Client, Terminal
 
@@ -133,14 +134,36 @@ def _wait_for_operator(terminal, fd):
         print("核对码无效或当前申请已过期，未启动。", flush=True)
 
 
+def _foreground(fd):
+    if os.tcgetpgrp(fd) != os.getpgrp():
+        raise RuntimeError("台架已离开前台")
+
+
 class BenchPanel:
     """The small portion of the menu 4 panel consumed by the bench loop."""
     speed = .10
     acceleration = .40
     message = "等待编码器反馈"
 
-    def __init__(self, axes):
+    def __init__(self, axes, fd):
         self.terminal = Terminal(axes)
+        self._fd = fd
+
+    def keys(self, timeout):
+        """No keyboard input can become a trajectory, calibration or tuning command."""
+        _foreground(self._fd)
+        if select.select([self._fd], [], [], timeout)[0]:
+            chars = os.read(self._fd, 4096)
+            if not chars or any(c in chars for c in b" \x03\x1b"):
+                return b" "
+        return b""
+
+    def check(self):
+        """Guard the original exchange path during preparation as well as motion."""
+        if self.keys(0):
+            self.terminal.stopping()
+            raise KeyboardInterrupt
+        self.terminal.check()
 
 
 @contextmanager
@@ -150,12 +173,19 @@ def supervised_bench(axes):
             not termios.tcgetattr(fd)[3] & termios.ICANON or
             any(os.getenv(name) for name in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"))):
         raise ValueError("仅可由现场人员通过前台交互终端确认")
-    panel = BenchPanel(axes)
+    panel = BenchPanel(axes, fd)
     with _listening(panel.terminal):
         _wait_for_operator(panel.terminal, fd)
         try:
-            panel.terminal.check()
-            yield panel
+            old = termios.tcgetattr(fd)
+            try:
+                # Take stop keys during preparation. Do not flush a stop
+                # pressed just after the operator finished entering the code.
+                tty.setcbreak(fd, termios.TCSANOW)
+                panel.check()
+                yield panel
+            finally:
+                termios.tcsetattr(fd, termios.TCSAFLUSH, old)
         finally:
             # Keep a brief read-only window for an operator checking stop status.
             # If the loop never reached its independent readback, do not infer it.

@@ -88,15 +88,17 @@ class ReceiverTests(unittest.TestCase):
         response = self.request("claim")
         self.assertEqual(response["snapshot"]["phase"], "reserved")
         self.lease = response["lease"]
+        self.code = response["confirmation"]
+        self.assertRegex(self.code, r"^[a-f0-9]{6}$")
         self.assertIsNone(self.receiver.reservation())
-        self.assertFalse(self.receiver.approve(self.run, self.run[-6:]))
+        self.assertFalse(self.receiver.approve(self.run, self.code))
         self.assertEqual(self.pulse()["snapshot"]["phase"], "reserved")
         self.assertEqual(self.receiver.reservation(), self.run)
 
     def start(self):
         self.reserve()
         self.assertFalse(self.receiver.approve(self.run, ""))
-        self.assertTrue(self.receiver.approve(self.run, self.run[-6:].upper()))
+        self.assertTrue(self.receiver.approve(self.run, self.code.upper()))
         self.assertEqual(self.pulse()["snapshot"]["phase"], "starting")
         self.receiver.check()
 
@@ -108,6 +110,8 @@ class ReceiverTests(unittest.TestCase):
         other = Client()
         observed = self.request(peer=other)
         self.assertNotIn("lease", observed)
+        self.assertNotIn("confirmation", observed)
+        self.assertNotIn("confirmation", self.pulse())
         self.assertEqual(self.request("claim", peer=other)["state"], "busy")
         self.assertEqual(self.request("release", peer=other, lease=self.lease)["state"], "expired")
         with self.assertRaises(RuntimeError):
@@ -123,8 +127,18 @@ class ReceiverTests(unittest.TestCase):
         self.assertEqual(snapshot["phase"], "waiting")
         self.assertNotEqual(snapshot["run"], self.run)
         self.assertEqual(self.request("claim", peer=other)["state"], "expired")
-        self.assertFalse(self.receiver.approve(self.run, self.run[-6:]))
+        self.assertFalse(self.receiver.approve(self.run, self.code))
         self.assertIsNone(snapshot["ageMs"])
+
+    def test_old_confirmation_cannot_start_another_reservation(self):
+        self.reserve()
+        run, code = self.run, self.code
+        self.request("release", lease=self.lease)
+        self.reserve()
+        self.assertFalse(self.receiver.approve(run, code))
+        self.assertFalse(self.receiver.approve(self.run, self.code + "0"))
+        self.assertTrue(self.receiver.approve(self.run, self.code))
+        self.assertFalse(self.receiver.approve(self.run, self.code))
 
     def test_expired_ticket_cannot_claim_or_revive(self):
         self.request()
@@ -134,7 +148,7 @@ class ReceiverTests(unittest.TestCase):
         old = self.peer.ticket
         self.assertEqual(self.pulse()["state"], "ok")
         self.assertEqual(self.pulse(ticket=old)["state"], "expired")
-        self.assertFalse(self.receiver.approve(self.run, self.run[-6:]))
+        self.assertFalse(self.receiver.approve(self.run, self.code))
 
     def test_only_one_pose_consumed(self):
         self.start()

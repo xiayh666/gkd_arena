@@ -19,6 +19,16 @@ test('joint endpoint readouts round-trip but missing or out-of-range angles neve
   }
 });
 
+test('the built-in preview round-trips every displayed travel endpoint', () => {
+  for (const i of [0,1,2,3]) {
+    for (const angle of referenceLimits[i]) {
+      const seed = illustration(referenceLimits);
+      seed[i] = angle;
+      expect(preview(draft('joints',seed),referenceLimits).target).toEqual(seed);
+    }
+  }
+});
+
 test('XYZ reports final quantized endpoint error using the supplied limits without changing the shared planner', () => {
   const before = limits(0);
   const reference = illustration(referenceLimits);

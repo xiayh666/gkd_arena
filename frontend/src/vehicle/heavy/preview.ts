@@ -8,7 +8,9 @@ export type Draft = {mode:Mode; seed:JointVector; fields:string[]};
 export type Preview = {target?:JointVector; residual?:number; issue?:string};
 export const axes = ['基座', '肩', '肘', '腕'];
 export const xyz = ['X', 'Y', 'Z'];
-const referenceRange = (i:number):[number,number] => [defaults[i].plan_min_rad, defaults[i].plan_max_rad];
+const grid = (v:number) => Math.round(v / jointStep) * jointStep;
+const referenceRange = (i:number):[number,number] =>
+  [grid(defaults[i].plan_min_rad), grid(defaults[i].plan_max_rad)];
 export const referenceLimits:Travel = [referenceRange(0), referenceRange(1), referenceRange(2), referenceRange(3)];
 export const point = (q:JointVector) => fk(q).p.multiplyScalar(1000).toArray();
 const degrees = (x:number) => Number((x / rad).toFixed(2));
@@ -27,7 +29,7 @@ export function draft(mode:Mode, seed:JointVector):Draft {
 
 export function preview({mode, seed, fields}:Draft, limits:Travel):Preview {
   const values = fields.map(raw => raw.trim() ? Number(raw) : NaN);
-  if (!values.every(Number.isFinite)) return {issue:'请填完整目标数值。'};
+  if (values.length !== (mode === 'xyz' ? 3 : 4) || !values.every(Number.isFinite)) return {issue:'请填完整目标数值。'};
   if (mode === 'joints') {
     const q = values.map((angle, i) => {
       const [lo, hi] = limits[i];

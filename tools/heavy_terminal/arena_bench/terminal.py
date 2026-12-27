@@ -41,11 +41,13 @@ class Terminal:
         self._pending = None
         self._sample = None
         self._lease = ""
+        self._confirmation = ""
         self._sequence = 0
 
     def _retire(self):
         self._pending = self._sample = self._owner = None
         self._lease = ""
+        self._confirmation = ""
         if self._phase == "reserved":
             # A previous operator's local confirmation must never start a new lease.
             self._run = secrets.token_hex(16)
@@ -121,6 +123,9 @@ class Terminal:
                 self._reserve_due = now + RESERVATION
                 self._message = "等待现场确认，尚未启动台架"
                 reply["lease"] = self._lease
+                # Observers know the run ID, but only the owner receives
+                # this new, independent code, once, on the claim receipt.
+                self._confirmation = reply["confirmation"] = secrets.token_hex(3)
             elif action in ("send", "release"):
                 if self._owner is not peer or not secrets.compare_digest(self._lease, op["lease"]):
                     return error("expired")
@@ -164,8 +169,9 @@ class Terminal:
             now = self._clock()
             self._expire(now)
             if (self._phase != "reserved" or self._run != run or not self._sequence or
-                    now >= self._frame_due or self._run[-6:] != code.lower()):
+                    now >= self._frame_due or self._confirmation != code.lower()):
                 return False
+            self._confirmation = ""
             self._phase = "starting"
             self._start_due = now + STARTUP
             self._message = "现场已确认，正在准备四轴"

@@ -42,7 +42,17 @@ test('the one-step tolerance is for comparison only and cannot widen target limi
   expect(quantizeFeedback(raw, snapshot.limits)).toEqual([10,-10,2,5].map(n => n * jointStep));
   expect(raw).toEqual(before);
   expect(quantizeTarget(raw, snapshot.limits)).toBeUndefined();
+  expect(quantizeTarget([interval[1] + Number.EPSILON,0,0,0], snapshot.limits)).toBeUndefined();
   expect(quantizeFeedback([11.01 * jointStep,0,0,0], snapshot.limits)).toBeUndefined();
+});
+
+test('a local confirmation is valid only beside a lease in a reserved snapshot', () => {
+  const claim = {...reply, lease, confirmation:'c1d2e3',
+    snapshot:{...snapshot,phase:'reserved',joints:null,velocities:null,ageMs:null}};
+  expect(decodeBenchReply(claim)).toEqual(claim);
+  for (const patch of [{confirmation:undefined},{confirmation:'00000'},{confirmation:'zzzzzz'},
+    {lease:undefined},{snapshot}]) expect(decodeBenchReply({...claim,...patch})).toBeUndefined();
+  expect(decodeBenchReply({...reply, confirmation:claim.confirmation})).toBeUndefined();
 });
 
 test('the response schema rejects malformed envelopes, inconsistent feedback and invalid limits', () => {
