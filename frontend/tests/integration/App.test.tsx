@@ -80,8 +80,8 @@ test('settings can open from the workspace even while the resource manifest is u
   expect(within(nav).getByRole('button',{name:'下载中心'})).toHaveAttribute('aria-current','page');
 });
 
-// 导航顺序固定，设备目录与真实运行状态分开，操作沿用异步API。
-test("navigation, live robot status and scene operation", async () => {
+// Share the port fixture, not the router, DOM or progress of another scenario.
+async function openDirectory() {
   const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => ({
     ok: true,
     json: async () =>
@@ -98,6 +98,11 @@ test("navigation, live robot status and scene operation", async () => {
   vi.stubGlobal("fetch", fetch);
   render(<App />);
   await screen.findByRole("heading", { name: "demo-scene" });
+  return fetch;
+}
+
+test("project cards open the dock and the live status bar switches to the console", async () => {
+  await openDirectory();
   expect(
     screen.getByRole("navigation", { name: "主导航" }).textContent,
   ).toMatch(/项目机器人设备/);
@@ -133,6 +138,11 @@ test("navigation, live robot status and scene operation", async () => {
   ).not.toBeInTheDocument();
   expect(screen.queryByRole("button", {name:"项目菜单"})).toBeNull();
   expect(screen.queryByRole("button", {name:"保存场景"})).toBeNull();
+});
+
+test("view and scene menus keep layout, duplication and new scene actions separate", async () => {
+  await openEditorFixture();
+  const statusBar = screen.getByLabelText("场景状态栏");
   fireEvent.click(screen.getByRole("button", {name:"视图"}));
   const views = await screen.findByRole("menu", {name:"视图"});
   expect(within(views).getByRole("menuitem", {name:"恢复默认布局"})).toBeVisible();
@@ -158,6 +168,11 @@ test("navigation, live robot status and scene operation", async () => {
   const create = await screen.findByRole("dialog", {name:"新建场景"});
   fireEvent.click(within(create).getByRole("button", {name:"取消"}));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("robot status, program actions and the empty console reflect the selected scene", async () => {
+  const fetch = await openEditorFixture();
+  const statusBar = screen.getByLabelText("场景状态栏");
   fireEvent.click(await screen.findByRole("tab", { name: "层级" }));
   expect(screen.queryByRole("tab", { name: "运行状态" })).not.toBeInTheDocument();
   fireEvent.click(within(statusBar).getByRole("button", { name: "机器人状态 · 暂无异常" }));
@@ -185,7 +200,16 @@ test("navigation, live robot status and scene operation", async () => {
     screen.getByRole("button", { name: "展开导航" }),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "返回项目" }));
-  fireEvent.click(screen.getByRole("button", { name: "机器人" }));
+  expect(await screen.findByRole("heading", {name:"demo-scene"})).toBeVisible();
+});
+
+test("robot modules and device details retain the main navigation on each route", async () => {
+  await openDirectory();
+  const navigation = screen.getByRole("navigation", {name:"主导航"});
+  const robots = within(navigation).getByRole("button", {name:"机器人"});
+  const devices = within(navigation).getByRole("button", {name:"设备"});
+  fireEvent.click(robots);
+  expect(robots).toHaveAttribute("aria-current","page");
   expect(screen.getByRole("heading", { name: "infantry" })).toBeInTheDocument();
   expect(screen.queryByText("未就绪")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /infantry/ }));
@@ -209,7 +233,9 @@ test("navigation, live robot status and scene operation", async () => {
     screen.getByRole("button", { name: "展开导航" }),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "返回机器人" }));
-  fireEvent.click(screen.getByRole("button", { name: "设备" }));
+  fireEvent.click(devices);
+  expect(devices).toHaveAttribute("aria-current","page");
+  expect(screen.getByRole("navigation", {name:"主导航"})).toBe(navigation);
   expect(screen.queryByText("命令上限")).not.toBeInTheDocument();
   fireEvent.click(await screen.findByRole("button", { name: /DJI_GM6020/ }));
   expect(await screen.findByLabelText("命令上限")).toBeInTheDocument();
@@ -217,7 +243,7 @@ test("navigation, live robot status and scene operation", async () => {
   fireEvent.click(screen.getByRole("button",{name:"返回设备"}));
   expect(screen.getByText("DJI_GM6020")).toBeInTheDocument();
   expect(screen.getByLabelText("设备型号库")).toBeInTheDocument();
-}, 15000);
+});
 test('navigating to a different project waits for its frame and preserves its mounted viewport', async () => {
   viewport.hold = true;
   const documents: Record<string, unknown> = {
@@ -266,7 +292,8 @@ async function openEditorFixture() {
     const path = String(url);
     return Response.json(path.endsWith('/catalog') ? catalog : path.endsWith('/project') ? workspace
       : path.endsWith('/directory') ? {projects:[{id:workspace.id}]}
-      : path.includes('/project/scenes/') ? sceneDocument : data);
+      : path.includes('/project/scenes/') ? sceneDocument
+      : path === '/api/v1/scene/start' ? {id:'op-1', state:'completed'} : data);
   });
   vi.stubGlobal('fetch', fetcher);
   await openProjectLink();
