@@ -145,7 +145,8 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
             </Button>
           </Stack>}
           {three && Scene ? <>
-            <Box sx={{height:embedded?'clamp(250px,50vh,396px)':'clamp(238px,42vh,420px)',position:'relative',isolation:'isolate'}}>
+            <Box sx={{height:embedded?'clamp(250px,50vh,396px)':'clamp(238px,42vh,420px)',position:'relative',isolation:'isolate',
+              '@container (max-width: 659px)':{height:'clamp(200px,min(65cqw,34dvh),300px)'}}}>
               <Scene referenceOnly onAvailability={availability} realtime={!embedded} side={0} actual={[actual ?? shown,[0,0,0,0]]}
                 solution={shown} goal={marker} mode="translate" disabled={input.mode !== 'xyz' || (!!feedback && !execute)}
                 onMove={move}/>
@@ -171,7 +172,8 @@ export default function BenchEditor({children, feedback, limits, execute, stop, 
             {limits ? '终端限位' : '内置限位'} · {embedded ? '仅预览，' : '编码器限速 0.10 rad/s，加速度 0.40 rad/s²。'}未检查碰撞。
           </Typography>
         </Stack>
-        <Stack sx={{minWidth:0,gap:1.25}}>
+        {/* Discard captured slider pointers and focused inputs from an old run. */}
+        <Stack key={draftKey} sx={{minWidth:0,gap:1.25}}>
           <Tabs value={input.mode} variant="fullWidth" aria-label="左臂示教方式"
             onChange={(_,mode:Mode) => reset(mode, issue ? input.seed : target ?? input.seed)}
             sx={{minHeight:38,borderBottom:1,borderColor:'divider',

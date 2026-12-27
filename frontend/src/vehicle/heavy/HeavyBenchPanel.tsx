@@ -1,4 +1,4 @@
-import {lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore} from 'react';
+import {lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType} from 'react';
 import {
   Alert, Box, Button, Checkbox, LinearProgress, FormControlLabel, MenuItem, Stack, TextField, Typography,
 } from '@mui/material';
@@ -12,7 +12,12 @@ import BenchEditor, {blockActivationKey} from './BenchEditor';
 
 import type {ArmViewProps} from '../../teaching/ArmView';
 
-const LazyArm = lazy(() => import('../../teaching/ArmPoseScene'));
+function MissingModel({onAvailability}:ArmViewProps) {
+  useLayoutEffect(() => onAvailability?.('unavailable'), [onAvailability]);
+  return null;
+}
+// A failed optional module must not unmount the session or its stop button.
+const LazyArm = lazy<ComponentType<ArmViewProps>>(() => import('../../teaching/ArmPoseScene').catch(() => ({default:MissingModel})));
 function BenchModel(props:ArmViewProps) {
   return <Suspense fallback={<LinearProgress/>}><LazyArm {...props}/></Suspense>;
 }

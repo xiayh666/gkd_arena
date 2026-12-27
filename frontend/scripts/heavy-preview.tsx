@@ -28,7 +28,7 @@ createRoot(document.getElementById('root')!).render(
   <ThemeProvider theme={theme}>
     <CssBaseline/>
     <Box component="main" sx={{background:'#f1edf5',height:'100dvh',display:'grid',placeItems:'center',p:{xs:0,sm:2}}}>
-      <Box sx={{width:'100%',height:'100%',maxWidth:1120,maxHeight:664,overflow:'hidden',minHeight:0,
+      <Box sx={{width:'100%',height:'100%',maxWidth:1120,maxHeight:{xs:'100%',md:664},overflow:'hidden',minHeight:0,
         bgcolor:'background.paper',borderRadius:{xs:0,sm:'12px'},boxShadow:'0 2px 12px #51458012',
         containerType:'inline-size',fontVariantNumeric:'tabular-nums'}}>
         <BenchEditor draftKey="offline" embedded scene={Scene} releasing={false}>

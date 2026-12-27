@@ -38,6 +38,10 @@ test('a prepared view keeps its camera across runs, while old drags and previews
   view.rerender(editor('first'));
   expect(screen.getByText('三维组件')).toBe(model);
   expect(scene().disabled).toBe(true);
+  const previousField = screen.getByLabelText('基座目标（度）');
+  view.rerender(editor('first-ready'));
+  expect(previousField.isConnected).toBe(false);
+  expect(screen.getByText('三维组件')).toBe(model);
   xyz();
   expect(scene().disabled).toBe(false);
   const drag = scene().onMove;
