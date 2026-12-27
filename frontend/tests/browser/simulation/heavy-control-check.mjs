@@ -53,7 +53,7 @@ try{
   report.actualElectromagnetControl=true;
  }
  const click=name=>page.getByRole('button',{name,exact:true}).click();
- await click('末端示教');
+ await click('示教执行');
  await expect(page.getByLabel('机械臂三维示教')).toHaveAttribute('data-ready','true',{timeout:30000});
  await click('关节微调');
  await page.screenshot({path:'/tmp/teachscreen.png'});

@@ -1,3 +1,4 @@
+import {teachingTitle} from './labels';
 import {DownloadGate} from '../downloads/DownloadGate';
 import {motionModel,softwareGraphics} from '../simulation/display';
 import * as Effect from 'effect/Effect';
@@ -32,7 +33,7 @@ function setAngles(nodes:T.Object3D[],q:number[]){
  nodes[3].rotation.x=-q[3];
 }
 export default function ArmPoseScene(props:Props){
- return <DownloadGate urls={[preview]} subject="机械臂示教">
+ return <DownloadGate urls={[preview]} subject={teachingTitle}>
    <LocalArm {...props}/>
    {props.children}
  </DownloadGate>;

@@ -25,7 +25,7 @@ export function fileTitle(file: Asset, library: DownloadSnapshot) {
   if (file.url.endsWith('/cloud.bin')) return '避障实验 · 点云';
   if (file.url.endsWith('/patches.bin')) return '避障实验 · 地形分块';
   if (file.url.includes('-teaching')) return label +
-    (file.url.endsWith('-teaching.glb') ? ' · 示教兼容模型' : ' · 机械臂示教');
+    (file.url.endsWith('-teaching.glb') ? ' · 示教兼容模型' : ' · 机械臂模型');
   const suffix = file.url.endsWith('.bin') ? '边线' : '模型';
   if (pack && /(?:variant-|webots-)[a-f0-9]+/.test(file.url)) {
     const models = pack.files.filter(row=>row.url.endsWith('.glb'));

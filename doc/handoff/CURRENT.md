@@ -1,6 +1,8 @@
 # Arena 公开源码
 
-2026-12-27 资源中心已移入设置，旧 /resources 链接保留参数和锚点。设置分为浏览器存储、资源中心、仿真控制台，搜索和直达链接按账号权限控制。场景按需下载仍在当前位置办理。操作说明见 doc/frontend/settings.md 和 [GitHub Wiki](https://github.com/xiayh666/gkd_arena/wiki)。本机 Firefox 预览检查了 320、389、960、1440 像素布局和旧地址跳转。自动套件由 Actions 执行。
+2026-12-27 顶栏、「视图」和面板统一使用「示教执行」。旧布局按原面板 ID 恢复，新标题不会改变停靠位置、选中项或列宽。「末端目标」「关节微调」和「执行目标」保留原义，控制协议和仿真程序未改。使用说明见 doc/engine-control/使用指南.md 和 [Heavy 示教教程](https://github.com/xiayh666/gkd_arena/wiki/Heavy-teaching)。
+
+2026-12-27 设置改版 PR #3 已合入 b24ca2d，Actions 52082062263 发布成功，源站和公网版本一致。资源中心已移入设置，旧 /resources 链接保留参数和锚点。设置分为浏览器存储、资源中心、仿真控制台，搜索和直达链接按账号权限控制。场景按需下载仍在当前位置办理。操作说明见 doc/frontend/settings.md 和 [GitHub Wiki](https://github.com/xiayh666/gkd_arena/wiki)。本机 Firefox 预览检查了 320、389、960、1440 像素布局和旧地址跳转。自动套件由 Actions 执行。
 
 2026-12-27 工作台 PR #2 合入 a782884。Actions 52079598437 检查、打包及发布成功，源站和公网版本一致。项目数据库为 0010，已核对五个新列。只回退程序时仍需使用 cf112dd 或后续兼容版本。未操作车辆或验证碰撞后失控原因。
 

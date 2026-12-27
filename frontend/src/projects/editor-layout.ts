@@ -1,11 +1,12 @@
 import {isDebugTool} from '../vehicle/tools';
-import { Actions, DockLocation, TabSetNode, Model, type IJsonModel } from "flexlayout-react";
+import {teachingTitle} from '../teaching/labels';
+import { Actions, DockLocation, TabNode, TabSetNode, Model, type IJsonModel } from "flexlayout-react";
 export const editorTabs = {
   hierarchy: "层级",
   viewport: "场景视图",
   navigation: "导航视图",
   remote: "遥控器",
-  teaching: "末端示教",
+  teaching: teachingTitle,
   inspector: "属性",
   devices: "设备连接",
   console: "控制台",
@@ -73,8 +74,15 @@ export function loadLayout(scene: string): Model {
       }
       const closed = new Set((json as IJsonModel & {closed?:string[]}).closed ?? []);
       model.visitNodes(node=>{
-        if(node.getType()==='tab'&&isDebugTool(node.getId()))
-          model.doAction(Actions.updateNodeAttributes(node.getId(),{enableClose:false}));
+        if (!(node instanceof TabNode)) return;
+        const id = node.getId();
+        if (isDebugTool(id)) {
+          model.doAction(Actions.updateNodeAttributes(id, {enableClose:false}));
+        } else if (Object.hasOwn(editorTabs, id)) {
+          // Layouts persist dock positions. Built-in titles belong to the current UI.
+          const name = editorTabs[id as keyof typeof editorTabs];
+          if (node.getName() !== name) model.doAction(Actions.updateNodeAttributes(id, {name}));
+        }
       });
       for (const id of ["scenes", "runtime"]) {
         if (model.getNodeById(id)) model.doAction(Actions.deleteTab(id));

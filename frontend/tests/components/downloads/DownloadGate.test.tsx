@@ -37,7 +37,7 @@ test('the in-place panel excludes installed and unrelated assets, cancel does no
   </DownloadGate>);
   const panel=within(await screen.findByRole('dialog',{name:'资源中心'}));
   expect(panel.getByText(/本机还缺 1 项/)).toBeVisible();
-  expect(panel.queryByText(/机械臂示教/)).toBeNull();
+  expect(panel.queryByText(/机械臂模型|示教兼容模型/)).toBeNull();
   expect(screen.queryByText('场景已挂载')).toBeNull();
   fireEvent.click(panel.getByRole('button',{name:'暂不下载'}));
   expect(close).toHaveBeenCalledOnce();

@@ -81,7 +81,7 @@ test('both docks share one lease, keep it when switching, and release when the l
   const panels=(r:HTMLElement|null,t:HTMLElement|null)=>
     <SceneRemotes run={live} target={target} remoteHost={r} teachingHost={t}/>;
   const view=render(panels(remote,null));
-  expect(within(remote).queryByText('末端示教')).toBeNull();
+  expect(within(remote).queryByText('示教执行')).toBeNull();
   fireEvent.click(within(remote).getByRole('button',{name:'发送解锁手势'}));
   await within(remote).findByText('再次解锁',{}, {timeout:2000});
   view.rerender(panels(remote,arm));
@@ -109,6 +109,10 @@ test('only the header selects the robot in each empty object panel', () => {
     const region=screen.getByRole('region');
     expect(region.textContent).toBe('选择对象');
     const picker=within(region).getByRole('button');
+    if (panel === 'teaching') {
+      expect(region).toHaveAccessibleName('示教执行面板');
+      expect(picker).toHaveAccessibleName('示教执行对象 选择对象');
+    }
     fireEvent.click(picker);
     expect(screen.getAllByRole('menuitem')).toHaveLength(2);
     fireEvent.click(screen.getByRole('menuitem',{name:'second'}));

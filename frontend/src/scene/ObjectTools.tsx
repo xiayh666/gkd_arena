@@ -1,3 +1,4 @@
+import {realTeachingTitle} from '../teaching/labels';
 import {useId, useState, type ReactNode} from 'react';
 import {Box, Button, ListItemIcon, ListItemText, Menu, MenuItem, Stack, Typography} from '@mui/material';
 import {operatorControls} from '../robots/robot-definition';
@@ -18,7 +19,7 @@ export function objectMenu(target:SceneEntity, open:OpenTool):EditorMenuEntry[] 
   ];
   if (target.kind==='robot' && target.definition && capability('teaching').supports(target) &&
       operatorControls(target.definition).realTeaching && ['localhost','127.0.0.1','[::1]'].includes(window.location.hostname)) {
-    tools.push({id:'bench',label:'真车末端示教',dividerBefore:true,icon:<ExternalLink size={17}/>,
+    tools.push({id:'bench',label:realTeachingTitle,dividerBefore:true,icon:<ExternalLink size={17}/>,
       action:()=>{window.open('http://127.0.0.1:17902','_blank','noopener,noreferrer');}});
   }
   return tools;
