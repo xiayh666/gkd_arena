@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { offlineMessage, ResourcePeer } from '@/downloads/peer';
-import { connectionLabel } from '@/downloads/connection';
+import { routeLabels } from '@/downloads/connection';
+import { SiteConnection } from '@/downloads/siteChannel';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
@@ -121,46 +122,162 @@ async function compressed(text: string) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-test('startup advances when signaling and the ready channel actually complete', async () => {
-  const ready = { readyState: 'open', send: vi.fn(), close: vi.fn(), onmessage: undefined as ((event: { data: string }) => void) | undefined };
+function directConnection(iceTransport?: EventTarget) {
+  const ready = {readyState:'open', send:vi.fn(), close:vi.fn(), onmessage:null as ((event: {data: string}) => void) | null};
+  const open = vi.fn(() => ready);
+  const close = vi.fn();
   class TestConnection {
+    connectionState = 'connected';
+    sctp = iceTransport && {transport:{iceTransport}};
     localDescription = { sdp: 'local' };
     iceGatheringState = 'complete';
-    createDataChannel = () => ready;
+    createDataChannel = open;
     createOffer = async () => this.localDescription;
     setLocalDescription = vi.fn(async()=>{});
     setRemoteDescription = vi.fn(async()=>{});
     addEventListener = vi.fn();
     removeEventListener = vi.fn();
-    close = vi.fn();
+    close = close;
   }
   vi.stubGlobal('RTCPeerConnection', TestConnection);
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ type: 'answer', sdp: 'remote' })));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({type:'answer', sdp:'remote'})));
+  return {ready, open, close, hint: (data: string) => ready.onmessage?.({data})};
+}
+
+test('startup uses the existing ready channel without waiting for an optional network hint', async () => {
+  const {ready, open, hint} = directConnection();
   const client = new ResourcePeer();
   client.configure(1, { stun: '', previews: '' });
   const stages: number[] = [];
   const off = client.subscribe(() => stages.push(client.openingStep()));
-  await client.connect();
+  const pc = await client.connect();
   expect(stages).toEqual([3, 4, 5]);
+  expect(await client.connect()).toBe(pc);
   expect(ready.send).toHaveBeenCalledWith('ok');
-  expect(client.viaTailscale()).toBe(false);
-  const label = () => connectionLabel(client.viaSite(), client.viaTailscale());
-  expect(label()).toBe('已直连一体机 · WebRTC');
-  ready.onmessage?.({ data: 'wg0' });
-  expect(label()).toBe('已直连一体机 · WebRTC');
-  ready.onmessage?.({ data: 'tailscale' });
-  expect(client.viaTailscale()).toBe(true);
-  expect(label()).toBe('已连接一体机 · Tailscale');
+  expect(client.route()).toEqual({transport:'webrtc'});
+  hint('wg0');
+  expect(routeLabels(client.route()!).status).toBe('已直连一体机 · WebRTC');
+  const changed = vi.fn();
+  const unsubscribe = client.subscribeRoute(changed);
+  hint('tailscale');
+  expect(client.route()).toEqual({transport:'webrtc', network:'tailscale'});
+  expect(routeLabels(client.route()!).status).toBe('已连接一体机 · Tailscale');
+  expect(changed).toHaveBeenCalledOnce();
+  expect(stages).toEqual([3, 4, 5]);
+  unsubscribe();
+  expect(open).toHaveBeenCalledOnce();
+  expect(open).toHaveBeenCalledWith('arena-ready');
   client.close();
-  ready.onmessage?.({ data: 'tailscale' });
-  expect(client.viaTailscale()).toBe(false);
+  expect(ready.onmessage).toBeNull();
+  expect(client.route()).toBeUndefined();
   expect(client.openingStep()).toBe(3);
   off();
 });
 
-test('a working site channel stays visible while a new direct path is probed', () => {
-  expect(connectionLabel(true, false)).toBe('已通过网站转发');
-  expect(connectionLabel(true, true)).toBe('已通过网站转发');
+test('LAN hints survive a missing ICE API but cannot follow a fallback or a replacement connection', async () => {
+  const first = directConnection();
+  const client = new ResourcePeer();
+  client.configure(1, {stun:'', previews:'', fallback:'wss'});
+  const pc = await client.connect();
+  const stale = first.ready.onmessage!;
+  first.hint('lan');
+  expect(routeLabels(client.route()!).short).toBe('局域网直连');
+  client.lost(pc);
+  expect(client.route()).toBeUndefined();
+  const site = await client.connect();
+  client.online(site);
+  stale({data:'lan'});
+  expect(client.route()).toEqual({transport:'wss'});
+  expect(first.close).toHaveBeenCalledOnce();
+  const second = directConnection(Object.assign(new EventTarget(), {
+    getSelectedCandidatePair() { throw Error('unavailable'); },
+  }));
+  const observed: string[] = [];
+  second.ready.send.mockImplementationOnce(() => {
+    second.hint('lan');
+    observed.push(routeLabels(client.route()!).short);
+  });
+  await client.retryDirect();
+  expect(observed).toEqual(['网站转发']);
+  expect(client.route()).toEqual({transport:'webrtc', network:'lan'});
+  stale({data:'tailscale'});
+  expect(routeLabels(client.route()!).status).toBe('已连接一体机 · 局域网直连');
+  client.close();
+});
+
+test('a download beginning during a probe retains the site link and discards the new hint', async () => {
+  vi.stubGlobal('RTCPeerConnection', undefined);
+  const client = new ResourcePeer();
+  client.configure(1, {stun:'', previews:'', fallback:'wss'});
+  const site = await client.connect();
+  if (!(site instanceof SiteConnection)) throw Error('expected site fallback');
+  client.online(site);
+  const probe = directConnection();
+  const attempt = client.retryDirect();
+  const release = site.hold();
+  probe.ready.send.mockImplementationOnce(() => probe.hint('lan'));
+  await expect(attempt).rejects.toThrow('下载');
+  expect(probe.close).toHaveBeenCalledOnce();
+  expect(await client.connect()).toBe(site);
+  expect(site.connectionState).toBe('connected');
+  expect(routeLabels(client.route()!).status).toBe('已通过网站转发');
+  release();
+  directConnection();
+  await client.retryDirect();
+  expect(client.route()).toEqual({transport:'webrtc'});
+  client.close();
+});
+
+test.each([['srflx', 'host'], ['host', 'prflx'], ['relay', 'host']])(
+  'a LAN hint cannot override a selected %s / %s pair', async (local, remote) => {
+    const ice = Object.assign(new EventTarget(), {
+      getSelectedCandidatePair: () => ({local:{type:local}, remote:{type:remote}}),
+    });
+    const {hint} = directConnection(ice);
+    const client = new ResourcePeer();
+    client.configure(1, {stun:'', previews:''});
+    await client.connect();
+    hint('lan');
+    expect(client.route()).toEqual({transport:'webrtc'});
+    client.close();
+  },
+);
+
+test.each(['lan', 'tailscale'])('a selected pair change expires %s without reconnecting', async network => {
+  let candidate = 'first';
+  const ice = Object.assign(new EventTarget(), {
+    getSelectedCandidatePair: () => ({local:{candidate, type:'host'}, remote:{candidate:'remote', type:'host'}}),
+  });
+  const {ready, hint, open} = directConnection(ice);
+  const client = new ResourcePeer();
+  client.configure(1, {stun:'', previews:''});
+  const pc = await client.connect();
+  const delayed = ready.onmessage!;
+  hint(network);
+  ice.dispatchEvent(new Event('selectedcandidatepairchange'));
+  expect(client.route()).toEqual({transport:'webrtc', network});
+  candidate = 'second';
+  ice.dispatchEvent(new Event('selectedcandidatepairchange'));
+  delayed({data:network});
+  expect(client.route()).toEqual({transport:'webrtc'});
+  expect(await client.connect()).toBe(pc);
+  expect(open).toHaveBeenCalledOnce();
+  client.close();
+});
+
+test('an in-flight network hint cannot label a newly selected pair before its change event', async () => {
+  let candidate = 'first';
+  const ice = Object.assign(new EventTarget(), {
+    getSelectedCandidatePair: () => ({local:{candidate, type:'host'}, remote:{candidate:'remote', type:'host'}}),
+  });
+  const {hint} = directConnection(ice);
+  const client = new ResourcePeer();
+  client.configure(1, {stun:'', previews:''});
+  await client.connect();
+  candidate = 'next';
+  hint('lan');
+  expect(client.route()).toEqual({transport:'webrtc'});
+  client.close();
 });
 
 test.each([

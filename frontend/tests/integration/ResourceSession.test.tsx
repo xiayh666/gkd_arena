@@ -10,6 +10,7 @@ import {openLibrary} from '@/downloads/access';
 import {BrowserIndex} from '@/downloads/browserIndex';
 import {DownloadService, type DownloadPort} from '@/downloads/library';
 import {ResourcePeer} from '@/downloads/peer';
+import {SiteConnection} from '@/downloads/siteChannel';
 import {AuthorizedApplication, SiteApplication, useServices} from '@/ui/Application';
 import {useQuery} from '@/ui/useQuery';
 
@@ -32,6 +33,7 @@ afterEach(() => {
 
 test('StrictMode and workspace replacement keep the account prefetch and isolate download queues', async () => {
   const requests: {signal: AbortSignal; complete: () => void}[] = [];
+  vi.spyOn(ResourcePeer.prototype, 'connect').mockResolvedValue(new SiteConnection());
   const load = vi.spyOn(ResourcePeer.prototype, 'buffer').mockImplementation((_path, options) =>
     new Promise<ArrayBuffer>(resolve => {
       requests.push({signal:options!.signal!, complete:() => resolve(data.buffer)});

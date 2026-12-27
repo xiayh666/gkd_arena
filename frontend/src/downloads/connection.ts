@@ -2,7 +2,7 @@ import * as Context from 'effect/Context';
 import * as Effect from 'effect/Effect';
 import * as Layer from 'effect/Layer';
 import {fromPromise} from '../core/tasks';
-import {ResourcePeer, type PeerConfig, type PeerState, type TransferOptions} from './peer';
+import {ResourcePeer, type PeerConfig, type PeerRoute, type PeerState, type TransferOptions} from './peer';
 import type {Link} from './siteChannel';
 
 export type ReadOptions = Omit<TransferOptions, 'signal'>;
@@ -17,7 +17,8 @@ export interface Connection {
   readonly snapshot: () => PeerState;
   readonly subscribe: (changed: () => void) => () => void;
   readonly viaSite: () => boolean;
-  readonly viaTailscale: () => boolean;
+  readonly route: () => PeerRoute | undefined;
+  readonly subscribeRoute: (changed: () => void) => () => void;
   readonly openingStep: () => number;
   readonly close: () => void;
   readonly revoke: () => void;
@@ -32,11 +33,15 @@ export interface Connection {
 
 export class ResourceLink extends Context.Service<ResourceLink, Connection>()('arena/ResourceLink') {}
 
-// A direct WebRTC connection can use a public route, LAN or VPN. Only the
-// appliance's selected-candidate hint identifies a particular interface.
-export function connectionLabel(site: boolean, tailscale: boolean) {
-  if (site) return '已通过网站转发';
-  return tailscale ? '已连接一体机 · Tailscale' : '已直连一体机 · WebRTC';
+// WebRTC alone does not tell us whether the selected path is local.
+const labels = {
+  wss: {short:'网站转发', status:'已通过网站转发'},
+  webrtc: {short:'WebRTC 直连', status:'已直连一体机 · WebRTC'},
+  lan: {short:'局域网直连', status:'已连接一体机 · 局域网直连'},
+  tailscale: {short:'Tailscale 直连', status:'已连接一体机 · Tailscale'},
+};
+export function routeLabels(route: PeerRoute) {
+  return labels[route.transport === 'wss' ? 'wss' : route.network ?? 'webrtc'];
 }
 
 export function connectionFor(port: ResourcePeer): Connection {
@@ -46,7 +51,8 @@ export function connectionFor(port: ResourcePeer): Connection {
     snapshot: () => port.snapshot(),
     subscribe: notify => port.subscribe(notify),
     viaSite: () => port.viaSite(),
-    viaTailscale: () => port.viaTailscale(),
+    route: () => port.route(),
+    subscribeRoute: notify => port.subscribeRoute(notify),
     openingStep: () => port.openingStep(),
     close: () => port.close(),
     revoke: () => port.dispose(),

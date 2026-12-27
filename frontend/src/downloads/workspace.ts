@@ -1,4 +1,5 @@
 import * as Effect from 'effect/Effect';
+import type {PreparedRequest} from '../core/http';
 import {attempt, fromPromise, run} from '../core/tasks';
 import {isSimulationPath} from '../desktop/paths';
 import { isClosed, isOpen, SiteConnection, type Link, type OrderedChannel } from './siteChannel';
@@ -95,7 +96,7 @@ class WorkspaceChannel {
   send(path: string, method: string, body: Uint8Array<ArrayBuffer>, signal: AbortSignal) {
     signal.throwIfAborted();
     const dc = this.channel;
-    if (!isOpen(dc)) throw new ConnectionLost();
+    if (this.disposed || !isOpen(dc)) throw new ConnectionLost();
     if (this.active.size >= 12 || dc.bufferedAmount > 512 * 1024) throw Error('工作空间繁忙，请稍后重试');
     const id = ++this.next;
     return new Promise<Response>((resolve, reject) => {
@@ -141,18 +142,29 @@ class WorkspaceClient {
     this.channel = undefined;
   }
 
-  send = async (path: string, options: RequestInit = {}): Promise<Response> => {
-    const link = this.link;
+  private requestSignal(options: RequestInit) {
     const signal = options.signal
       ? AbortSignal.any([options.signal, this.lifetime.signal]) : this.lifetime.signal;
     signal.throwIfAborted();
-    if (!hosted) {
+    return signal;
+  }
+
+  send = async (path: string, options: RequestInit = {}): Promise<Response> => {
+    if (!this.prepare) {
+      const signal = this.requestSignal(options);
       const host = typeof location === 'undefined' ? 'localhost' : location.hostname;
       const statusRead = path === '/api/v1/status' && (options.method ?? 'GET') === 'GET';
       if (!statusRead && !['localhost','127.0.0.1','[::1]'].includes(host) && isSimulationPath(path.slice('/api/v1/'.length)))
         throw Error('请通过本机 Arena 地址或正式站点打开项目。');
       return fetch(path, {...options, signal});
     }
+    const submit = await this.prepare(path, options);
+    return submit(options.signal ?? AbortSignal.timeout(20_000));
+  };
+
+  prepare = !hosted ? undefined : async (path: string, options: RequestInit): Promise<PreparedRequest> => {
+    const link = this.link;
+    const signal = this.requestSignal(options);
     if (
       !path.startsWith('/api/v1/') ||
       path.length > 4096 ||
@@ -165,26 +177,36 @@ class WorkspaceClient {
     // Local control is never forwarded to the appliance, including on failure.
     const apiPath = path.slice('/api/v1/'.length);
     if (isSimulationPath(apiPath)) throw Error('当前场景没有绑定浏览器仿真。');
-    const connect = link.connect;
-    const send = (pc: Link) => Effect.gen({self:this}, function*() {
+    const open = (pc: Link) => Effect.gen({self:this}, function*() {
       if (!this.channel || this.channel.pc !== pc || this.channel.closed) {
         this.channel?.close(false);
         this.channel = yield* attempt(() => new WorkspaceChannel(pc, link));
       }
       const channel = this.channel;
       yield* fromPromise(() => channel.ready);
+      return channel;
+    });
+    // Preparation and submission share the same single GET recovery. A write
+    // may never be replayed, even if the channel closes before its response.
+    let retried = false;
+    const recover = (pc: Link, error: Error) => {
+      if (retried || !(error instanceof ConnectionLost) || method !== 'GET' ||
+          (pc.connectionState === 'connected' && !link.viaSite())) return Effect.fail(error);
+      retried = true;
+      return Effect.flatMap(link.connect, next => next === pc ? Effect.fail(error) : open(next));
+    };
+    const channel = await run(Effect.flatMap(link.connect, pc =>
+      Effect.catch(open(pc), error => recover(pc, error))), signal);
+    const send = (channel: WorkspaceChannel) => {
+      const pc = channel.pc;
       const request = fromPromise(signal => channel.send(path, method, data, signal));
-      if (method === 'GET' || !(pc instanceof SiteConnection)) return yield* request;
-      return yield* Effect.acquireUseRelease(
+      if (method === 'GET' || !(pc instanceof SiteConnection)) return request;
+      return Effect.acquireUseRelease(
         Effect.sync(() => pc.hold()), () => request, release => Effect.sync(release),
       );
-    });
-    const program = Effect.flatMap(connect, pc => Effect.catch(send(pc), error => {
-      if (!(error instanceof ConnectionLost) || method !== 'GET' ||
-          (pc.connectionState === 'connected' && !link.viaSite())) return Effect.fail(error);
-      return Effect.flatMap(connect, next => next === pc ? Effect.fail(error) : send(next));
-    }));
-    return run(program, options.signal ? signal : AbortSignal.any([signal, AbortSignal.timeout(20000)]));
+    };
+    return requestSignal => run(Effect.catch(send(channel), error =>
+      Effect.flatMap(recover(channel.pc, error), send)), AbortSignal.any([requestSignal, this.lifetime.signal]));
   };
 }
 

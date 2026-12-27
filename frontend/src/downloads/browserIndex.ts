@@ -19,13 +19,16 @@ const cache: IndexStorage = {
 };
 
 const getIndex = Effect.fn('Downloads.manifest')(function*(
-  link: Pick<Connection, 'bytes'>, storage: IndexStorage, user: number, hash: string,
+  link: Pick<Connection, 'connect' | 'bytes'>, storage: IndexStorage, user: number, hash: string,
 ) {
   const key = 'arena-model-index-v1.' + user;
   const cached = yield* attempt(() => storage.getItem(key)).pipe(Effect.catch(() => Effect.succeed(null)));
   if (cached && bytesToHex(sha256(new TextEncoder().encode(cached))) === hash)
     return yield* parseIndex(cached);
-  const data = yield* withDeadline(link.bytes('/browser-index', {hash, limit: 2 * 1024 * 1024}), 12000);
+  // Join the account's bounded negotiation only on a cache miss. The read
+  // keeps its full deadline even if direct discovery ends in site fallback.
+  yield* link.connect;
+  const data = yield* withDeadline(link.bytes('/browser-index', {hash, limit: 2 * 1024 * 1024}), 12_000);
   const raw = new TextDecoder().decode(data);
   const packs = yield* parseIndex(raw);
   yield* Effect.ignore(attempt(() => storage.setItem(key, raw)));

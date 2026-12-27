@@ -13,8 +13,48 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pion/datachannel"
 	"github.com/pion/webrtc/v4"
 )
+
+type readyRecorder struct {
+	datachannel.ReadWriteCloserDeadliner
+	messages []string
+	ack      bool
+}
+
+func (c *readyRecorder) SetWriteDeadline(time.Time) error { return nil }
+func (c *readyRecorder) SetReadDeadline(time.Time) error  { return nil }
+func (c *readyRecorder) WriteDataChannel(payload []byte, text bool) (int, error) {
+	if !text || c.ack {
+		return 0, io.ErrClosedPipe
+	}
+	c.messages = append(c.messages, string(payload))
+	return len(payload), nil
+}
+func (c *readyRecorder) ReadDataChannel(dst []byte) (int, bool, error) {
+	c.ack = true
+	return copy(dst, "ok"), true, nil
+}
+
+func TestReadyChannelSendsOnlyOptionalNetworkLabels(t *testing.T) {
+	for _, tc := range []struct {
+		network peerNetwork
+		want    string
+	}{
+		{networkLAN, "lan"},
+		{networkTailscale, "tailscale"},
+		{networkUnknown, ""},
+		{peerNetwork(99), ""},
+	} {
+		ch := &readyRecorder{}
+		readyChannel(ch, tc.network)
+		if !ch.ack || (tc.want == "" && len(ch.messages) != 0) ||
+			(tc.want != "" && (len(ch.messages) != 1 || ch.messages[0] != tc.want)) {
+			t.Errorf("network %d sent %q, ack = %t", tc.network, ch.messages, ch.ack)
+		}
+	}
+}
 
 var testWorker = strings.Repeat("/* fixture */", 4096)
 var testWorkerURL = "/engines/arena-mujoco-" + strings.Repeat("a", 64) + ".js"
@@ -145,6 +185,16 @@ func TestDirectSignaling(t *testing.T) {
 	a := signin(t, g, "login", adminBody)
 	call(t, g, a, "POST", "/api/account/peer", `{"sdp":"m=audio 9 UDP/TLS/RTP/SAVPF 0"}`, 400)
 	call(t, g, a, "POST", "/api/account/peer", `{"sdp":"","urls":[]}`, 400)
+	call(t, g, a, "POST", "/api/account/peer", `{"sdp":"","hostOnly":"true"}`, 400)
+	const hostOnly = `{"sdp":"m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n","hostOnly":true}`
+	call(t, g, nil, "POST", "/api/account/peer", hostOnly, 401)
+	call(t, g, m, "POST", "/api/account/peer", hostOnly, 403)
+	// With no STUN configured, host-only negotiation is already the default.
+	// A stale first-round request must neither open another peer nor retain a slot.
+	call(t, g, a, "POST", "/api/account/peer", hostOnly, 503)
+	if g.peers.count != 0 {
+		t.Error("unavailable host negotiation retained a connection slot")
+	}
 	const frame = "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
 	const candidates = "a=candidate:10 1 udp 1 192.0.2.1 12345 typ srflx\r\na=candidate:11 1 udp 2 192.0.2.2 12345 typ srflx\r\na=candidate:21 1 udp 1 192.0.2.1 12345 typ relay\r\na=candidate:22 1 udp 2 192.168.1.2 12345 typ host\r\n"
 	actual, ok := dataOffer(frame+candidates, "192.0.2.1")

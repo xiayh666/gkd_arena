@@ -8,7 +8,8 @@ import {browserDownload} from '../core/browserDownload';
 import {Notices} from '../core/notices';
 import {fromPromise} from '../core/tasks';
 import {PosterService} from './covers';
-import {connectionLabel, ResourceLink} from './connection';
+import {ResourceLink, routeLabels} from './connection';
+import {ConnectionLost} from './peer';
 
 export type SaveRequest = {
   name: string;
@@ -36,7 +37,9 @@ export const reconnect = Effect.fn('Downloads.reconnect')(function*(site: boolea
   yield* (site ? link.retryDirect : link.connect);
   if (link.viaSite()) yield* link.json('/previews', {limit:2 * 1024 * 1024});
   yield* posters.refresh;
-  return connectionLabel(link.viaSite(), link.viaTailscale());
+  const route = link.route();
+  if (!route) return yield* Effect.fail(new ConnectionLost());
+  return routeLabels(route).status;
 });
 
 export const saveResource = Effect.fn('Downloads.saveResource')(function*(

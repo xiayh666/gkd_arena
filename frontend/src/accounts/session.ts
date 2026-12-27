@@ -23,6 +23,7 @@ export function transition(previous: Session | undefined, next: Session) {
       previous.peer?.previews === next.peer?.previews &&
       previous.peer?.stun === next.peer?.stun &&
       previous.peer?.fallback === next.peer?.fallback &&
+      previous.peer?.hostFirst === next.peer?.hostFirst &&
       previous.peer?.index === next.peer?.index) return 'same';
   return 'admit';
 }
