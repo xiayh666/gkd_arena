@@ -38,7 +38,10 @@ ssh -tt "${options[@]}" "$target" "set -eu; umask 077; cd $remote
   printf '%s  setup.pyz\n' '$digest' | sha256sum --check --status
   sudo python3 -I setup.pyz --session \"\$SSH_CONNECTION\" --fragment > link"
 fragment=$(ssh -T "${options[@]}" "$target" "cat $remote/link" </dev/null)
-if [[ "$fragment" != "#nuc-v1=$host~"* || ! "$fragment" =~ ^#nuc-v1=[0-9a-f.:]+~[a-zA-Z0-9_-]{64,2300}~[a-zA-Z0-9_-]{64,2300}$ ]]; then
+# macOS limits repetition counts in a POSIX regex. Check lengths in Bash.
+if [[ "$fragment" != "#nuc-v1=$host~"* || ! "$fragment" =~ ^#nuc-v1=[0-9a-f.:]+~([a-zA-Z0-9_-]+)~([a-zA-Z0-9_-]+)$ ]] ||
+   (( ${#BASH_REMATCH[1]} < 64 || ${#BASH_REMATCH[1]} > 2300 ||
+      ${#BASH_REMATCH[2]} < 64 || ${#BASH_REMATCH[2]} > 2300 )); then
   printf '请核查安装状态，未收到有效的接入信息。\n' >&2
   exit 1
 fi

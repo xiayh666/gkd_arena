@@ -44,7 +44,7 @@ export default function AccessDialog({app,host='',user='',renew=false,saved,inst
   useEffect(()=>{if(invitation)flow.link(invitation);},[invitation]);
   const {page,busy,selection,error,notice}=flow;
   const [footer,setFooter]=useState<HTMLDivElement|null>(null);
-  const quickFlow:QuickFlow={...flow,actions:buttons=>footer&&createPortal(buttons,footer)};
+  const quickFlow:QuickFlow={...flow,actions:buttons=><>{footer&&createPortal(buttons,footer)}</>};
   const content=useRef<HTMLDivElement>(null);
   useLayoutEffect(()=>{if(content.current)content.current.scrollTop=0;},[page,selection?.access]);
   const close=()=>{flow.clear();onClose();};
