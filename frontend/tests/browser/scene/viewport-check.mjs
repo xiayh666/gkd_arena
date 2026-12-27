@@ -63,7 +63,7 @@ try {
   assert(Math.abs(x * 10 - Math.round(x * 10)) < 1e-7);
   console.log("translated X", x);
   await page.getByRole("button", { name: "旋转工具" }).click();
-  await page.getByRole("button", { name: "俯视", exact: true }).click();
+  await page.getByRole("button", { name: "顶视图", exact: true }).click();
   await page.waitForTimeout(500);
   const cx = box.x + box.width / 2 + x * 148,
     cy = box.y + box.height / 2;

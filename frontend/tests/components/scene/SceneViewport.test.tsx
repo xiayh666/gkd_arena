@@ -124,6 +124,6 @@ test("toolbar and focused viewport shortcuts share editing controls", () => {
   expect(state.view.mode).toHaveBeenLastCalledWith("translate", true);
   fireEvent.keyDown(screen.getByLabelText("三维场景视口"), { key: "Escape" });
   expect(state.view.cancelDrag).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole("button", { name: "俯视" }));
+  fireEvent.click(screen.getByRole("button", { name: "顶视图" }));
   expect(state.view.top).toHaveBeenCalledOnce();
 });

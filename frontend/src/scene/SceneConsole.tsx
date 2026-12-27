@@ -36,10 +36,10 @@ export default function SceneConsole({logs = [], error, issues, offline}:{
     onScroll={event=>{const el=event.currentTarget; following.current=el.scrollHeight-el.clientHeight-el.scrollTop<12;}}
     sx={{height:'100%',overflow:'auto',fontFamily:'monospace',fontSize:13,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>
     {logs.map(line=><Box key={line.id} sx={{color:line.stream==='stderr'?'error.main':line.stream==='warning'?'warning.dark':'text.primary'}}>
-      <Box component="span" sx={{color:'text.secondary'}}>[{line.robot}] </Box>{colored(line.text)}
+      <Box component="span" sx={{color:'text.secondary'}}>[{line.stream==='warning'?'Arena':line.stream} · {line.robot}] </Box>{colored(line.text)}
     </Box>)}
-    {error && <Box color="error.main">{error}</Box>}
-    {offline && <Box color="warning.dark">连接已断开，无法获取运行故障。</Box>}
-    {issues.map(issue=><Box key={issue.key} color="error.main">{issue.name} · {issue.details.join('、')}</Box>)}
+    {error && <Box color="error.main">[Arena] {error}</Box>}
+    {offline && <Box color="warning.dark">[Arena] 连接已断开，无法获取运行故障。</Box>}
+    {issues.map(issue=><Box key={issue.key} color="error.main">[Arena] {issue.name} · {issue.details.join('、')}</Box>)}
   </Box>;
 }

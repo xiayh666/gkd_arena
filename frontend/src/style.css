@@ -178,13 +178,16 @@ code {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
-.scene-run-actions .MuiButton-root {
-  border-radius: 8px;
-  padding-inline: 14px;
-  min-height: 34px;
-  box-shadow: none;
-  white-space: nowrap;
+.simulation-transport {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--mui-palette-divider, #d9d4df);
+  border-radius: 9px;
+  background: var(--mui-palette-background-paper, white);
 }
+.simulation-transport > span + span { border-inline-start: 1px solid #e3dfe7; }
 @container project (max-width: 960px) {
   .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: none; }
   .scene-toolbar .editor-control { padding: 8px; }
@@ -202,7 +205,6 @@ code {
   .editor-tools::before { display: none; }
   .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: inline; }
   .scene-toolbar .scene-identity { flex: 1 1 120px; }
-  .scene-toolbar .scene-run-actions .MuiButton-root { padding-inline: 10px; }
 }
 @container project (max-width: 340px) {
   .scene-toolbar .editor-control span:not(.MuiTouchRipple-root) { display: none; }

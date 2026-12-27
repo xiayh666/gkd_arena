@@ -560,30 +560,17 @@ export default function ProjectEditor({
             {browser&&!browserWorker&&<Typography variant="caption" color="warning.main">
               当前版本未包含浏览器仿真模块
             </Typography>}
-            {browser && liveScene.phase==='running' && <Button size="small" variant="outlined"
-              startIcon={simulation.session?.paused?<Play size={15}/>:<Pause size={15}/>}
-              onClick={simulation.session?.togglePause}>{simulation.session?.paused?'继续仿真':'暂停仿真'}</Button>}
-            {(!browser || !simulation.locked) && <Button
-              size="small"
-              variant="contained"
-              disabled={run.disabled||!run.start}
-              startIcon={<Play size={15} />}
-              onClick={run.start}
-            >
-              {browser ? liveScene.phase==='starting'?'正在启动…':needsRestart?'重新启动仿真':'启动仿真'
-                : needsRestart?"重新启动场景":"启动场景"}
-            </Button>}
-            {canStop && <Button
-              size="small"
-              variant="outlined"
-              title={browser?'结束本次运行，恢复场景初始姿态':undefined}
-              disabled={browser ? !canStop : run.disabled||!run.stop}
-              startIcon={<Square size={14} />}
-              onClick={run.stop}
-            >
-              {browser ? liveScene.phase==='starting'?'取消启动':'停止仿真'
-                : '停止场景'}
-            </Button>}
+            <Box role="group" aria-label="运行控制" className="simulation-transport">
+              {(!browser || !simulation.locked || liveScene.phase==='starting') &&
+                <TransportButton label={browser ? liveScene.phase==='starting'?'正在启动…':needsRestart?'重新启动仿真':'启动仿真'
+                    :needsRestart?'重新启动场景':'启动场景'} icon={Play}
+                  disabled={run.disabled||!run.start||browser&&simulation.locked} onClick={run.start}/>}
+              {browser && liveScene.phase==='running' &&
+                <TransportButton label={simulation.session?.paused?'继续仿真':'暂停仿真'}
+                  icon={simulation.session?.paused?Play:Pause} onClick={simulation.session?.togglePause}/>}
+              <TransportButton label={browser ? liveScene.phase==='starting'?'取消启动':'停止仿真':'停止场景'}
+                icon={Square} stop disabled={!canStop || (!browser && (run.disabled||!run.stop))} onClick={run.stop}/>
+            </Box>
           </Stack>
         </Stack>
         <EditorContextMenu key={hierarchyMenu ? JSON.stringify(hierarchyMenu) : 'closed'}
@@ -688,4 +675,16 @@ function visibleControls(layout:Model) {
 }
 function Property({ label, value }: { label: string; value: string }) {
   return <PropertyRows><PropertyRow label={label}><Typography variant="body2" sx={{fontSize:13,py:.5,overflowWrap:"anywhere"}}>{value}</Typography></PropertyRow></PropertyRows>;
+}
+
+function TransportButton({label, icon:Icon, stop, disabled, onClick}:{
+  label:string; icon:typeof Play; stop?:boolean; disabled?:boolean; onClick?:()=>void;
+}) {
+  return <Tooltip title={label} describeChild><span>
+    <IconButton size="small" aria-label={label} disabled={disabled} onClick={onClick}
+      sx={{width:38,height:30,borderRadius:'6px',color:stop?'error.main':'primary.main',
+        '&:hover':{bgcolor:stop?'action.hover':'action.selected'}}}>
+      <Icon size={15} fill="currentColor" strokeWidth={1.5}/>
+    </IconButton>
+  </span></Tooltip>;
 }
